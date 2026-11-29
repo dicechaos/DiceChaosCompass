@@ -1,6 +1,6 @@
-## Dice Chaos Compass — Public Beta (`v1.0.0-beta.1`)
+## Dice Chaos Compass — Public Beta (`v1.0.0-beta.2`)
 
-Welcome to the first **Public Beta** release of **Dice Chaos Compass** by **[Dice Chaos](https://dicechaos.com)**!
+Welcome to **Public Beta 2 (`v1.0.0-beta.2`)** of **Dice Chaos Compass** by **[Dice Chaos](https://dicechaos.com)**!
 
 **Dice Chaos Compass** is a free, open-source (**GPL-3.0**), offline-first high-resolution TTRPG Battlemap & World Atlas cartography studio built to pair seamlessly alongside **[Dice Chaos Display](https://github.com/dicechaos/DiceChaosDisplay)**, **[Dice Chaos Connections](https://github.com/dicechaos/DiceChaosConnections)**, and **[Dice Chaos Masters](https://github.com/dicechaos/DiceChaosMasters)** in the **Dice Chaos Tabletop Suite**—engineered for Dungeon Masters, Game Masters, worldbuilders, and in-person tabletop groups rolling real **[Dice Chaos](https://dicechaos.com)** polyhedral dice.
 
@@ -10,14 +10,14 @@ Welcome to the first **Public Beta** release of **Dice Chaos Compass** by **[Dic
 
 ### Downloads
 - **Windows (x64):**
-  - **[dice-chaos-compass-1.0.0-beta.1-setup.exe](https://github.com/dicechaos/DiceChaosCompass/releases/download/v1.0.0-beta.1/dice-chaos-compass-1.0.0-beta.1-setup.exe)** *(One-click NSIS installer — Recommended)*
-  - **[dice-chaos-compass-1.0.0-beta.1-win-x64-portable.zip](https://github.com/dicechaos/DiceChaosCompass/releases/download/v1.0.0-beta.1/dice-chaos-compass-1.0.0-beta.1-win-x64-portable.zip)** *(Portable zip — extract anywhere and run `dice-chaos-compass.exe`)*
+  - **[dice-chaos-compass-1.0.0-beta.2-setup.exe](https://github.com/dicechaos/DiceChaosCompass/releases/download/v1.0.0-beta.2/dice-chaos-compass-1.0.0-beta.2-setup.exe)** *(One-click NSIS installer — Recommended)*
+  - **[dice-chaos-compass-1.0.0-beta.2-win-x64-portable.zip](https://github.com/dicechaos/DiceChaosCompass/releases/download/v1.0.0-beta.2/dice-chaos-compass-1.0.0-beta.2-win-x64-portable.zip)** *(Portable zip — extract anywhere and run `dice-chaos-compass.exe`)*
 - **macOS (Apple Silicon & Intel):**
-  - **[dice-chaos-compass-1.0.0-beta.1-arm64.dmg](https://github.com/dicechaos/DiceChaosCompass/releases/download/v1.0.0-beta.1/dice-chaos-compass-1.0.0-beta.1-arm64.dmg)** *(Apple Silicon disk image installer)*
-  - **[dice-chaos-compass-1.0.0-beta.1-x64.dmg](https://github.com/dicechaos/DiceChaosCompass/releases/download/v1.0.0-beta.1/dice-chaos-compass-1.0.0-beta.1-x64.dmg)** *(Intel disk image installer)*
+  - **[dice-chaos-compass-1.0.0-beta.2-arm64.dmg](https://github.com/dicechaos/DiceChaosCompass/releases/download/v1.0.0-beta.2/dice-chaos-compass-1.0.0-beta.2-arm64.dmg)** *(Apple Silicon disk image installer)*
+  - **[dice-chaos-compass-1.0.0-beta.2-x64.dmg](https://github.com/dicechaos/DiceChaosCompass/releases/download/v1.0.0-beta.2/dice-chaos-compass-1.0.0-beta.2-x64.dmg)** *(Intel disk image installer)*
 - **Linux (x64):**
-  - **[dice-chaos-compass-1.0.0-beta.1.AppImage](https://github.com/dicechaos/DiceChaosCompass/releases/download/v1.0.0-beta.1/dice-chaos-compass-1.0.0-beta.1.AppImage)** *(Portable AppImage)*
-  - **[dice-chaos-compass_1.0.0-beta.1_amd64.deb](https://github.com/dicechaos/DiceChaosCompass/releases/download/v1.0.0-beta.1/dice-chaos-compass_1.0.0-beta.1_amd64.deb)** *(Debian / Ubuntu `.deb` package)*
+  - **[dice-chaos-compass-1.0.0-beta.2.AppImage](https://github.com/dicechaos/DiceChaosCompass/releases/download/v1.0.0-beta.2/dice-chaos-compass-1.0.0-beta.2.AppImage)** *(Portable AppImage)*
+  - **[dice-chaos-compass_1.0.0-beta.2_amd64.deb](https://github.com/dicechaos/DiceChaosCompass/releases/download/v1.0.0-beta.2/dice-chaos-compass_1.0.0-beta.2_amd64.deb)** *(Debian / Ubuntu `.deb` package)*
 - **SHA-256 Checksums:** Per-platform checksum manifests (`SHA256SUMS-Windows.txt`, `SHA256SUMS-macOS-arm64.txt`, `SHA256SUMS-macOS-x64.txt`, `SHA256SUMS-Linux.txt`) generated directly from the release binaries are attached to this release.
 
 > **OS Gatekeeper / SmartScreen Note:** Because Public Beta builds are not yet signed with commercial code-signing certificates:
@@ -26,15 +26,29 @@ Welcome to the first **Public Beta** release of **Dice Chaos Compass** by **[Dic
 
 ---
 
-### What's Inside `v1.0.0-beta.1`
-- **Dual-Mode Cartography Studio (Battlemap + World Atlas v1.5):** Switch seamlessly between multi-story tactical battlemaps (`B3`–`5F` + `ROOF` + skyship decks) and a full World Atlas studio with procedural continent landmass sculpting, feathered coastlines, biome painting, meandering rivers, trade trails, political regions, curved typography labels, atlas themes, sub-map detail crops, and fantasy name generators.
-- **4,051 Bundled Clean-Room CC0 Assets & Hybrid Asset Vault:** Ships 100% offline with 4 original CC0-1.0 packs (*Modular World & Studio Harmony*, *World Atlas Cartography*, *Core Fantasy Essentials*, and *Berlin Magi-Punk Starter*) featuring instant fuzzy search (`/`), visual facets, Biome Kits, dominant-color filters, live `dd_red` RGB recoloring, **21 Premade Prefab Templates** (plus custom user prefabs), and read-only local mounting for your own PNG/WebP folders, `.dcpack`/`.zip` bundles, `.dungeondraft_pack`, or Wonderdraft libraries.
-- **6-Mode Architectural Wall Studio & Unified Per-Segment Curves:** Draw Free, Box, Circular Tower, Arc, Corridor, or Split/Breach auto-mitering vector walls, and curve or straighten any single section (`C` or `Shift+Drag`) across Walls, Lines/Paths, Roofs, Water, World Rivers, World Trails, and Political Realms.
-- **6-Mode Terrain & Smart Fill Studio:** Sub-grid precision Smart Room Fill (respecting curved walls, caves, and water), Replace Existing Terrain (Patch / Layer / Floor / Map), Rect & Curved Polygon fills, layer-scoped non-destructive Erase cutouts, live tile scale, `Alt+Click` eyedropper, and automatic floor refitting when bending curved walls.
-- **Multi-Story Architecture, Caves, Water & Real-Time 2D Raycast Lighting:** Snap doors/windows/archways with swing & hinge flips, build ridge/box/turret/auto-room roofs with sun shading, carve organic caverns and subterranean basements (`B1`–`B3`), paint lakes/rivers/chasms, illuminate scenes with dynamic wall- and door-occluded 2D raycast shadows, and keep **DM-Only Secret Note Pins** stripped from Player exports.
-- **4K / 8K / 16K Export Studio & True 1-Inch `DiceChaosDisplay` Calibration:** Export calibrated 1.00-inch tabletop TV battlemaps (`43"`–`65"` 4K/8K presets — e.g. `48×27` @ `80.11 PPI` on a 55" 4K TV), **Universal VTT (`.dd2vtt` / `.uvtt`)** with embedded walls/portals/lights, **1-Inch Print-Ready Tiled PDF** with crop marks, and batch **Multi-Floor Separate (transparent PNGs) or Stacked** exports packaged into an organized folder or `.ZIP`.
-- **6 Built-In Interactive Showcases & `.dcmap` / External Map Import:** Open and explore the 9-level *Cathedral of the Sovereign* dark-magipunk city district (complete with subterranean basements/caves, watchtower, outdoor kid theater, aged streetcar line & multi-story boulevard shops), *Berlin Magi-Punk Funicular*, *Hidden Cove Sloop*, *Lake Shore Sky-Yacht*, *Tro'fraderra World Atlas*, and *The Shattered Reach*—or import existing `.dungeondraft_map` and `.wonderdraft_map` files cleanly into local `.dcmap` projects with 60-step Undo/Redo and Auto-Save.
-- **Native Tauri v2 Desktop Architecture (`com.dicechaos.compass`):** Fast Rust + WebView desktop runtime with bundled CC0 resources streamed cleanly over a local `dcasset://` protocol, SQLite FTS5 vault indexing, and 100% local ownership of all maps and exports.
+### What's New in `v1.0.0-beta.2`
+
+- **6,198 Bundled Clean-Room CC0 Assets (+2,147 New Vault Entries / +1,000 Unique Harmony Artworks) & 54 Prefab Templates:**
+  - **Battlemap Expansion (`modular-suite-cc0` → `3,266` assets):** Added 600+ unique Harmony props, seamless `512×512` terrains, smart walls, paths, portals, and `dd_red` colorables spanning *Underdark Fungal Realms*, *Astral & Spelljammer*, *Siege & War Camps*, *Volcanic Infernal*, *Hag's Swamp Bog*, *Dwarven Runic Holds*, *Dragon Lairs & Traps*, *Gothic Vampire Crypts*, *Arctic Tundra & Nordic Longhalls*, *Pirate Cove & Jungle Ruins*, *Eastern Monasteries*, *Feywild Glades*, *Tavern & Guildhalls*, *Pharaoh's Tombs*, *Clockwork & Alchemy Labs*, and *Tactical Spell AoE Overlays*—plus **54 built-in Prefab Templates** with live composite previews.
+  - **World Atlas Expansion (`world-atlas-cc0` → `2,639` assets):** Added 400 unique cartography artworks (`368 × 3` automatic **Full Color**, Wonderdraft **`sample_color` Paintable**, and **Engraved Sepia Ink** styles plus `32` seamless World Paper & Ocean textures) and **11 new species-locked World filter families** (*City Wards*, *City Monuments*, *Underdark Realms*, *Giant Fungal Forests*, *Storms/Rifts/Omens*, *Dwarven Great Works*, *Dungeon Entrances*, *Eastern Realms*, *Nordic & Frost Holds*, *Jungle & Desert Realms*, and *Sky-Ports & Airships*).
+- **60 FPS World Atlas Landmass Sculpting, Spatial Rivers & Drag Performance Engine:**
+  - Incremental dirty-rect bounded Chamfer SDF landmass sculpting with full-plate seam parity across all 5 brush modes and instant `Escape` rollback.
+  - Spatial river culling with 100% `riverGeomCache` reuse across 150+ rivers, HiDPI detail plate caching with automatic deep-zoom upgrade, and dual-patching of Detail + Overview plates on zoomed-in sculpt commit for zero post-sculpt pan stalls.
+  - Battlemap drag performance overhaul with texture pooling, cached cut-wall segments, and drag backdrop exclusion.
+- **World Crop Studio, Per-Realm Map Hierarchy & `[[Wiki-Links]]` Campaign Spine:**
+  - Non-destructive **World Crop Studio** converts any regional crop into a linked Region, City, or Battlemap child document—tracked cleanly in the per-realm hierarchical map tree in the side rail.
+  - App-wide **`[[Wiki-Links]]`** and Campaign Dossier Popovers connect maps, DM pins, labels, NPCs, and factions seamlessly with **[Dice Chaos Connections](https://github.com/dicechaos/DiceChaosConnections)**.
+- **Raster-to-Vector World Atlas Importer, Reference Trace Overlays & Unified Open/Import Hub:**
+  - Convert PNG/JPG fantasy maps into editable World Atlases with **1-Click Magic Island Fill**, **2-Click Livewire Coastline Trace**, and **Magic Trace River Wand**, or align semi-transparent **Reference Trace Overlays** for manual redrawing.
+  - Unified drag-and-drop **Open & Import Studio Hub** routes `.dcmap`, `.wonderdraft_map`, `.dungeondraft_map`, raw images (Vectorize vs. Reference chooser), and `.zip` asset packs—plus one-click local **Autosave Session Recovery**.
+- **Offline Cartography Font Foundry (`21` Bundled SIL OFL `.woff2` Families + Custom Font Embedding):**
+  - Ships 100% offline with 21 curated cartography typefaces led by 3 bespoke *Dice Chaos Compass Originals* (**Compass Quill**, **Vellum Chancery**, **Wayfarer Nib**), a Visual Font Picker, custom `.ttf`/`.otf`/`.woff2` font import, and automatic font embedding inside `.dcmap` files.
+- **Export Studio Ghost Blueprints, Multi-Realm Batching & Studio UX Upgrades:**
+  - **Ghost Blueprint / Reference Realm Export** with Intensity presets (`Subtle 20%`, `Balanced 45%`, `Strong 75%`), Tint presets, toggleable Ghost Labels, and live **Player vs. DM/VTT split comparison previews**.
+  - Coalescing **Studio Toast Notification Stack** dynamically anchored cleanly above open or collapsed Asset Vault drawers.
+  - **2-Axis Asset Vault Taxonomy**, Tool-to-Vault auto-sync, Quick-Look popovers, batch curation, fixed drag-to-reorder across multiple custom **Map Labels** layers, destructive layer impact confirmations, **New Map & Canvas Resize Studios**, 6-pass architectural **Smart Scatter**, **Auto-Lighting**, **Tactical AoE Spell Ruler**, **Group Transforms**, **Object Morph**, **Polyline Split**, **DM Notes Studio**, and 14-culture × 8-place **World Name Generator v2**.
+- **11 Built-In Interactive Showcases (+5 Brand-New Multi-Floor Maps):**
+  - Added **Bramblebrook Mill & Homestead** (`3F`), **Heartwood Glade of the Elder Dryad** (`3F`), **Sunspire Oasis Bazaar & Sunken Djinn Vault** (`B1/1F/2F`), **Sovereign's Ley College Courtyard** (`3F`), and **Harvest-Hollow Manor & Feast Grounds** (`4F`), alongside the restored canonical **Tro'fraderra World Atlas** (with original Reference Wipe) and upgraded **Cathedral of the Sovereign** & **Berlin Magi-Punk Funicular**.
 
 ---
 
