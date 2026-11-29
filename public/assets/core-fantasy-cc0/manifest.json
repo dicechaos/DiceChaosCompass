@@ -730,7 +730,7 @@
     },
     {
       "path": "walls/colorable_plaster_wall.png",
-      "displayName": "Colorable Plaster Wall (DD Red)",
+      "displayName": "Plaster Wall (Colorable)",
       "category": "wall",
       "tags": [
         "cc0",
@@ -749,7 +749,7 @@
     },
     {
       "path": "walls/colorable_tapestry_wall.png",
-      "displayName": "Colorable Brick/Tapestry Wall (DD Red)",
+      "displayName": "Brick/Tapestry Wall (Colorable)",
       "category": "wall",
       "tags": [
         "castle",
@@ -1015,7 +1015,7 @@
     },
     {
       "path": "paths/colorable_royal_runner.png",
-      "displayName": "Colorable Carpet Runner (DD Red)",
+      "displayName": "Carpet Runner (Colorable)",
       "category": "path",
       "tags": [
         "carpet",
@@ -1035,7 +1035,7 @@
     },
     {
       "path": "paths/colorable_arcane_conduit.png",
-      "displayName": "Colorable Rune Conduit (DD Red)",
+      "displayName": "Rune Conduit (Colorable)",
       "category": "path",
       "tags": [
         "arcane",
@@ -1337,7 +1337,7 @@
     },
     {
       "path": "portals/colorable_wood_door.png",
-      "displayName": "Colorable Painted Door (DD Red)",
+      "displayName": "Painted Door (Colorable)",
       "category": "portal",
       "tags": [
         "cc0",
@@ -1356,7 +1356,7 @@
     },
     {
       "path": "portals/colorable_stained_window.png",
-      "displayName": "Colorable Stained-Glass Window (DD Red)",
+      "displayName": "Stained-Glass Window (Colorable)",
       "category": "portal",
       "tags": [
         "castle",
@@ -1660,7 +1660,7 @@
       ],
       "drawMode": "dd_red",
       "defaultPpi": 256,
-      "castsShadow": true,
+      "castsShadow": false,
       "dominantHex": "#971C16",
       "widthPx": 512,
       "heightPx": 320
@@ -1680,7 +1680,7 @@
       ],
       "drawMode": "dd_red",
       "defaultPpi": 256,
-      "castsShadow": true,
+      "castsShadow": false,
       "dominantHex": "#D42E27",
       "widthPx": 512,
       "heightPx": 320
@@ -1700,7 +1700,7 @@
       ],
       "drawMode": "dd_red",
       "defaultPpi": 256,
-      "castsShadow": true,
+      "castsShadow": false,
       "dominantHex": "#BE221A",
       "widthPx": 384,
       "heightPx": 384
@@ -1758,7 +1758,7 @@
       ],
       "drawMode": "dd_red",
       "defaultPpi": 256,
-      "castsShadow": true,
+      "castsShadow": false,
       "dominantHex": "#EB4040",
       "widthPx": 512,
       "heightPx": 512
@@ -1837,7 +1837,7 @@
       ],
       "drawMode": "dd_red",
       "defaultPpi": 256,
-      "castsShadow": true,
+      "castsShadow": false,
       "dominantHex": "#D41A1A",
       "widthPx": 256,
       "heightPx": 256

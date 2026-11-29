@@ -132,7 +132,7 @@
     },
     {
       "path": "walls/grunderzeit_brick_wall.png",
-      "displayName": "Gr\u00fcnderzeit Brick Wall",
+      "displayName": "Gründerzeit Brick Wall",
       "category": "wall",
       "tags": [
         "wall",
@@ -411,7 +411,7 @@
         "carriage",
         "hero"
       ],
-      "drawMode": "rgb_channels",
+      "drawMode": "normal",
       "defaultPpi": 256,
       "castsShadow": true,
       "dominantHex": "#4D3833",
@@ -429,7 +429,7 @@
         "roof",
         "hero"
       ],
-      "drawMode": "rgb_channels",
+      "drawMode": "normal",
       "defaultPpi": 256,
       "castsShadow": true,
       "dominantHex": "#3D574B",
@@ -591,7 +591,7 @@
         "market",
         "magipunk"
       ],
-      "drawMode": "rgb_channels",
+      "drawMode": "normal",
       "defaultPpi": 256,
       "castsShadow": true,
       "dominantHex": "#7D5143",
@@ -672,7 +672,7 @@
     },
     {
       "path": "objects/aristocrat_cafe_table.png",
-      "displayName": "Promenade Bistro Caf\u00e9 Table",
+      "displayName": "Promenade Bistro Café Table",
       "category": "object",
       "tags": [
         "berlin",
@@ -680,7 +680,7 @@
         "rich",
         "furniture"
       ],
-      "drawMode": "rgb_channels",
+      "drawMode": "normal",
       "defaultPpi": 256,
       "castsShadow": true,
       "dominantHex": "#AF8871",
@@ -715,7 +715,7 @@
         "rich",
         "furniture"
       ],
-      "drawMode": "rgb_channels",
+      "drawMode": "normal",
       "defaultPpi": 256,
       "castsShadow": true,
       "dominantHex": "#8A2E32",
@@ -1152,7 +1152,7 @@
         "rail",
         "hero"
       ],
-      "drawMode": "rgb_channels",
+      "drawMode": "normal",
       "defaultPpi": 256,
       "castsShadow": true,
       "dominantHex": "#51342B",
@@ -1169,7 +1169,7 @@
         "carriage",
         "hero"
       ],
-      "drawMode": "rgb_channels",
+      "drawMode": "normal",
       "defaultPpi": 256,
       "castsShadow": true,
       "dominantHex": "#66423A",
@@ -1362,7 +1362,7 @@
         "wood",
         "brass"
       ],
-      "drawMode": "rgb_channels",
+      "drawMode": "normal",
       "defaultPpi": 256,
       "castsShadow": true,
       "dominantHex": "#70573E",
@@ -1379,7 +1379,7 @@
         "wood",
         "brass"
       ],
-      "drawMode": "rgb_channels",
+      "drawMode": "normal",
       "defaultPpi": 256,
       "castsShadow": true,
       "dominantHex": "#5F523A",
@@ -1413,7 +1413,7 @@
         "brass",
         "clutter"
       ],
-      "drawMode": "rgb_channels",
+      "drawMode": "normal",
       "defaultPpi": 256,
       "castsShadow": true,
       "dominantHex": "#583C2E",
@@ -1535,7 +1535,7 @@
         "wood",
         "clutter"
       ],
-      "drawMode": "rgb_channels",
+      "drawMode": "normal",
       "defaultPpi": 256,
       "castsShadow": true,
       "dominantHex": "#6E4B30",
@@ -1552,7 +1552,7 @@
         "wood",
         "station"
       ],
-      "drawMode": "rgb_channels",
+      "drawMode": "normal",
       "defaultPpi": 256,
       "castsShadow": true,
       "dominantHex": "#453121",
