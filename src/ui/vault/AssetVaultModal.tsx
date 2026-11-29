@@ -2,9 +2,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   ArrowUpDown,
   BookmarkPlus,
-  Clock,
   FolderPlus,
-  Globe,
   Layers,
   LayoutGrid,
   PackagePlus,
@@ -12,41 +10,40 @@ import {
   RotateCcw,
   RotateCw,
   Search,
-  Sparkles,
   Stamp,
-  Star,
   X,
 } from "lucide-react";
-import { isNativeColorableAsset } from "@/engine/colorShader";
-import { WORLD_GROUP_SPECIES } from "@/engine/worldEngine";
+import { extractMapUsedAssetCounts, formatAssetFootprint } from "@/engine/vaultTaxonomy";
+import { requestConfirm } from "@/store/confirmStore";
 import { useDocumentStore } from "@/store/documentStore";
 import {
-  CATEGORY_FACETS,
-  formatVaultSourceLabel,
-  matchesCategoryFacet,
-  matchesSubGroup,
-  OBJECT_SUBGROUPS,
-  useFilteredVaultAssets,
-  useVaultStore,
+  VAULT_GROUP_BY_OPTIONS,
   VAULT_SORT_OPTIONS,
-  WORLD_ASSET_GROUPS,
+  formatAssetCategoryLabel,
+  formatVaultSourceLabel,
+  useVaultFilteredView,
+  useVaultStore,
+  type VaultGroupByMode,
   type VaultSortMode,
-  type WorldDrawModeFilter,
 } from "@/store/vaultStore";
 import { DiceLogo } from "@/ui/common/DiceLogo";
 import { ModalDialog } from "@/ui/common/ModalDialog";
 import { ColorStudioPanel } from "@/ui/workspace/ColorStudioPanel";
+import { VaultBatchBar } from "@/ui/vault/VaultBatchBar";
+import { VaultContextualToolTabs } from "@/ui/vault/VaultContextualToolTabs";
+import { VaultFilterRail } from "@/ui/vault/VaultFilterRail";
+import { VaultRefinementBar } from "@/ui/vault/VaultRefinementBar";
+import { VaultTileCard } from "@/ui/vault/VaultTileCard";
+import { TemplatePrefabPreview } from "@/ui/vault/TemplatePrefabPreview";
 import {
+  VAULT_PALETTE_DOTS,
+  VaultTemplateCard,
   buildAssetContextMenuEntries,
   equipVaultAsset,
   filterObjectTemplates,
-  SOURCE_BADGE,
-  TEMPLATE_CATEGORY_PILLS,
-  VaultActiveFilterChips,
-  VaultTemplateCard,
 } from "@/ui/vault/vaultShared";
 import type { ContextMenuEntry } from "@/ui/common/ContextMenu";
-import type { AssetCategory, VaultAsset } from "@/types/map";
+import type { VaultAsset } from "@/types/map";
 
 interface AssetVaultModalProps {
   onOpenContextMenu: (
@@ -57,24 +54,6 @@ interface AssetVaultModalProps {
   ) => void;
 }
 
-const PALETTE_DOTS = [
-  "#E5A93C",
-  "#8E1D2D",
-  "#4E6E52",
-  "#5B7696",
-  "#8B5A2B",
-  "#CBD5E1",
-];
-
-const CATEGORY_PILLS: Array<{ id: AssetCategory; label: string }> = [
-  { id: "object", label: "Objects" },
-  { id: "portal", label: "Doors & Windows" },
-  { id: "wall", label: "Walls" },
-  { id: "terrain", label: "Terrain" },
-  { id: "path", label: "Paths" },
-  { id: "symbol", label: "World Symbols" },
-];
-
 export const AssetVaultModal: React.FC<AssetVaultModalProps> = ({
   onOpenContextMenu,
 }) => {
@@ -82,34 +61,40 @@ export const AssetVaultModal: React.FC<AssetVaultModalProps> = ({
   const wdZipInputRef = useRef<HTMLInputElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const sortSelectId = useId();
+  const groupSelectId = useId();
   const [newTagInput, setNewTagInput] = useState("");
   const [visibleLimit, setVisibleLimit] = useState(120);
 
   const open = useDocumentStore((s) => s.vaultExpandedModal);
   const activeRecolor = useDocumentStore((s) => s.activeRecolor);
-  const docMode = useDocumentStore(
-    (s) => (s.documents.find((d) => d.id === s.activeDocId) ?? s.documents[0]).mode,
+  const activeDoc = useDocumentStore(
+    (s) => s.documents.find((d) => d.id === s.activeDocId) ?? s.documents[0],
   );
+  const docMode = activeDoc.mode;
   const objectTemplates = useDocumentStore((s) => s.objectTemplates);
   const activeTemplateId = useDocumentStore((s) => s.activeTemplateId);
   const templateScale = useDocumentStore((s) => s.templateScale);
   const templateRotationRad = useDocumentStore((s) => s.templateRotationRad);
+  const templateFlipX = useDocumentStore((s) => s.templateFlipX);
+  const templateFlipY = useDocumentStore((s) => s.templateFlipY);
   const selection = useDocumentStore((s) => s.selection);
 
-  const sources = useVaultStore((s) => s.sources);
-  const allAssets = useVaultStore((s) => s.assets);
   const assetById = useVaultStore((s) => s.assetById);
-  const biomeKits = useVaultStore((s) => s.biomeKits);
   const searchQuery = useVaultStore((s) => s.searchQuery);
   const sortMode = useVaultStore((s) => s.sortMode);
+  const groupBy = useVaultStore((s) => s.groupBy);
   const templatesView = useVaultStore((s) => s.templatesView);
   const templateCategoryFilter = useVaultStore((s) => s.templateCategoryFilter);
   const activeCategory = useVaultStore((s) => s.activeCategory);
   const activeCategoryFacet = useVaultStore((s) => s.activeCategoryFacet);
-  const activeSubGroup = useVaultStore((s) => s.activeSubGroup);
+  const activeThemeId = useVaultStore((s) => s.activeThemeId);
   const activeWorldGroup = useVaultStore((s) => s.activeWorldGroup);
+  const activeWorldBiomeId = useVaultStore((s) => s.activeWorldBiomeId);
   const activeWorldDrawMode = useVaultStore((s) => s.activeWorldDrawMode);
   const activeWorldSet = useVaultStore((s) => s.activeWorldSet);
+  const activeWorldScale = useVaultStore((s) => s.activeWorldScale);
+  const inThisMapOnly = useVaultStore((s) => s.inThisMapOnly);
+  const showCrossMode = useVaultStore((s) => s.showCrossMode);
   const activeSourceId = useVaultStore((s) => s.activeSourceId);
   const activeKitId = useVaultStore((s) => s.activeKitId);
   const favoritesOnly = useVaultStore((s) => s.favoritesOnly);
@@ -118,8 +103,19 @@ export const AssetVaultModal: React.FC<AssetVaultModalProps> = ({
   const colorFilterHex = useVaultStore((s) => s.colorFilterHex);
   const thumbnailSizePx = useVaultStore((s) => s.thumbnailSizePx);
   const selectedAssetId = useVaultStore((s) => s.selectedAssetId);
+  const multiSelectedIds = useVaultStore((s) => s.multiSelectedIds);
 
-  const filteredAssets = useFilteredVaultAssets();
+  const mapUsedCounts = useMemo(() => extractMapUsedAssetCounts(activeDoc), [activeDoc]);
+  const {
+    assets: filteredAssets,
+    groups: assetGroups,
+    crossCategoryHits,
+    isFallbackExpanded,
+  } = useVaultFilteredView(docMode, mapUsedCounts);
+
+  const orderedIds = useMemo(() => filteredAssets.map((a) => a.id), [filteredAssets]);
+  const multiSet = useMemo(() => new Set(multiSelectedIds), [multiSelectedIds]);
+
   const filteredTemplates = useMemo(
     () => filterObjectTemplates(objectTemplates, templateCategoryFilter, searchQuery),
     [objectTemplates, templateCategoryFilter, searchQuery],
@@ -139,16 +135,22 @@ export const AssetVaultModal: React.FC<AssetVaultModalProps> = ({
     setVisibleLimit(120);
     if (gridRef.current) gridRef.current.scrollTop = 0;
   }, [
+    docMode,
     searchQuery,
     sortMode,
+    groupBy,
     templatesView,
     templateCategoryFilter,
     activeCategory,
     activeCategoryFacet,
-    activeSubGroup,
+    activeThemeId,
     activeWorldGroup,
+    activeWorldBiomeId,
     activeWorldDrawMode,
     activeWorldSet,
+    activeWorldScale,
+    inThisMapOnly,
+    showCrossMode,
     activeSourceId,
     activeKitId,
     favoritesOnly,
@@ -157,30 +159,46 @@ export const AssetVaultModal: React.FC<AssetVaultModalProps> = ({
     colorFilterHex,
   ]);
 
-  const facetCounts = useMemo(() => {
-    const map: Record<string, number> = {};
-    const list = CATEGORY_FACETS[activeCategory];
-    if (!list) return map;
-    for (let i = 0; i < allAssets.length; i++) {
-      const a = allAssets[i];
-      if (a.category !== activeCategory) continue;
-      if (activeCategory === "object" && activeSubGroup && !matchesSubGroup(a, activeSubGroup)) {
-        continue;
-      }
-      for (let f = 0; f < list.length; f++) {
-        if (matchesCategoryFacet(a, activeCategory, list[f].id)) {
-          map[list[f].id] = (map[list[f].id] ?? 0) + 1;
-        }
-      }
+  const visibleGroupedSections = useMemo(() => {
+    if (groupBy === "none" || assetGroups.length === 0) return [];
+    const out: Array<{
+      id: string;
+      label: string;
+      accentHex?: string;
+      totalCount: number;
+      assets: VaultAsset[];
+    }> = [];
+    let remaining = visibleLimit;
+    for (let i = 0; i < assetGroups.length && remaining > 0; i++) {
+      const sec = assetGroups[i];
+      const slice = sec.assets.slice(0, remaining);
+      out.push({
+        id: sec.id,
+        label: sec.label,
+        accentHex: sec.accentHex,
+        totalCount: sec.assets.length,
+        assets: slice,
+      });
+      remaining -= slice.length;
     }
-    return map;
-  }, [allAssets, activeCategory, activeSubGroup]);
+    return out;
+  }, [groupBy, assetGroups, visibleLimit]);
 
   const equipAssetAndClose = (asset: VaultAsset) => {
     equipVaultAsset(asset, { closeModal: true, toast: true });
   };
 
-  const categoryFacets = !templatesView ? CATEGORY_FACETS[activeCategory] : undefined;
+  const openAssetContextMenu = (e: React.MouseEvent, asset: VaultAsset) => {
+    e.preventDefault();
+    vault.setSelectedAssetId(asset.id);
+    onOpenContextMenu(
+      e.clientX,
+      e.clientY,
+      `Asset: ${asset.displayName}`,
+      buildAssetContextMenuEntries(asset),
+    );
+  };
+
   const rotDeg = Math.round((((templateRotationRad * 180) / Math.PI) % 360 + 360) % 360);
 
   return (
@@ -189,393 +207,118 @@ export const AssetVaultModal: React.FC<AssetVaultModalProps> = ({
       onClose={() => docStore.setVaultExpandedModal(false)}
       title="Asset Vault — Library, Premade Templates & Live Recolor Studio"
       icon={<DiceLogo size={20} />}
-      maxWidthPx={1320}
+      maxWidthPx={1360}
     >
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "242px minmax(0, 1fr) 300px",
+          gridTemplateColumns: "236px minmax(0, 1fr) 300px",
           gap: 14,
-          height: "74vh",
+          height: "76vh",
           minHeight: 540,
         }}
       >
-        {/* Left Navigation: Quick Views, Templates, Categories/Groups, Sources, Biome Kits */}
-        <aside
-          className="dc-scroll"
+        {/* Left: Unified Mode-Aware 2-Axis Rail + Quick Import Triggers */}
+        <div
           style={{
             display: "flex",
             flexDirection: "column",
-            gap: 14,
-            paddingRight: 10,
+            minHeight: 0,
             borderRight: "1px solid var(--border-subtle)",
-            overflowY: "auto",
+            paddingRight: 8,
+            gap: 8,
           }}
         >
-          {/* Quick Views + Premade Templates */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-            <div className="dc-vault-tree-heading" style={{ marginTop: 0, borderTop: "none" }}>
-              Views &amp; Prefabs
-            </div>
-            <button
-              type="button"
-              className={`dc-vault-tree-btn ${templatesView ? "active" : ""}`}
-              onClick={() => vault.setTemplatesView(true)}
-            >
-              <LayoutGrid size={12} aria-hidden="true" style={{ color: "var(--accent-gold)" }} />
-              <span className="dc-vault-tree-label">Templates (Prefabs)</span>
-              <span className="dc-vault-tree-count">{objectTemplates.length}</span>
-            </button>
-            <button
-              type="button"
-              className={`dc-vault-tree-btn ${
-                !templatesView && activeCategory === "all" && !favoritesOnly && !recentOnly && !colorableOnly && !activeKitId
-                  ? "active"
-                  : ""
-              }`}
-              onClick={() => vault.clearDrawerFilters()}
-            >
-              <Layers size={12} aria-hidden="true" />
-              <span className="dc-vault-tree-label">All Assets</span>
-              <span className="dc-vault-tree-count">{allAssets.length}</span>
-            </button>
-            <button
-              type="button"
-              className={`dc-vault-tree-btn ${favoritesOnly ? "active" : ""}`}
-              onClick={() => vault.setFavoritesOnly(!favoritesOnly)}
-            >
-              <Star size={12} aria-hidden="true" fill={favoritesOnly ? "currentColor" : "none"} />
-              <span className="dc-vault-tree-label">Favorites Only</span>
-            </button>
-            <button
-              type="button"
-              className={`dc-vault-tree-btn cyan ${recentOnly ? "active" : ""}`}
-              onClick={() => vault.setRecentOnly(!recentOnly)}
-            >
-              <Clock size={12} aria-hidden="true" />
-              <span className="dc-vault-tree-label">Recently Used</span>
-            </button>
-            <button
-              type="button"
-              className={`dc-vault-tree-btn violet ${colorableOnly ? "active" : ""}`}
-              onClick={() => vault.setColorableOnly(!colorableOnly)}
-            >
-              <Sparkles size={12} aria-hidden="true" />
-              <span className="dc-vault-tree-label">RGB / Colorable</span>
-            </button>
-          </div>
-
-          {/* Categories & Mode-Prioritized Sub-Groups */}
-          <div>
-            <div className="dc-vault-tree-heading" style={{ marginTop: 0 }}>
-              Categories
-            </div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 5, padding: "4px 2px 0" }}>
-              {CATEGORY_PILLS.map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  className={`dc-chip violet ${!templatesView && activeCategory === cat.id ? "active" : ""}`}
-                  style={{ height: 24, fontSize: 10.5 }}
-                  onClick={() =>
-                    vault.setActiveCategory(
-                      !templatesView && activeCategory === cat.id ? "all" : cat.id,
-                    )
-                  }
-                >
-                  {cat.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* World Atlas v1.5 Groups (shown top when in World mode or browsing symbols) */}
-          {(docMode === "world" || activeCategory === "symbol") && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-              <div className="dc-vault-tree-heading" style={{ marginTop: 0 }}>
-                World Atlas v1.5 Groups
-              </div>
-              {WORLD_ASSET_GROUPS.map((wg) => {
-                const isAct = !templatesView && activeWorldGroup === wg.id;
-                return (
-                  <button
-                    key={wg.id}
-                    type="button"
-                    className={`dc-vault-tree-btn cyan ${isAct ? "active" : ""}`}
-                    onClick={() => vault.setActiveWorldGroup(isAct ? null : wg.id)}
-                  >
-                    <Globe size={11} aria-hidden="true" />
-                    <span className="dc-vault-tree-label">{wg.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Object Groups */}
-          {docMode !== "world" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-              <div className="dc-vault-tree-heading" style={{ marginTop: 0 }}>
-                Object Groups ({OBJECT_SUBGROUPS.length})
-              </div>
-              {OBJECT_SUBGROUPS.map((sg) => {
-                const isAct = !templatesView && activeSubGroup === sg.id;
-                return (
-                  <button
-                    key={sg.id}
-                    type="button"
-                    className={`dc-vault-tree-btn cyan ${isAct ? "active" : ""}`}
-                    onClick={() => vault.setActiveSubGroup(isAct ? null : sg.id)}
-                  >
-                    <span className="dc-vault-tree-label">{sg.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Mounted Sources */}
-          <div>
-            <div
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, padding: "0 4px" }}>
+            <span
               style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: 6,
                 fontSize: 10,
                 fontWeight: 700,
                 letterSpacing: "0.07em",
                 color: "var(--text-muted)",
               }}
             >
-              <span>MOUNTED SOURCES</span>
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                accept=".png,.webp,.jpg,.jpeg,.svg"
-                style={{ display: "none" }}
-                onChange={async (e) => {
-                  if (!e.target.files) return;
-                  const n = await vault.ingestLocalFiles(e.target.files);
-                  if (n > 0) docStore.pushToast(`Mounted ${n} local asset(s)`, "success");
-                  e.target.value = "";
-                }}
-              />
-              <input
-                ref={wdZipInputRef}
-                type="file"
-                accept=".zip"
-                style={{ display: "none" }}
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  try {
-                    const res = await vault.importWonderdraftPack(file);
-                    if (res.count > 0) {
-                      docStore.pushToast(`Mounted Wonderdraft pack "${res.name}" (${res.count} symbols)!`, "success");
-                    } else {
-                      docStore.pushToast(`No symbols found inside "${file.name}"`, "warning");
-                    }
-                  } catch (err) {
-                    docStore.pushToast(`Failed importing Wonderdraft zip: ${String(err)}`, "warning");
+              {docMode === "world" ? "WORLD ATLAS LIBRARY" : "BATTLEMAP LIBRARY"}
+            </span>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept=".png,.webp,.jpg,.jpeg,.svg"
+              style={{ display: "none" }}
+              onChange={async (e) => {
+                if (!e.target.files) return;
+                const n = await vault.ingestLocalFiles(e.target.files);
+                if (n > 0) docStore.pushToast(`Mounted ${n} local asset(s)`, "success");
+                e.target.value = "";
+              }}
+            />
+            <input
+              ref={wdZipInputRef}
+              type="file"
+              accept=".zip"
+              style={{ display: "none" }}
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                try {
+                  const res = await vault.importWonderdraftPack(file);
+                  if (res.count > 0) {
+                    docStore.pushToast(`Mounted Wonderdraft pack "${res.name}" (${res.count} symbols)!`, "success");
+                  } else {
+                    docStore.pushToast(`No symbols found inside "${file.name}"`, "warning");
                   }
-                  e.target.value = "";
-                }}
-              />
-              <div style={{ display: "flex", gap: 4 }}>
-                <button
-                  type="button"
-                  className="dc-mini-icon-btn"
-                  aria-label="Import Wonderdraft Asset Pack"
-                  title="Import Wonderdraft Asset Pack (.zip)"
-                  onClick={() => wdZipInputRef.current?.click()}
-                >
-                  <PackagePlus size={13} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  className="dc-mini-icon-btn"
-                  aria-label="Add Local Folder or Images"
-                  title="Add Local Folder / PNGs"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <FolderPlus size={13} aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-            {sources.map((src) => (
-              <div
-                key={src.id}
-                role="button"
-                tabIndex={0}
-                onClick={() =>
-                  vault.setActiveSourceId(activeSourceId === src.id ? null : src.id)
+                } catch (err) {
+                  docStore.pushToast(`Failed importing Wonderdraft zip: ${String(err)}`, "warning");
                 }
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    vault.setActiveSourceId(activeSourceId === src.id ? null : src.id);
-                  }
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  onOpenContextMenu(e.clientX, e.clientY, `Source: ${src.name}`, [
-                    {
-                      type: "item",
-                      id: "src-toggle",
-                      label: src.enabled ? "Disable Source" : "Enable Source",
-                      checked: src.enabled,
-                      onSelect: () => vault.toggleSourceEnabled(src.id),
-                    },
-                    {
-                      type: "item",
-                      id: "src-rm",
-                      label: "Unmount Source",
-                      danger: true,
-                      disabled: sources.length <= 1,
-                      onSelect: () => vault.removeSource(src.id),
-                    },
-                  ]);
-                }}
-                style={{
-                  padding: "6px 8px",
-                  borderRadius: 6,
-                  marginBottom: 4,
-                  cursor: "pointer",
-                  background:
-                    !templatesView && activeSourceId === src.id ? "var(--accent-gold-soft)" : "var(--bg-panel)",
-                  border: `1px solid ${!templatesView && activeSourceId === src.id ? "rgba(229,169,60,0.5)" : "var(--border-subtle)"}`,
-                  opacity: src.enabled ? 1 : 0.45,
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 6,
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                  }}
-                  title={src.name}
-                >
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      width: 6,
-                      height: 6,
-                      borderRadius: "50%",
-                      background: src.enabled ? "var(--accent-emerald)" : "var(--text-muted)",
-                      flexShrink: 0,
-                    }}
-                  />
-                  <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {formatVaultSourceLabel(src.name)}
-                  </span>
-                </div>
-                <div
-                  style={{
-                    marginTop: 2,
-                    paddingLeft: 12,
-                    fontFamily: "var(--font-mono)",
-                    fontSize: 9.5,
-                    color: "var(--text-muted)",
-                  }}
-                >
-                  {src.assetCount} assets · {src.ramEstimateMb} MB
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Biome Kits */}
-          <div>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: 6,
-                fontSize: 10,
-                fontWeight: 700,
-                letterSpacing: "0.07em",
-                color: "var(--text-muted)",
+                e.target.value = "";
               }}
-            >
-              <span>BIOME KITS</span>
+            />
+            <div style={{ display: "flex", gap: 4 }}>
               <button
                 type="button"
                 className="dc-mini-icon-btn"
-                aria-label="Create New Biome Kit"
-                title="Create New Biome Kit"
-                onClick={() => {
-                  const name = window.prompt("New Biome Kit name:");
-                  if (name) vault.createBiomeKit(name);
-                }}
+                aria-label="Import Wonderdraft Asset Pack"
+                title="Import Wonderdraft Asset Pack (.zip)"
+                onClick={() => wdZipInputRef.current?.click()}
               >
-                <Plus size={13} aria-hidden="true" />
+                <PackagePlus size={13} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="dc-mini-icon-btn"
+                aria-label="Add Local Folder or Images"
+                title="Add Local Folder / PNGs"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <FolderPlus size={13} aria-hidden="true" />
               </button>
             </div>
-            {biomeKits.map((kit) => (
-              <button
-                key={kit.id}
-                type="button"
-                className={`dc-vault-tree-btn violet ${!templatesView && activeKitId === kit.id ? "active" : ""}`}
-                onClick={() => vault.setActiveKitId(activeKitId === kit.id ? null : kit.id)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  onOpenContextMenu(e.clientX, e.clientY, `Biome Kit: ${kit.name}`, [
-                    {
-                      type: "item",
-                      id: "kit-ren",
-                      label: "Rename Biome Kit…",
-                      onSelect: () => {
-                        const next = window.prompt("Rename Biome Kit:", kit.name);
-                        if (next) vault.renameBiomeKit(kit.id, next);
-                      },
-                    },
-                    {
-                      type: "item",
-                      id: "kit-del",
-                      label: "Delete Biome Kit",
-                      danger: true,
-                      onSelect: () => vault.deleteBiomeKit(kit.id),
-                    },
-                  ]);
-                }}
-              >
-                <span
-                  aria-hidden="true"
-                  style={{
-                    width: 7,
-                    height: 7,
-                    borderRadius: "50%",
-                    background: kit.accentHex,
-                    flexShrink: 0,
-                  }}
-                />
-                <span className="dc-vault-tree-label">{kit.name}</span>
-                <span className="dc-vault-tree-count">{kit.assetIds.length}</span>
-              </button>
-            ))}
           </div>
-        </aside>
 
-        {/* Center: Search + Sort + Facet Ribbon + Responsive Grid */}
-        <div style={{ display: "flex", flexDirection: "column", minHeight: 0, gap: 8 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <label className="dc-search-input" style={{ flex: 1, minWidth: 200 }}>
+          <VaultFilterRail
+            docMode={docMode}
+            mapUsedCounts={mapUsedCounts}
+            variant="modal"
+            onOpenContextMenu={onOpenContextMenu}
+          />
+        </div>
+
+        {/* Center: Smart Search + Sort + Group By + Shared Refinement Bar + Responsive Grid */}
+        <div
+          className="dc-vault-grid-pane"
+          style={{ gap: 8, position: "relative" }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+            <label className="dc-search-input" style={{ flex: 1, minWidth: 190 }}>
               <Search size={14} aria-hidden="true" style={{ color: "var(--text-muted)" }} />
               <input
                 type="search"
-                aria-label="Search assets, templates, and tags"
+                aria-label="Search assets, templates, synonyms, and exclusions"
                 placeholder={
                   templatesView
                     ? "Search premade templates (camp, speakeasy, crypt, cave…)"
-                    : "Search lighting, stairs, subterranean, #harmony, #colorable…"
+                    : "Search assets, synonyms, #tags, -exclude…"
                 }
                 value={searchQuery}
                 onChange={(e) => vault.setSearchQuery(e.target.value)}
@@ -621,27 +364,43 @@ export const AssetVaultModal: React.FC<AssetVaultModalProps> = ({
                   </select>
                 </div>
 
+                <div className="dc-vault-sort-wrap" style={{ height: 30 }}>
+                  <Layers
+                    size={12}
+                    aria-hidden="true"
+                    style={{ color: groupBy !== "none" ? "var(--accent-gold)" : "var(--text-muted)" }}
+                  />
+                  <label htmlFor={groupSelectId} className="dc-visually-hidden">
+                    Group assets
+                  </label>
+                  <select
+                    id={groupSelectId}
+                    className="dc-vault-sort-select"
+                    style={{ fontSize: 11.5 }}
+                    value={groupBy}
+                    onChange={(e) => vault.setGroupBy(e.target.value as VaultGroupByMode)}
+                  >
+                    {VAULT_GROUP_BY_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
                 <div style={{ display: "flex", alignItems: "center", gap: 4 }} title="Filter by dominant color">
-                  {PALETTE_DOTS.map((hex) => (
+                  {VAULT_PALETTE_DOTS.map((dot) => (
                     <button
-                      key={hex}
+                      key={dot.hex}
                       type="button"
-                      aria-label={`Filter color ${hex}`}
-                      aria-pressed={colorFilterHex === hex}
+                      aria-label={`Filter color ${dot.name}`}
+                      aria-pressed={colorFilterHex === dot.hex}
+                      title={dot.name}
                       onClick={() =>
-                        vault.setColorFilterHex(colorFilterHex === hex ? null : hex)
+                        vault.setColorFilterHex(colorFilterHex === dot.hex ? null : dot.hex)
                       }
-                      style={{
-                        width: 17,
-                        height: 17,
-                        borderRadius: "50%",
-                        background: hex,
-                        border:
-                          colorFilterHex === hex
-                            ? "2px solid #fff"
-                            : "1px solid var(--border-strong)",
-                        cursor: "pointer",
-                      }}
+                      className={`dc-vault-swatch-dot ${colorFilterHex === dot.hex ? "active" : ""}`}
+                      style={{ background: dot.hex }}
                     />
                   ))}
                 </div>
@@ -652,7 +411,7 @@ export const AssetVaultModal: React.FC<AssetVaultModalProps> = ({
                     type="range"
                     aria-label="Thumbnail size"
                     className="dc-range"
-                    style={{ width: 68 }}
+                    style={{ width: 64 }}
                     min={92}
                     max={172}
                     value={thumbnailSizePx}
@@ -663,90 +422,13 @@ export const AssetVaultModal: React.FC<AssetVaultModalProps> = ({
             )}
           </div>
 
-          {/* Contextual Sub-Filter Strip */}
-          {templatesView ? (
-            <div className="dc-vault-world-row" role="group" aria-label="Template Categories">
-              {TEMPLATE_CATEGORY_PILLS.map((pill) => {
-                const active = templateCategoryFilter === pill.id;
-                return (
-                  <button
-                    key={pill.id}
-                    type="button"
-                    aria-pressed={active}
-                    className={`dc-vault-world-pill ${active ? "active" : ""}`}
-                    onClick={() => vault.setTemplateCategoryFilter(pill.id)}
-                  >
-                    {pill.label}
-                  </button>
-                );
-              })}
-            </div>
-          ) : activeCategory === "symbol" ? (
-            <div className="dc-vault-world-row" role="group" aria-label="World Symbol Style Filter">
-              {(
-                [
-                  { id: "all", label: "All Styles" },
-                  { id: "normal", label: "Full Color" },
-                  { id: "sample_color", label: "Paintable (Biome)" },
-                  { id: "tint", label: "Engraved Ink" },
-                  { id: "rgb_channels", label: "Custom RGB" },
-                ] as Array<{ id: WorldDrawModeFilter; label: string }>
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  aria-pressed={activeWorldDrawMode === m.id}
-                  className={`dc-vault-world-pill ${activeWorldDrawMode === m.id ? "active" : ""}`}
-                  onClick={() => vault.setActiveWorldDrawMode(m.id)}
-                >
-                  {m.label}
-                </button>
-              ))}
-              {activeWorldGroup &&
-                WORLD_GROUP_SPECIES[activeWorldGroup]?.map((sp) => (
-                  <button
-                    key={sp.id}
-                    type="button"
-                    aria-pressed={activeWorldSet === sp.id}
-                    className={`dc-vault-world-pill cyan ${activeWorldSet === sp.id ? "active" : ""}`}
-                    onClick={() => vault.setActiveWorldSet(activeWorldSet === sp.id ? null : sp.id)}
-                  >
-                    {sp.label}
-                  </button>
-                ))}
-            </div>
-          ) : categoryFacets && categoryFacets.length > 0 ? (
-            <div className="dc-vault-world-row" role="group" aria-label="Category Facets">
-              <button
-                type="button"
-                aria-pressed={activeCategoryFacet === null}
-                className={`dc-vault-world-pill ${activeCategoryFacet === null ? "active" : ""}`}
-                onClick={() => vault.setActiveCategoryFacet(null)}
-              >
-                All
-              </button>
-              {categoryFacets.map((f) => {
-                const cnt = facetCounts[f.id] ?? 0;
-                if (cnt === 0 && activeCategoryFacet !== f.id) return null;
-                return (
-                  <button
-                    key={f.id}
-                    type="button"
-                    aria-pressed={activeCategoryFacet === f.id}
-                    className={`dc-vault-world-pill cyan ${activeCategoryFacet === f.id ? "active" : ""}`}
-                    onClick={() => vault.setActiveCategoryFacet(activeCategoryFacet === f.id ? null : f.id)}
-                  >
-                    <span>{f.label}</span>
-                    <span style={{ opacity: 0.72, fontFamily: "var(--font-mono)", fontSize: 9 }}>
-                      {cnt}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-
-          <VaultActiveFilterChips />
+          <VaultContextualToolTabs docMode={docMode} />
+          <VaultRefinementBar
+            docMode={docMode}
+            crossCategoryHits={crossCategoryHits}
+            isFallbackExpanded={isFallbackExpanded}
+            totalDisplayedCount={filteredAssets.length}
+          />
 
           {templatesView ? (
             <div ref={gridRef} className="dc-vault-template-grid dc-scroll" style={{ padding: "4px 4px 12px" }}>
@@ -770,8 +452,74 @@ export const AssetVaultModal: React.FC<AssetVaultModalProps> = ({
                           if (next) docStore.renameObjectTemplate(tpl.id, next);
                         }
                   }
-                  onDelete={tpl.isBuiltIn ? undefined : () => docStore.deleteObjectTemplate(tpl.id)}
+                  onDelete={
+                    tpl.isBuiltIn
+                      ? undefined
+                      : () =>
+                          requestConfirm({
+                            title: `Delete template "${tpl.name}"?`,
+                            message: `Permanently delete this saved template (${tpl.items.length} item${tpl.items.length === 1 ? "" : "s"}) from your library?`,
+                            hint: "Existing stamps already placed on maps are unaffected, but this library entry cannot be restored.",
+                            confirmLabel: "Delete Template",
+                            tone: "danger",
+                            onConfirm: () => docStore.deleteObjectTemplate(tpl.id),
+                          })
+                  }
                 />
+              ))}
+            </div>
+          ) : groupBy !== "none" && visibleGroupedSections.length > 0 ? (
+            <div
+              ref={gridRef}
+              className="dc-vault-grouped-scroll dc-scroll"
+              style={{ "--dc-tile-w": `${thumbnailSizePx}px`, padding: "0 4px 14px" } as React.CSSProperties}
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                if (
+                  el.scrollTop + el.clientHeight >= el.scrollHeight - 280 &&
+                  visibleLimit < filteredAssets.length
+                ) {
+                  setVisibleLimit((n) => Math.min(filteredAssets.length, n + 120));
+                }
+              }}
+            >
+              {visibleGroupedSections.map((sec) => (
+                <section key={sec.id} className="dc-vault-group-section" aria-label={sec.label}>
+                  <header className="dc-vault-group-header">
+                    {sec.accentHex && (
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: "50%",
+                          background: sec.accentHex,
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
+                    <span className="dc-vault-group-title">{sec.label}</span>
+                    <span className="dc-vault-group-count">{sec.totalCount}</span>
+                  </header>
+                  <div className="dc-vault-group-grid" style={{ gap: 10 }}>
+                    {sec.assets.map((asset) => (
+                      <VaultTileCard
+                        key={asset.id}
+                        asset={asset}
+                        variant="modal"
+                        selected={asset.id === selectedAssetId}
+                        multiSelected={multiSet.has(asset.id)}
+                        multiSelectActive={multiSelectedIds.length > 0}
+                        orderedIds={orderedIds}
+                        mapUsageCount={inThisMapOnly ? mapUsedCounts.get(asset.id) : undefined}
+                        modalThumbPx={thumbnailSizePx}
+                        onActivate={(a) => vault.setSelectedAssetId(a.id)}
+                        onDoubleActivate={equipAssetAndClose}
+                        onContextMenu={openAssetContextMenu}
+                      />
+                    ))}
+                  </div>
+                </section>
               ))}
             </div>
           ) : (
@@ -790,78 +538,48 @@ export const AssetVaultModal: React.FC<AssetVaultModalProps> = ({
               }}
               onScroll={(e) => {
                 const el = e.currentTarget;
-                if (el.scrollTop + el.clientHeight >= el.scrollHeight - 280 && visibleLimit < filteredAssets.length) {
+                if (
+                  el.scrollTop + el.clientHeight >= el.scrollHeight - 280 &&
+                  visibleLimit < filteredAssets.length
+                ) {
                   setVisibleLimit((n) => Math.min(filteredAssets.length, n + 120));
                 }
               }}
             >
-              {filteredAssets.slice(0, visibleLimit).map((asset) => {
-                const selected = asset.id === selectedAssetId;
-                return (
-                  <div
-                    key={asset.id}
-                    role="button"
-                    tabIndex={0}
-                    className={`dc-asset-card ${selected ? "selected" : ""}`}
-                    style={{ width: "auto", minHeight: thumbnailSizePx + 26 }}
-                    onClick={() => vault.setSelectedAssetId(asset.id)}
-                    onDoubleClick={() => equipAssetAndClose(asset)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") vault.setSelectedAssetId(asset.id);
-                      else if (e.key === " ") e.preventDefault();
-                    }}
-                    onKeyUp={(e) => {
-                      if (e.key === " ") vault.setSelectedAssetId(asset.id);
-                    }}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      vault.setSelectedAssetId(asset.id);
-                      onOpenContextMenu(
-                        e.clientX,
-                        e.clientY,
-                        `Asset: ${asset.displayName}`,
-                        buildAssetContextMenuEntries(asset),
-                      );
-                    }}
+              {filteredAssets.slice(0, visibleLimit).map((asset) => (
+                <VaultTileCard
+                  key={asset.id}
+                  asset={asset}
+                  variant="modal"
+                  selected={asset.id === selectedAssetId}
+                  multiSelected={multiSet.has(asset.id)}
+                  multiSelectActive={multiSelectedIds.length > 0}
+                  orderedIds={orderedIds}
+                  mapUsageCount={inThisMapOnly ? mapUsedCounts.get(asset.id) : undefined}
+                  modalThumbPx={thumbnailSizePx}
+                  onActivate={(a) => vault.setSelectedAssetId(a.id)}
+                  onDoubleActivate={equipAssetAndClose}
+                  onContextMenu={openAssetContextMenu}
+                />
+              ))}
+
+              {filteredAssets.length === 0 && (
+                <div className="dc-vault-empty-state">
+                  <span>No assets match your active filter.</span>
+                  <button
+                    type="button"
+                    className="dc-btn dc-btn-ghost"
+                    style={{ height: 24, fontSize: 11 }}
+                    onClick={() => vault.clearDrawerFilters()}
                   >
-                    <div className="dc-asset-thumb-box" style={{ minHeight: thumbnailSizePx - 14 }}>
-                      <span className="dc-source-pill">{SOURCE_BADGE[asset.sourceKind]}</span>
-                      <button
-                        type="button"
-                        className={`dc-fav-btn ${asset.isFavorite ? "active" : ""}`}
-                        aria-label={asset.isFavorite ? `Unfavorite ${asset.displayName}` : `Favorite ${asset.displayName}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          vault.toggleFavoriteAsset(asset.id);
-                        }}
-                      >
-                        <Star size={12} aria-hidden="true" fill={asset.isFavorite ? "currentColor" : "none"} />
-                      </button>
-                      {isNativeColorableAsset(asset) && (
-                        <span
-                          title="Colorable Asset"
-                          style={{
-                            position: "absolute",
-                            right: 5,
-                            bottom: 5,
-                            width: 12,
-                            height: 12,
-                            borderRadius: "50%",
-                            background:
-                              "conic-gradient(#EF4444, #F59E0B, #10B981, #3B82F6, #A855F7, #EF4444)",
-                            border: "1.5px solid rgba(12, 16, 24, 0.92)",
-                            zIndex: 2,
-                          }}
-                        />
-                      )}
-                      <img src={asset.thumbUrl} alt={asset.displayName} loading="lazy" />
-                    </div>
-                    <div className="dc-asset-title">{asset.displayName}</div>
-                  </div>
-                );
-              })}
+                    Reset Filters
+                  </button>
+                </div>
+              )}
             </div>
           )}
+
+          <VaultBatchBar onOpenContextMenu={onOpenContextMenu} />
         </div>
 
         {/* Right: Context-Aware Inspector (Template Prefab Studio OR Asset Live Recolor Studio) */}
@@ -888,6 +606,16 @@ export const AssetVaultModal: React.FC<AssetVaultModalProps> = ({
                 <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.4 }}>
                   {selectedTemplate.description}
                 </div>
+
+                {/* Live Assembled Prefab Hero Preview */}
+                <TemplatePrefabPreview
+                  template={selectedTemplate}
+                  assetById={assetById}
+                  variant="studio"
+                  rotationRad={templateRotationRad}
+                  flipX={templateFlipX}
+                  flipY={templateFlipY}
+                />
 
                 {/* Transform controls */}
                 <div
@@ -932,7 +660,14 @@ export const AssetVaultModal: React.FC<AssetVaultModalProps> = ({
                         type="button"
                         className="dc-mini-icon-btn"
                         aria-label="Reset template transform"
-                        onClick={() => docStore.setTemplateTransform({ rotationRad: 0, scale: 1 })}
+                        onClick={() =>
+                          docStore.setTemplateTransform({
+                            rotationRad: 0,
+                            scale: 1,
+                            flipX: false,
+                            flipY: false,
+                          })
+                        }
                       >
                         <RotateCcw size={11} aria-hidden="true" />
                       </button>
@@ -1054,7 +789,7 @@ export const AssetVaultModal: React.FC<AssetVaultModalProps> = ({
                     {selectedAsset.displayName}
                   </h3>
                   <span className="dc-badge" style={{ height: 22, padding: "0 6px" }}>
-                    {selectedAsset.category}
+                    {formatAssetCategoryLabel(selectedAsset)}
                   </span>
                 </div>
                 <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
@@ -1063,11 +798,14 @@ export const AssetVaultModal: React.FC<AssetVaultModalProps> = ({
               </div>
 
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {formatAssetFootprint(selectedAsset) && (
+                  <span className="dc-badge">
+                    {formatAssetFootprint(selectedAsset)} Grid
+                  </span>
+                )}
                 <span className="dc-badge">
-                  {(selectedAsset.widthPx / selectedAsset.defaultPpi).toFixed(1)}×
-                  {(selectedAsset.heightPx / selectedAsset.defaultPpi).toFixed(1)} Grid
+                  {selectedAsset.widthPx}×{selectedAsset.heightPx}px · {selectedAsset.defaultPpi} PPI
                 </span>
-                <span className="dc-badge">{selectedAsset.defaultPpi} PPI</span>
                 <span className="dc-badge">
                   Shadow: {selectedAsset.castsShadow ? "ON" : "OFF"}
                 </span>
@@ -1075,7 +813,7 @@ export const AssetVaultModal: React.FC<AssetVaultModalProps> = ({
 
               <div>
                 <div className="dc-field-label" style={{ marginBottom: 6 }}>
-                  Editable Tags
+                  Editable Tags (Saved Automatically)
                 </div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginBottom: 8 }}>
                   {selectedAsset.tags.map((tag) => (

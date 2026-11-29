@@ -2,15 +2,64 @@ import { useMemo } from "react";
 import { create } from "zustand";
 import { loadStarterVaultData } from "@/data/starterVault";
 import { isNativeColorableAsset } from "@/engine/colorShader";
+import {
+  BATTLEMAP_THEMES,
+  CATEGORY_FACETS,
+  WORLD_BIOMES,
+  getAssetSearchHaystack,
+  groupVaultAssets,
+  isWorldModeAsset,
+  matchesBattlemapTheme,
+  matchesCategoryFacet,
+  matchesMapModeScope,
+  matchesVaultQuery,
+  matchesWorldBiome,
+  matchesWorldScale,
+  parseVaultQuery,
+  scoreVaultQueryMatch,
+  type BattlemapThemeId,
+  type CrossCategoryHit,
+  type ParsedVaultQuery,
+  type VaultAssetGroupSection,
+  type VaultGroupByMode,
+  type WorldBiomeId,
+  type WorldScaleFilter,
+} from "@/engine/vaultTaxonomy";
+import {
+  DEFAULT_BATTLEMAP_STAMP_ASSET_ID,
+  DEFAULT_WORLD_SYMBOL_ASSET_ID,
+  resolveVaultToolSyncTarget,
+} from "@/engine/vaultToolSync";
 import { importWonderdraftZipBytes } from "@/engine/wonderdraftImport";
 import type {
   AssetCategory,
+  AssetPlacementProfile,
   BiomeKit,
+  MapMode,
   ObjectTemplateCategory,
+  ToolId,
   VaultAsset,
   VaultSource,
   WorldAssetGroup,
 } from "@/types/map";
+
+export {
+  BATTLEMAP_THEMES,
+  CATEGORY_FACETS,
+  WORLD_BIOMES,
+  isWorldModeAsset,
+  matchesBattlemapTheme,
+  matchesCategoryFacet,
+  matchesMapModeScope,
+  matchesWorldBiome,
+  matchesWorldScale,
+  type BattlemapThemeId,
+  type CrossCategoryHit,
+  type VaultAssetGroupSection,
+  type VaultGroupByMode,
+  type WorldBiomeId,
+  type WorldScaleFilter,
+};
 
 export type WorldDrawModeFilter =
   | "all"
@@ -21,6 +70,7 @@ export type WorldDrawModeFilter =
 
 export type VaultSortMode =
   | "curated"
+  | "most_used"
   | "harmony_first"
   | "name_asc"
   | "name_desc"
@@ -32,6 +82,7 @@ export type VaultSortMode =
 
 export const VAULT_SORT_OPTIONS: Array<{ id: VaultSortMode; label: string }> = [
   { id: "curated", label: "Smart Curated" },
+  { id: "most_used", label: "Most Used on Map" },
   { id: "harmony_first", label: "Studio Harmony First" },
   { id: "name_asc", label: "Name (A → Z)" },
   { id: "name_desc", label: "Name (Z → A)" },
@@ -40,6 +91,13 @@ export const VAULT_SORT_OPTIONS: Array<{ id: VaultSortMode; label: string }> = [
   { id: "size_desc", label: "Size (Largest First)" },
   { id: "size_asc", label: "Size (Smallest First)" },
   { id: "color_hue", label: "Color Spectrum" },
+];
+
+export const VAULT_GROUP_BY_OPTIONS: Array<{ id: VaultGroupByMode; label: string }> = [
+  { id: "none", label: "Flat Grid" },
+  { id: "scene", label: "Group: Scene / Set" },
+  { id: "style", label: "Group: Style" },
+  { id: "pack", label: "Group: Pack" },
 ];
 
 export const WORLD_ASSET_GROUPS: Array<{ id: WorldAssetGroup; label: string }> = [
@@ -51,730 +109,27 @@ export const WORLD_ASSET_GROUPS: Array<{ id: WorldAssetGroup; label: string }> =
   { id: "cartography", label: "Compasses & Banners" },
 ];
 
-export type ObjectSubGroupId =
-  | "lighting"
-  | "weathering"
-  | "bare"
-  | "home"
-  | "food"
-  | "funeral"
-  | "subterranean"
-  | "dungeon"
-  | "street"
-  | "workshop"
-  | "office"
-  | "nature"
-  | "water"
-  | "ships"
-  | "stairs"
-  | "roofs"
-  | "storage";
-
-export interface ObjectSubGroupDef {
-  id: ObjectSubGroupId;
-  label: string;
-  keywords: string[];
-}
-
-export const OBJECT_SUBGROUPS: ObjectSubGroupDef[] = [
-  {
-    id: "lighting",
-    label: "Lighting, Lamps & Fire",
-    keywords: [
-      "harmony_lighting",
-      "lgt_",
-      "lighting",
-      "lamp",
-      "sconce",
-      "chandelier",
-      "brazier",
-      "lantern",
-      "candelabra",
-      "candle",
-      "torch",
-      "hearth",
-      "campfire",
-      "firepit",
-      "streetlamp",
-      "searchlight",
-      "footlight",
-      "spotlight",
-      "fairy",
-      "pendant",
-      "torchiere",
-      "vigil",
-    ],
-  },
-  {
-    id: "weathering",
-    label: "Grime, Wear & Overlays",
-    keywords: [
-      "weathering_overlays",
-      "wth_",
-      "dec_",
-      "weathering",
-      "grime",
-      "object_overlay",
-      "overlay",
-      "decal",
-      "soot",
-      "cinder",
-      "grease",
-      "oil_slick",
-      "oil_stain",
-      "mud",
-      "silt",
-      "seepage",
-      "mildew",
-      "rust_oxide",
-      "rust_patina",
-      "verdigris",
-      "scuff",
-      "stain",
-      "splatter",
-      "scorch",
-      "crack",
-      "fissure",
-      "puddle",
-      "cobweb",
-      "moss_lichen",
-      "lichen",
-      "mortar",
-      "repair_patch",
-      "wax_puddle",
-      "wax_drips",
-      "rubble",
-      "debris",
-      "leaves_curb",
-      "blood",
-    ],
-  },
-  {
-    id: "bare",
-    label: "Furniture & Bare Bases",
-    keywords: [
-      "bare",
-      "table",
-      "desk",
-      "counter",
-      "bench",
-      "stool",
-      "chair",
-      "shelf",
-      "pedestal",
-      "sideboard",
-      "worktable",
-      "workbench",
-      "sofa",
-      "booth",
-      "podium",
-      "cradle",
-      "rack",
-      "trough",
-      "locker",
-      "highchair",
-      "easel",
-    ],
-  },
-  {
-    id: "home",
-    label: "Home, Parlor & Apartments",
-    keywords: [
-      "bedroom",
-      "bath",
-      "home",
-      "mansion",
-      "apartment",
-      "messy_apartment",
-      "bed",
-      "rug",
-      "carpet",
-      "cushion",
-      "pillow",
-      "sofa",
-      "divan",
-      "wardrobe",
-      "bathtub",
-      "vanity",
-      "quilt",
-      "cat",
-      "tea",
-      "music",
-      "theater",
-      "festival",
-      "chess",
-      "harp",
-      "piano",
-      "gramophone",
-      "laundry",
-      "clothesline",
-      "moving_box",
-      "housing",
-      "kitchenette",
-      "hostel",
-      "hostel_living",
-      "dormitory",
-      "bunk",
-      "locker",
-      "shared_living",
-      "crowded_family",
-      "crib",
-      "nursery",
-      "toys",
-      "pram",
-      "highchair",
-      "tricycle",
-      "renovation",
-      "renovation_shops",
-      "construction",
-      "drop_cloth",
-      "wallpaper",
-      "plaster",
-      "covered",
-      "toymaker",
-      "puppet",
-    ],
-  },
-  {
-    id: "food",
-    label: "Tavern, Bakery & Shops",
-    keywords: [
-      "bakery",
-      "kitchen",
-      "pantry",
-      "tavern",
-      "inn",
-      "ice_cream",
-      "sundae",
-      "waffle",
-      "parlor",
-      "bread",
-      "cake",
-      "pie",
-      "pastry",
-      "food",
-      "drink",
-      "ale",
-      "wine",
-      "speakeasy",
-      "poker",
-      "brewery",
-      "mash_tun",
-      "moonshine",
-      "still",
-      "cookware",
-      "skillet",
-      "stove",
-      "oven",
-      "tableware",
-      "plate",
-      "bowl",
-      "mug",
-      "cheese",
-      "market",
-      "tailor",
-      "cobbler",
-      "mannequin",
-      "vintner",
-      "boulevard_shops",
-      "shop",
-      "fabric",
-      "dye_vat",
-    ],
-  },
-  {
-    id: "funeral",
-    label: "Temple, Crypt & Ritual",
-    keywords: [
-      "sovereign",
-      "temple",
-      "chapel",
-      "cathedral",
-      "altar",
-      "pew",
-      "pulpit",
-      "chalice",
-      "censer",
-      "statue",
-      "gargoyle",
-      "funeral",
-      "graveyard",
-      "coffin",
-      "tombstone",
-      "headstone",
-      "grave",
-      "crypt",
-      "sarcophagus",
-      "ossuary",
-      "urn",
-      "wreath",
-      "shrine",
-      "ritual",
-      "cult",
-      "vigil",
-    ],
-  },
-  {
-    id: "subterranean",
-    label: "Basements, Sewers & Caves",
-    keywords: [
-      "subterranean",
-      "sub_",
-      "basement",
-      "cellar",
-      "keller",
-      "sewer",
-      "cave",
-      "cavern",
-      "mining",
-      "mine",
-      "stalagmite",
-      "grotto",
-      "underdark",
-      "crystal",
-      "shroom",
-      "mushroom",
-      "tidepool",
-      "sinkhole",
-      "leyline",
-      "sludge",
-      "pump_gear",
-      "ice_block",
-      "cryo_brine",
-      "potato_bin",
-      "breached_masonry",
-    ],
-  },
-  {
-    id: "dungeon",
-    label: "Dungeon, Gaol & Armory",
-    keywords: [
-      "watchtower",
-      "garrison",
-      "guard",
-      "barracks",
-      "battlement",
-      "sandbag",
-      "semaphore",
-      "rangefinder",
-      "armory",
-      "dungeon",
-      "prison",
-      "gaol",
-      "inquisition",
-      "castle",
-      "weapon",
-      "sword",
-      "shield",
-      "armor",
-      "trap",
-      "shackles",
-      "stocks",
-      "interrogation",
-      "barricade",
-      "dynamite",
-      "skull",
-      "bones",
-      "skeleton",
-      "camp",
-      "tent",
-      "cage",
-      "faraday",
-    ],
-  },
-  {
-    id: "street",
-    label: "Streets, Parks & City",
-    keywords: [
-      "district_streets",
-      "city_streets",
-      "tram_rotunda",
-      "aged_streetcar_line",
-      "streetcar",
-      "neighborhood_park",
-      "community_kid_theater",
-      "theater",
-      "puppet",
-      "playbill",
-      "chalk",
-      "bunting",
-      "street",
-      "alley",
-      "park",
-      "playground",
-      "swing",
-      "sandbox",
-      "fountain",
-      "kiosk",
-      "sign",
-      "facade",
-      "manhole",
-      "drain",
-      "grate",
-      "crosswalk",
-      "catenary",
-      "semaphore",
-      "hydrant",
-      "cart",
-      "wagon",
-      "bike",
-      "tram",
-      "picnic",
-      "garden_bed",
-      "flower_bucket",
-    ],
-  },
-  {
-    id: "workshop",
-    label: "Magi-Punk, Forge & Farm",
-    keywords: [
-      "magipunk",
-      "aether",
-      "dynamo",
-      "funicular",
-      "clockwork",
-      "machinery",
-      "boiler",
-      "rail",
-      "blacksmith",
-      "forge",
-      "anvil",
-      "workshop",
-      "tool",
-      "ingot",
-      "bellows",
-      "farm",
-      "stable",
-      "barn",
-      "hay",
-      "saddle",
-      "pumpkin",
-      "wheelbarrow",
-      "printing_press",
-      "sewing",
-    ],
-  },
-  {
-    id: "office",
-    label: "Office, Study & Arcane",
-    keywords: [
-      "post_office",
-      "post_housing",
-      "po_box",
-      "mailbox",
-      "mailbag",
-      "bank",
-      "study",
-      "school",
-      "courtroom",
-      "office",
-      "library",
-      "book",
-      "bookshop",
-      "bookshop_antiquariat",
-      "bookcase",
-      "bookbinder",
-      "antiquariat",
-      "folio",
-      "lithograph",
-      "portfolio",
-      "ledger",
-      "letter",
-      "envelope",
-      "parcel",
-      "quill",
-      "ink",
-      "gavel",
-      "chalkboard",
-      "blueprint",
-      "globe",
-      "orrery",
-      "doctor",
-      "clinic",
-      "medical",
-      "apothecary",
-      "alchemy",
-      "arcane",
-      "magic",
-      "potion",
-      "vial",
-      "herb",
-      "mortar",
-      "surgical",
-      "microscope",
-      "rune",
-      "grimoire",
-      "scroll",
-    ],
-  },
-  {
-    id: "nature",
-    label: "Trees, Bushes & Nature",
-    keywords: [
-      "tree",
-      "oak",
-      "pine",
-      "birch",
-      "maple",
-      "willow",
-      "palm",
-      "bush",
-      "shrub",
-      "fern",
-      "flower",
-      "flora",
-      "rock",
-      "boulder",
-      "stump",
-      "log",
-      "mushroom",
-      "moss",
-      "lichen",
-      "roots",
-      "wilderness",
-      "garden",
-      "meadow",
-      "swamp",
-      "pond",
-    ],
-  },
-  {
-    id: "water",
-    label: "Water, Docks & Fishing",
-    keywords: [
-      "water_suite",
-      "water",
-      "lake",
-      "river",
-      "shore",
-      "beach",
-      "ripple",
-      "foam",
-      "wake",
-      "caustics",
-      "waterfall",
-      "rapids",
-      "lily",
-      "lotus",
-      "reeds",
-      "cattail",
-      "kelp",
-      "koi",
-      "trout",
-      "pike",
-      "swan",
-      "duck",
-      "turtle",
-      "submerged",
-      "lakebed",
-      "pier",
-      "dock",
-      "jetty",
-      "piling",
-      "buoy",
-      "fishing",
-      "kayak",
-      "canoe",
-      "raft",
-      "pontoon",
-      "yacht",
-      "bridge",
-      "waterwheel",
-      "sluice",
-      "seawall",
-    ],
-  },
-  {
-    id: "ships",
-    label: "Ships, Airships & Cargo",
-    keywords: [
-      "ship",
-      "airship",
-      "skyship",
-      "shipbuilding",
-      "shipyard",
-      "boat",
-      "nautical",
-      "helm",
-      "mast",
-      "sail",
-      "cannon",
-      "anchor",
-      "hull",
-      "galley",
-      "hammock",
-      "propeller",
-      "rowboat",
-      "lifeboat",
-      "figurehead",
-      "capstan",
-      "porthole",
-      "gunport",
-      "rigging",
-      "drydock",
-      "cargo",
-    ],
-  },
-  {
-    id: "stairs",
-    label: "Stairs, Ladders & Hatches",
-    keywords: [
-      "stairs",
-      "stair",
-      "spiral",
-      "ladder",
-      "trapdoor",
-      "hatch",
-      "lift",
-      "shaft",
-      "bridge",
-      "viaduct",
-      "balcony",
-      "pillar",
-    ],
-  },
-  {
-    id: "roofs",
-    label: "Roofs, Chimneys & Awnings",
-    keywords: [
-      "roof",
-      "shingle",
-      "thatch",
-      "dormer",
-      "gable",
-      "ridge",
-      "chimney",
-      "skylight",
-      "awning",
-      "canopy",
-      "gazebo",
-      "dome",
-      "mansard",
-      "spire",
-      "turret",
-      "valance",
-    ],
-  },
-  {
-    id: "storage",
-    label: "Crates, Barrels & Decals",
-    keywords: [
-      "crate",
-      "barrel",
-      "cask",
-      "keg",
-      "sack",
-      "basket",
-      "chest",
-      "trunk",
-      "strongbox",
-      "bucket",
-      "storage",
-      "decal",
-      "puddle",
-      "crack",
-      "cobweb",
-      "scorch",
-      "rubble",
-      "blood",
-      "stain",
-      "leaves",
-      "scatter",
-      "bottles",
-    ],
-  },
-];
-
-export interface CategoryFacetDef {
-  id: string;
-  label: string;
-  match: (asset: VaultAsset, hay: string) => boolean;
-}
-
-export const CATEGORY_FACETS: Partial<Record<AssetCategory, CategoryFacetDef[]>> = {
-  object: [
-    {
-      id: "harmony",
-      label: "Studio Harmony",
-      match: (a, hay) =>
-        a.tags.includes("harmony") ||
-        hay.includes("harmony_") ||
-        hay.includes("subterranean_caves") ||
-        hay.includes("stairs_architectural") ||
-        hay.includes("ice_cream_train") ||
-        hay.includes("messy_apartment") ||
-        hay.includes("neighborhood_park") ||
-        hay.includes("district_streets") ||
-        hay.includes("city_streets") ||
-        hay.includes("tram_rotunda") ||
-        hay.includes("aged_streetcar_line") ||
-        hay.includes("weathering_overlays") ||
-        hay.includes("watchtower_garrison") ||
-        hay.includes("community_kid_theater") ||
-        hay.includes("boulevard_shops") ||
-        hay.includes("post_housing") ||
-        hay.includes("hostel_living") ||
-        hay.includes("crowded_family") ||
-        hay.includes("sovereign_temple"),
-    },
-    {
-      id: "modular",
-      label: "Modular Splits",
-      match: (a, hay) => a.tags.includes("modular") || hay.includes("/modular/") || hay.includes("_bare_"),
-    },
-    {
-      id: "colorable",
-      label: "Colorable",
-      match: (a) => isNativeColorableAsset(a),
-    },
-    {
-      id: "hero",
-      label: "Hero Pieces",
-      match: (a, hay) => a.tags.includes("hero") || hay.includes("/hero/") || a.widthPx * a.heightPx >= 260 * 260,
-    },
-    {
-      id: "clutter",
-      label: "Table & Floor Clutter",
-      match: (a, hay) => a.tags.includes("clutter") || a.tags.includes("decal") || hay.includes("dec_"),
-    },
-  ],
-  portal: [
-    { id: "doors", label: "Doors", match: (_a, hay) => hay.includes("door") && !hay.includes("trapdoor") && !hay.includes("secret") },
-    { id: "windows", label: "Windows", match: (_a, hay) => hay.includes("window") || hay.includes("win_") },
-    { id: "gates", label: "Gates & Bars", match: (_a, hay) => hay.includes("gate") || hay.includes("grate") || hay.includes("portcullis") },
-    { id: "secret", label: "Secret Doors", match: (_a, hay) => hay.includes("secret") || hay.includes("pivot") },
-    { id: "hatches", label: "Hatches & Trapdoors", match: (_a, hay) => hay.includes("hatch") || hay.includes("trapdoor") },
-    { id: "arches", label: "Archways", match: (_a, hay) => hay.includes("arch") },
-    { id: "colorable", label: "Colorable", match: (a) => isNativeColorableAsset(a) },
-  ],
-  wall: [
-    { id: "stone", label: "Stone & Crypt", match: (_a, hay) => hay.includes("stone") || hay.includes("crypt") || hay.includes("castle") || hay.includes("marble") || hay.includes("dungeon") },
-    { id: "brick", label: "Brick & Cellar", match: (_a, hay) => hay.includes("brick") || hay.includes("cellar") || hay.includes("berlin") || hay.includes("tenement") },
-    { id: "wood", label: "Wood & Timber", match: (_a, hay) => hay.includes("wood") || hay.includes("timber") || hay.includes("log") || hay.includes("plank") || hay.includes("tudor") },
-    { id: "fence", label: "Fences & Iron Bars", match: (_a, hay) => hay.includes("fence") || hay.includes("bar") || hay.includes("railing") || hay.includes("iron") || hay.includes("wrought") },
-    { id: "magipunk", label: "Magi-Punk & Tech", match: (_a, hay) => hay.includes("aether") || hay.includes("bulkhead") || hay.includes("brass") || hay.includes("steel") || hay.includes("copper") },
-    { id: "cave", label: "Caves & Hedges", match: (_a, hay) => hay.includes("cave") || hay.includes("cavern") || hay.includes("hedge") || hay.includes("moss") || hay.includes("rock") },
-    { id: "colorable", label: "Colorable", match: (a) => isNativeColorableAsset(a) },
-  ],
-  terrain: [
-    { id: "wood", label: "Wood & Parquet", match: (_a, hay) => hay.includes("wood") || hay.includes("plank") || hay.includes("parquet") || hay.includes("deck") || hay.includes("oak") },
-    { id: "stone", label: "Stone & Dungeon", match: (_a, hay) => hay.includes("stone") || hay.includes("flagstone") || hay.includes("dungeon") || hay.includes("crypt") || hay.includes("tile") || hay.includes("marble") || hay.includes("cave") || hay.includes("basalt") || hay.includes("shale") },
-    { id: "street", label: "Streets & Cobble", match: (_a, hay) => hay.includes("cobble") || hay.includes("street") || hay.includes("paving") || hay.includes("asphalt") || hay.includes("brick") || hay.includes("gravel") },
-    { id: "nature", label: "Grass, Dirt & Snow", match: (_a, hay) => hay.includes("grass") || hay.includes("dirt") || hay.includes("moss") || hay.includes("snow") || hay.includes("sand") || hay.includes("mud") || hay.includes("forest") },
-    { id: "water", label: "Water & Ice", match: (_a, hay) => hay.includes("water") || hay.includes("pond") || hay.includes("ice") || hay.includes("swamp") || hay.includes("lava") },
-    { id: "roof", label: "Roof Textures", match: (_a, hay) => hay.includes("roof") || hay.includes("shingle") || hay.includes("slate") || hay.includes("thatch") },
-    { id: "world_texture", label: "World Atlas Paper", match: (a, hay) => a.tags.includes("world_texture") || hay.includes("world-atlas/") || hay.includes("parchment") },
-  ],
-  path: [
-    { id: "street", label: "Streets & Roads", match: (_a, hay) => hay.includes("road") || hay.includes("street") || hay.includes("cobble") || hay.includes("brick") || hay.includes("paving") || hay.includes("carpet") || hay.includes("runner") },
-    { id: "rails", label: "Rails & Conduits", match: (_a, hay) => hay.includes("rail") || hay.includes("track") || hay.includes("conduit") || hay.includes("pipe") || hay.includes("cable") || hay.includes("tram") },
-    { id: "cliff", label: "Cliffs & Cracks", match: (_a, hay) => hay.includes("cliff") || hay.includes("embankment") || hay.includes("crack") || hay.includes("ridge") || hay.includes("ledge") },
-    { id: "water", label: "Water & Shoreline", match: (_a, hay) => hay.includes("water") || hay.includes("shore") || hay.includes("river") || hay.includes("foam") || hay.includes("wake") || hay.includes("pier") || hay.includes("dock") },
-    { id: "stairs", label: "Stairs & Bridges", match: (_a, hay) => hay.includes("stair") || hay.includes("bridge") || hay.includes("walkway") || hay.includes("boardwalk") || hay.includes("catwalk") },
-    { id: "nature", label: "Vines & Foliage", match: (_a, hay) => hay.includes("vine") || hay.includes("ivy") || hay.includes("hedge") || hay.includes("flower") || hay.includes("moss") || hay.includes("tree") || hay.includes("root") },
-    { id: "chains", label: "Ropes & Chains", match: (_a, hay) => hay.includes("rope") || hay.includes("chain") || hay.includes("fence") || hay.includes("laundry") || hay.includes("wire") },
-  ],
+export const BATTLEMAP_CATEGORY_LABELS: Record<string, string> = {
+  object: "Objects & Props",
+  portal: "Doors & Windows",
+  wall: "Walls & Fences",
+  terrain: "Floors & Terrain",
+  path: "Paths & Tracks",
 };
+
+export function formatAssetCategoryLabel(asset: Pick<VaultAsset, "category" | "worldGroup" | "tags" | "id" | "internalPath">): string {
+  if (asset.category === "symbol") {
+    if (asset.worldGroup) {
+      const grp = WORLD_ASSET_GROUPS.find((g) => g.id === asset.worldGroup);
+      if (grp) return grp.label;
+    }
+    return "World Symbol";
+  }
+  if (asset.category === "terrain" && isWorldModeAsset(asset as VaultAsset)) {
+    return "Atlas Paper & Ocean";
+  }
+  return BATTLEMAP_CATEGORY_LABELS[asset.category] ?? asset.category;
+}
 
 export function formatVaultSourceLabel(name: string): string {
   return name
@@ -787,28 +142,164 @@ export function formatVaultSourceLabel(name: string): string {
     .replace(/\s+1\.0$/, "");
 }
 
-const OBJECT_SUBGROUP_BY_ID = new Map(OBJECT_SUBGROUPS.map((g) => [g.id, g]));
-const subGroupHaystackCache = new WeakMap<VaultAsset, string>();
-const searchHaystackCache = new WeakMap<VaultAsset, string>();
+// ---------------------------------------------------------------------------
+// localStorage Persistence Layer for User Curation & Vault UI Preferences
+// ---------------------------------------------------------------------------
+
+export const VAULT_USER_STATE_KEY = "dc_vault_user_state_v1";
+
+interface PersistedVaultUserState {
+  favoriteOverrides: Record<string, boolean>;
+  customTagsAdded: Record<string, string[]>;
+  customTagsRemoved: Record<string, string[]>;
+  placementOverrides?: Record<string, Partial<AssetPlacementProfile>>;
+  userCollections: BiomeKit[];
+  recentAssetIds?: string[];
+  autoSyncTool?: boolean;
+  /** True only when the user explicitly clicked the Sync toggle button (heals legacy silent kill-switches). */
+  autoSyncExplicit?: boolean;
+  drawerHeightPx?: number;
+  drawerTileSize?: "sm" | "md" | "lg";
+  groupBy?: VaultGroupByMode;
+  railCollapsed?: boolean;
+  sortMode?: VaultSortMode;
+}
+
+/**
+ * Resolves persisted autoSyncTool preference while healing legacy saved states where
+ * clicking Quick Views / Categories silently disabled autoSyncTool behind the user's back.
+ */
+export function resolvePersistedAutoSyncTool(
+  persisted: Pick<PersistedVaultUserState, "autoSyncTool" | "autoSyncExplicit">,
+): boolean {
+  if (persisted.autoSyncExplicit === true) {
+    return persisted.autoSyncTool ?? true;
+  }
+  return true;
+}
+
+const DEFAULT_RECENT_ASSET_IDS = [
+  "objects/magipunk_funicular_interior.png",
+  "objects/aether_core_dynamo.png",
+  "objects/wood_interior_stairs.png",
+  "objects/brass_spiral_staircase.png",
+  "objects/ornate_persian_carpet.png",
+  "objects/berlin_litfass_kiosk.png",
+];
+
+function loadPersistedVaultUserState(): PersistedVaultUserState {
+  const empty: PersistedVaultUserState = {
+    favoriteOverrides: {},
+    customTagsAdded: {},
+    customTagsRemoved: {},
+    placementOverrides: {},
+    userCollections: [],
+  };
+  try {
+    if (typeof localStorage === "undefined") return empty;
+    const raw = localStorage.getItem(VAULT_USER_STATE_KEY);
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw) as Partial<PersistedVaultUserState>;
+    return {
+      favoriteOverrides:
+        parsed.favoriteOverrides && typeof parsed.favoriteOverrides === "object"
+          ? parsed.favoriteOverrides
+          : {},
+      customTagsAdded:
+        parsed.customTagsAdded && typeof parsed.customTagsAdded === "object"
+          ? parsed.customTagsAdded
+          : {},
+      customTagsRemoved:
+        parsed.customTagsRemoved && typeof parsed.customTagsRemoved === "object"
+          ? parsed.customTagsRemoved
+          : {},
+      placementOverrides:
+        parsed.placementOverrides && typeof parsed.placementOverrides === "object"
+          ? parsed.placementOverrides
+          : {},
+      userCollections: Array.isArray(parsed.userCollections)
+        ? parsed.userCollections.filter(
+            (k): k is BiomeKit =>
+              Boolean(k && typeof k.id === "string" && typeof k.name === "string" && Array.isArray(k.assetIds)),
+          )
+        : [],
+      recentAssetIds: Array.isArray(parsed.recentAssetIds) ? parsed.recentAssetIds : undefined,
+      autoSyncTool: typeof parsed.autoSyncTool === "boolean" ? parsed.autoSyncTool : undefined,
+      autoSyncExplicit:
+        typeof parsed.autoSyncExplicit === "boolean" ? parsed.autoSyncExplicit : undefined,
+      drawerHeightPx: typeof parsed.drawerHeightPx === "number" ? parsed.drawerHeightPx : undefined,
+      drawerTileSize:
+        parsed.drawerTileSize === "sm" || parsed.drawerTileSize === "md" || parsed.drawerTileSize === "lg"
+          ? parsed.drawerTileSize
+          : undefined,
+      groupBy:
+        parsed.groupBy === "none" ||
+        parsed.groupBy === "scene" ||
+        parsed.groupBy === "style" ||
+        parsed.groupBy === "pack"
+          ? parsed.groupBy
+          : undefined,
+      railCollapsed: typeof parsed.railCollapsed === "boolean" ? parsed.railCollapsed : undefined,
+      sortMode: typeof parsed.sortMode === "string" ? (parsed.sortMode as VaultSortMode) : undefined,
+    };
+  } catch {
+    return empty;
+  }
+}
+
+function writePersistedVaultUserState(state: PersistedVaultUserState): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(VAULT_USER_STATE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore private-browsing / storage quota failures cleanly
+  }
+}
+
+function applyPersistedOverridesToAssets(
+  assets: VaultAsset[],
+  persisted: PersistedVaultUserState,
+): VaultAsset[] {
+  const favs = persisted.favoriteOverrides;
+  const added = persisted.customTagsAdded;
+  const removed = persisted.customTagsRemoved;
+  const placements = persisted.placementOverrides ?? {};
+  if (
+    Object.keys(favs).length === 0 &&
+    Object.keys(added).length === 0 &&
+    Object.keys(removed).length === 0 &&
+    Object.keys(placements).length === 0
+  ) {
+    return assets;
+  }
+  return assets.map((a) => {
+    const hasFav = Object.prototype.hasOwnProperty.call(favs, a.id);
+    const addList = added[a.id];
+    const remList = removed[a.id];
+    const plOv = placements[a.id];
+    if (!hasFav && !addList && !remList && !plOv) return a;
+    let nextTags = a.tags;
+    if (addList || remList) {
+      const remSet = new Set(remList ?? []);
+      nextTags = a.tags.filter((t) => !remSet.has(t));
+      for (const t of addList ?? []) {
+        if (!nextTags.includes(t)) nextTags.push(t);
+      }
+    }
+    return {
+      ...a,
+      isFavorite: hasFav ? Boolean(favs[a.id]) : a.isFavorite,
+      tags: nextTags,
+      placement: plOv ? { ...(a.placement ?? {}), ...plOv } : a.placement,
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Sorting & Color Utilities
+// ---------------------------------------------------------------------------
+
 const hueSortKeyCache = new WeakMap<VaultAsset, number>();
-
-function getSubGroupHaystack(asset: VaultAsset): string {
-  let hay = subGroupHaystackCache.get(asset);
-  if (hay === undefined) {
-    hay = `${asset.id} ${asset.displayName} ${asset.tags.join(" ")}`.toLowerCase();
-    subGroupHaystackCache.set(asset, hay);
-  }
-  return hay;
-}
-
-function getSearchHaystack(asset: VaultAsset): string {
-  let hay = searchHaystackCache.get(asset);
-  if (hay === undefined) {
-    hay = `${asset.displayName} ${asset.category} ${asset.sourceName} ${asset.tags.join(" ")} ${asset.internalPath}`.toLowerCase();
-    searchHaystackCache.set(asset, hay);
-  }
-  return hay;
-}
 
 function getHarmonyPriority(asset: VaultAsset): number {
   const id = asset.id.toLowerCase();
@@ -822,9 +313,19 @@ function getHarmonyPriority(asset: VaultAsset): number {
     id.includes("neighborhood_park/") ||
     id.includes("district_streets/") ||
     id.includes("sovereign_temple/") ||
+    id.includes("sovereign_college/") ||
+    id.includes("bramblebrook_farm/") ||
+    id.includes("dryad_forest/") ||
+    id.includes("sunspire_oasis/") ||
+    id.includes("harvest_nightmare/") ||
+    id.includes("municipal_sewers/") ||
+    id.includes("kiez_bierhalle_locksmith/") ||
+    id.includes("aged_streetcar_line/") ||
     id.includes("tram_rotunda/") ||
     id.includes("bookshop_antiquariat/") ||
-    id.includes("renovation_shops/")
+    id.includes("renovation_shops/") ||
+    asset.tags.includes("ttrpg_500") ||
+    asset.tags.includes("ttrpg_500_w2")
   ) {
     return 4;
   }
@@ -832,23 +333,20 @@ function getHarmonyPriority(asset: VaultAsset): number {
   return 1;
 }
 
-function getSearchRelevanceScore(asset: VaultAsset, tokens: string[], rawQuery: string): number {
-  const name = asset.displayName.toLowerCase();
-  let score = 0;
-  if (name === rawQuery) score += 120;
-  else if (name.startsWith(rawQuery)) score += 80;
-  else if (name.includes(rawQuery)) score += 50;
-  for (let i = 0; i < tokens.length; i++) {
-    const tok = tokens[i];
-    if (name === tok) score += 45;
-    else if (name.startsWith(tok)) score += 30;
-    else if (name.includes(` ${tok}`)) score += 22;
-    else if (name.includes(tok)) score += 14;
-    if (asset.tags.includes(tok)) score += 10;
-  }
-  if (asset.isFavorite) score += 8;
-  score += getHarmonyPriority(asset) * 2;
-  return score;
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace("#", "");
+  if (!/^[0-9a-fA-F]{3,6}$/.test(clean)) return [128, 128, 128];
+  const num = parseInt(
+    clean.length === 3 ? clean.split("").map((c) => c + c).join("") : clean.slice(0, 6),
+    16,
+  );
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
+function colorDistance(hexA: string, hexB: string): number {
+  const [r1, g1, b1] = hexToRgb(hexA);
+  const [r2, g2, b2] = hexToRgb(hexB);
+  return Math.hypot(r1 - r2, g1 - g2, b1 - b2);
 }
 
 function getHueSortKey(asset: VaultAsset): number {
@@ -864,7 +362,6 @@ function getHueSortKey(asset: VaultAsset): number {
   const sat = max === 0 ? 0 : d / max;
   let key: number;
   if (sat < 0.14) {
-    // Group low-saturation greys/neutrals cleanly at the end sorted light -> dark
     key = 400 + (1 - (r * 0.299 + g * 0.587 + b * 0.114)) * 100;
   } else {
     let h = 0;
@@ -887,138 +384,40 @@ function buildAssetIndex(assets: VaultAsset[]): Map<string, VaultAsset> {
   return m;
 }
 
-export function matchesSubGroup(asset: VaultAsset, subGroupId: ObjectSubGroupId): boolean {
-  const def = OBJECT_SUBGROUP_BY_ID.get(subGroupId);
-  if (!def) return true;
-  const hay = getSubGroupHaystack(asset);
-  return def.keywords.some((kw) => hay.includes(kw));
-}
-
-export function matchesCategoryFacet(
-  asset: VaultAsset,
-  category: AssetCategory,
-  facetId: string | null,
-): boolean {
-  if (!facetId) return true;
-  const list = CATEGORY_FACETS[category];
-  if (!list) return true;
-  const def = list.find((f) => f.id === facetId);
-  if (!def) return true;
-  return def.match(asset, getSubGroupHaystack(asset));
-}
-
-interface VaultStoreState {
-  initialized: boolean;
-  loading: boolean;
-  sources: VaultSource[];
-  assets: VaultAsset[];
-  assetById: Map<string, VaultAsset>;
-  biomeKits: BiomeKit[];
-
-  // Filters & Sorting
-  searchQuery: string;
-  sortMode: VaultSortMode;
-  templatesView: boolean;
-  templateCategoryFilter: "all" | ObjectTemplateCategory;
-  activeCategory: AssetCategory;
-  activeCategoryFacet: string | null;
-  activeSubGroup: ObjectSubGroupId | null;
-  activeWorldGroup: WorldAssetGroup | null;
-  activeWorldDrawMode: WorldDrawModeFilter;
-  activeWorldSet: string | null;
-  activeSourceId: string | null;
-  activeKitId: string | null;
-  activeTags: string[];
-  favoritesOnly: boolean;
-  recentOnly: boolean;
-  recentAssetIds: string[];
-  colorableOnly: boolean;
-  colorFilterHex: string | null;
-  thumbnailSizePx: number;
-
-  // Bottom Drawer & Tree UX preferences
-  autoSyncTool: boolean;
-  drawerHeightPx: number;
-  drawerTileSize: "sm" | "md" | "lg";
-  collapsedTreeSections: Record<string, boolean>;
-
-  selectedAssetId: string | null;
-
-  // Actions
-  initVault: () => Promise<void>;
-  setSearchQuery: (q: string) => void;
-  setSortMode: (mode: VaultSortMode) => void;
-  setTemplatesView: (active: boolean) => void;
-  setTemplateCategoryFilter: (cat: "all" | ObjectTemplateCategory) => void;
-  setActiveCategory: (cat: AssetCategory) => void;
-  setActiveCategoryFacet: (facetId: string | null) => void;
-  setActiveSubGroup: (sub: ObjectSubGroupId | null) => void;
-  setActiveWorldGroup: (group: WorldAssetGroup | null) => void;
-  setActiveWorldDrawMode: (mode: WorldDrawModeFilter) => void;
-  setActiveWorldSet: (setTag: string | null) => void;
-  setActiveSourceId: (id: string | null) => void;
-  setActiveKitId: (id: string | null) => void;
-  toggleTagFilter: (tag: string) => void;
-  setFavoritesOnly: (fav: boolean) => void;
-  setRecentOnly: (rec: boolean) => void;
-  setAutoSyncTool: (sync: boolean) => void;
-  setDrawerHeightPx: (px: number) => void;
-  setDrawerTileSize: (sz: "sm" | "md" | "lg") => void;
-  toggleTreeSection: (sectionKey: string) => void;
-  setColorableOnly: (col: boolean) => void;
-  setColorFilterHex: (hex: string | null) => void;
-  setThumbnailSizePx: (px: number) => void;
-  setSelectedAssetId: (id: string | null) => void;
-  recordRecentAsset: (id: string) => void;
-  clearDrawerFilters: () => void;
-
-  toggleFavoriteAsset: (assetId: string) => void;
-  addTagToAsset: (assetId: string, tag: string) => void;
-  removeTagFromAsset: (assetId: string, tag: string) => void;
-  toggleSourceEnabled: (sourceId: string) => void;
-  removeSource: (sourceId: string) => void;
-  createBiomeKit: (name: string, accentHex?: string) => void;
-  renameBiomeKit: (kitId: string, name: string) => void;
-  deleteBiomeKit: (kitId: string) => void;
-  addAssetToKit: (kitId: string, assetId: string) => void;
-  ingestLocalFiles: (files: FileList | File[]) => Promise<number>;
-  importWonderdraftPack: (file: File) => Promise<{ name: string; count: number }>;
-
-  getFilteredAssets: () => VaultAsset[];
-  getAssetById: (id: string) => VaultAsset | undefined;
-}
-
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace("#", "");
-  if (!/^[0-9a-fA-F]{3,6}$/.test(clean)) return [128, 128, 128];
-  const num = parseInt(clean.length === 3 ? clean.split("").map((c) => c + c).join("") : clean.slice(0, 6), 16);
-  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
-}
-
-function colorDistance(hexA: string, hexB: string): number {
-  const [r1, g1, b1] = hexToRgb(hexA);
-  const [r2, g2, b2] = hexToRgb(hexB);
-  return Math.hypot(r1 - r2, g1 - g2, b1 - b2);
-}
-
 function applyVaultSort(
   list: VaultAsset[],
   sortMode: VaultSortMode,
   recentOnly: boolean,
+  inThisMapOnly: boolean,
   recentAssetIds: string[],
-  tokens: string[],
-  rawQuery: string,
+  parsedQuery: ParsedVaultQuery,
+  mapUsedCounts?: Map<string, number>,
 ): VaultAsset[] {
   if (recentOnly) {
     const order = new Map(recentAssetIds.map((id, i) => [id, i]));
     return [...list].sort((a, b) => (order.get(a.id) ?? 999) - (order.get(b.id) ?? 999));
   }
-  if (sortMode === "curated") {
-    if (tokens.length === 0) return list;
+  if (inThisMapOnly && sortMode === "curated" && !parsedQuery.hasQuery && mapUsedCounts) {
     return [...list].sort(
       (a, b) =>
-        getSearchRelevanceScore(b, tokens, rawQuery) -
-          getSearchRelevanceScore(a, tokens, rawQuery) ||
+        (mapUsedCounts.get(b.id) ?? 0) - (mapUsedCounts.get(a.id) ?? 0) ||
+        a.displayName.localeCompare(b.displayName),
+    );
+  }
+  if (sortMode === "most_used" && mapUsedCounts) {
+    return [...list].sort(
+      (a, b) =>
+        (mapUsedCounts.get(b.id) ?? 0) - (mapUsedCounts.get(a.id) ?? 0) ||
+        Number(b.isFavorite) - Number(a.isFavorite) ||
+        a.displayName.localeCompare(b.displayName),
+    );
+  }
+  if (sortMode === "curated") {
+    if (!parsedQuery.hasQuery) return list;
+    return [...list].sort(
+      (a, b) =>
+        scoreVaultQueryMatch(b, parsedQuery, getHarmonyPriority(b)) -
+          scoreVaultQueryMatch(a, parsedQuery, getHarmonyPriority(a)) ||
         a.displayName.localeCompare(b.displayName),
     );
   }
@@ -1074,66 +473,229 @@ function applyVaultSort(
   return list;
 }
 
+// ---------------------------------------------------------------------------
+// Store Interface & Implementation
+// ---------------------------------------------------------------------------
+
+export interface VaultFilteredViewResult {
+  assets: VaultAsset[];
+  groups: VaultAssetGroupSection[];
+  crossCategoryHits: CrossCategoryHit[];
+  isFallbackExpanded: boolean;
+  modeTotalCount: number;
+}
+
+interface VaultStoreState {
+  initialized: boolean;
+  loading: boolean;
+  sources: VaultSource[];
+  assets: VaultAsset[];
+  assetById: Map<string, VaultAsset>;
+  /** User-owned persistent "My Collections" (named biomeKits for backward compatibility) */
+  biomeKits: BiomeKit[];
+
+  // Filters & Sorting (2-Axis Architecture)
+  searchQuery: string;
+  sortMode: VaultSortMode;
+  groupBy: VaultGroupByMode;
+  templatesView: boolean;
+  templateCategoryFilter: "all" | ObjectTemplateCategory;
+
+  // Axis 1: Tool Type / World Group
+  activeCategory: AssetCategory;
+  activeWorldGroup: WorldAssetGroup | null;
+
+  // Axis 2: Cross-Cutting Scene Theme (Battlemap) / Region Biome (World)
+  activeThemeId: BattlemapThemeId | null;
+  activeWorldBiomeId: WorldBiomeId | null;
+
+  // Refinement Bar Facets
+  activeCategoryFacet: string | null;
+  activeWorldDrawMode: WorldDrawModeFilter;
+  activeWorldSet: string | null;
+  activeWorldScale: WorldScaleFilter;
+
+  // Quick Views & Scoping
+  inThisMapOnly: boolean;
+  showCrossMode: boolean;
+  activeSourceId: string | null;
+  activeKitId: string | null;
+  activeTags: string[];
+  favoritesOnly: boolean;
+  recentOnly: boolean;
+  recentAssetIds: string[];
+  colorableOnly: boolean;
+  colorFilterHex: string | null;
+  thumbnailSizePx: number;
+
+  // Drawer & Multi-Select UX
+  autoSyncTool: boolean;
+  drawerHeightPx: number;
+  drawerTileSize: "sm" | "md" | "lg";
+  railCollapsed: boolean;
+  collapsedTreeSections: Record<string, boolean>;
+  selectedAssetId: string | null;
+  /** Independent Battlemap Stamp prop selection (never overwritten by Wall/Terrain/Portal picks) */
+  activeStampAssetId: string;
+  /** Independent World Atlas Symbol selection (never overwritten by Battlemap asset picks) */
+  activeWorldSymbolAssetId: string;
+  multiSelectedIds: string[];
+  lastClickedAssetId: string | null;
+  quickLookAssetId: string | null;
+
+  // Actions
+  initVault: () => Promise<void>;
+  setSearchQuery: (q: string) => void;
+  setSortMode: (mode: VaultSortMode) => void;
+  setGroupBy: (mode: VaultGroupByMode) => void;
+  setTemplatesView: (active: boolean) => void;
+  setTemplateCategoryFilter: (cat: "all" | ObjectTemplateCategory) => void;
+  setActiveCategory: (cat: AssetCategory) => void;
+  setActiveCategoryFacet: (facetId: string | null) => void;
+  setActiveThemeId: (themeId: BattlemapThemeId | null) => void;
+  setActiveWorldGroup: (group: WorldAssetGroup | null) => void;
+  setActiveWorldBiomeId: (biomeId: WorldBiomeId | null) => void;
+  setActiveWorldDrawMode: (mode: WorldDrawModeFilter) => void;
+  setActiveWorldSet: (setTag: string | null) => void;
+  setActiveWorldScale: (scale: WorldScaleFilter) => void;
+  setInThisMapOnly: (inMap: boolean) => void;
+  setShowCrossMode: (show: boolean) => void;
+  setActiveSourceId: (id: string | null) => void;
+  setActiveKitId: (id: string | null) => void;
+  toggleTagFilter: (tag: string) => void;
+  setFavoritesOnly: (fav: boolean) => void;
+  setRecentOnly: (rec: boolean) => void;
+  setAutoSyncTool: (sync: boolean) => void;
+  resetCrossModeFilters: (docMode: MapMode) => boolean;
+  applyToolSync: (tool: ToolId, docMode: MapMode, opts?: { modeChanged?: boolean }) => boolean;
+  setDrawerHeightPx: (px: number) => void;
+  setDrawerTileSize: (sz: "sm" | "md" | "lg") => void;
+  setRailCollapsed: (collapsed: boolean) => void;
+  toggleTreeSection: (sectionKey: string) => void;
+  setColorableOnly: (col: boolean) => void;
+  setColorFilterHex: (hex: string | null) => void;
+  setThumbnailSizePx: (px: number) => void;
+  setSelectedAssetId: (id: string | null) => void;
+  setActiveStampAssetId: (id: string) => void;
+  setActiveWorldSymbolAssetId: (id: string) => void;
+  recordRecentAsset: (id: string) => void;
+  clearDrawerFilters: () => void;
+
+  // Multi-select & Quick-Look
+  toggleMultiSelectAsset: (assetId: string, orderedIds?: string[], shiftKey?: boolean) => void;
+  clearMultiSelect: () => void;
+  setQuickLookAssetId: (id: string | null) => void;
+
+  // Curation & Persistence Actions
+  placementOverrides: Record<string, Partial<AssetPlacementProfile>>;
+  setAssetPlacementOverride: (assetId: string, partial: Partial<AssetPlacementProfile>) => void;
+  clearAssetPlacementOverride: (assetId: string) => void;
+  toggleFavoriteAsset: (assetId: string) => void;
+  batchToggleFavorites: (assetIds: string[], forceValue?: boolean) => void;
+  addTagToAsset: (assetId: string, tag: string) => void;
+  removeTagFromAsset: (assetId: string, tag: string) => void;
+  batchAddTag: (assetIds: string[], tag: string) => void;
+  toggleSourceEnabled: (sourceId: string) => void;
+  removeSource: (sourceId: string) => void;
+  createBiomeKit: (name: string, accentHex?: string) => string | null;
+  renameBiomeKit: (kitId: string, name: string) => void;
+  deleteBiomeKit: (kitId: string) => void;
+  addAssetToKit: (kitId: string, assetId: string) => void;
+  removeAssetFromKit: (kitId: string, assetId: string) => void;
+  toggleAssetInKit: (kitId: string, assetId: string) => boolean;
+  batchAddAssetsToKit: (kitId: string, assetIds: string[]) => number;
+
+  ingestLocalFiles: (files: FileList | File[]) => Promise<number>;
+  importWonderdraftPack: (file: File) => Promise<{ name: string; count: number }>;
+
+  getFilteredAssets: (opts?: { docMode?: MapMode; mapUsedCounts?: Map<string, number> }) => VaultAsset[];
+  getAssetById: (id: string) => VaultAsset | undefined;
+}
+
+const initialPersisted = loadPersistedVaultUserState();
+
+function persistSnapshot(
+  updater: (prev: PersistedVaultUserState) => PersistedVaultUserState,
+): void {
+  const cur = loadPersistedVaultUserState();
+  writePersistedVaultUserState(updater(cur));
+}
+
 export const useVaultStore = create<VaultStoreState>((set, get) => ({
   initialized: false,
   loading: false,
   sources: [],
   assets: [],
   assetById: new Map<string, VaultAsset>(),
-  biomeKits: [],
+  biomeKits: initialPersisted.userCollections,
+  placementOverrides: initialPersisted.placementOverrides ?? {},
 
   searchQuery: "",
-  sortMode: "curated",
+  sortMode: initialPersisted.sortMode ?? "curated",
+  groupBy: initialPersisted.groupBy ?? "none",
   templatesView: false,
   templateCategoryFilter: "all",
+
   activeCategory: "object",
-  activeCategoryFacet: null,
-  activeSubGroup: null,
   activeWorldGroup: null,
+  activeThemeId: null,
+  activeWorldBiomeId: null,
+
+  activeCategoryFacet: null,
   activeWorldDrawMode: "all",
   activeWorldSet: null,
+  activeWorldScale: "all",
+
+  inThisMapOnly: false,
+  showCrossMode: false,
   activeSourceId: null,
   activeKitId: null,
   activeTags: [],
   favoritesOnly: false,
   recentOnly: false,
-  recentAssetIds: [
-    "objects/magipunk_funicular_interior.png",
-    "objects/aether_core_dynamo.png",
-    "objects/wood_interior_stairs.png",
-    "objects/brass_spiral_staircase.png",
-    "objects/ornate_persian_carpet.png",
-    "objects/berlin_litfass_kiosk.png",
-  ],
+  recentAssetIds: initialPersisted.recentAssetIds ?? DEFAULT_RECENT_ASSET_IDS,
   colorableOnly: false,
   colorFilterHex: null,
   thumbnailSizePx: 112,
 
-  autoSyncTool: true,
-  drawerHeightPx: 256,
-  drawerTileSize: "md",
+  autoSyncTool: resolvePersistedAutoSyncTool(initialPersisted),
+  drawerHeightPx: initialPersisted.drawerHeightPx ?? 264,
+  drawerTileSize: initialPersisted.drawerTileSize ?? "md",
+  railCollapsed: initialPersisted.railCollapsed ?? false,
   collapsedTreeSections: {
-    world_in_battlemap: true,
-    battlemap_in_world: true,
-    packs: false,
-    kits: false,
+    packs: true,
+    collections: false,
+    themes: false,
+    biomes: false,
   },
 
-  selectedAssetId: "objects/magipunk_funicular_interior.png",
+  selectedAssetId: DEFAULT_BATTLEMAP_STAMP_ASSET_ID,
+  activeStampAssetId: DEFAULT_BATTLEMAP_STAMP_ASSET_ID,
+  activeWorldSymbolAssetId: DEFAULT_WORLD_SYMBOL_ASSET_ID,
+  multiSelectedIds: [],
+  lastClickedAssetId: null,
+  quickLookAssetId: null,
 
   initVault: async () => {
     if (get().initialized || get().loading) return;
     set({ loading: true });
     try {
       const data = await loadStarterVaultData();
-      set({
+      const persisted = loadPersistedVaultUserState();
+      const hydratedAssets = applyPersistedOverridesToAssets(data.assets, persisted);
+      const hasExternalPack = data.sources.some((s) => s.kind !== "dcpack");
+      set((s) => ({
         sources: data.sources,
-        assets: data.assets,
-        assetById: buildAssetIndex(data.assets),
-        biomeKits: data.biomeKits,
+        assets: hydratedAssets,
+        assetById: buildAssetIndex(hydratedAssets),
+        biomeKits: persisted.userCollections.length > 0 ? persisted.userCollections : s.biomeKits,
+        collapsedTreeSections: {
+          ...s.collapsedTreeSections,
+          packs: !hasExternalPack,
+        },
         initialized: true,
         loading: false,
-      });
+      }));
     } catch (err) {
       console.error("Failed initializing starter asset vault:", err);
       set({ loading: false, initialized: true });
@@ -1141,37 +703,53 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
   },
 
   setSearchQuery: (searchQuery) => set({ searchQuery }),
-  setSortMode: (sortMode) => set({ sortMode }),
+  setSortMode: (sortMode) => {
+    set({ sortMode });
+    persistSnapshot((p) => ({ ...p, sortMode }));
+  },
+  setGroupBy: (groupBy) => {
+    set({ groupBy });
+    persistSnapshot((p) => ({ ...p, groupBy }));
+  },
+
   setTemplatesView: (templatesView) =>
     set(
       templatesView
         ? {
             templatesView: true,
+            inThisMapOnly: false,
             favoritesOnly: false,
             recentOnly: false,
             activeKitId: null,
-            activeSubGroup: null,
             activeCategoryFacet: null,
+            multiSelectedIds: [],
           }
         : { templatesView: false },
     ),
+
   setTemplateCategoryFilter: (templateCategoryFilter) =>
     set({ templateCategoryFilter, templatesView: true }),
+
   setActiveCategory: (activeCategory) =>
     set((s) => ({
       templatesView: false,
+      inThisMapOnly: false,
       activeCategory,
       activeCategoryFacet: s.activeCategory === activeCategory ? s.activeCategoryFacet : null,
-      activeSubGroup: activeCategory === "object" || activeCategory === "all" ? s.activeSubGroup : null,
       activeWorldGroup: activeCategory === "symbol" || activeCategory === "all" ? s.activeWorldGroup : null,
+      activeWorldBiomeId: activeCategory === "symbol" || activeCategory === "all" ? s.activeWorldBiomeId : null,
       activeWorldDrawMode:
         activeCategory === "symbol" || activeCategory === "all" ? s.activeWorldDrawMode : "all",
       activeWorldSet:
         activeCategory === "symbol" || activeCategory === "all" ? s.activeWorldSet : null,
+      activeWorldScale:
+        activeCategory === "symbol" || activeCategory === "all" ? s.activeWorldScale : "all",
       favoritesOnly: false,
       recentOnly: false,
       activeKitId: null,
+      multiSelectedIds: [],
     })),
+
   setActiveCategoryFacet: (activeCategoryFacet) =>
     set({
       templatesView: false,
@@ -1180,52 +758,108 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
       recentOnly: false,
       activeKitId: null,
     }),
-  setActiveSubGroup: (activeSubGroup) =>
-    set({
+
+  // Axis 2 (Battlemap): Cross-cuts Walls, Doors, Floors, Paths, and Props cleanly!
+  setActiveThemeId: (activeThemeId) =>
+    set((s) => ({
       templatesView: false,
-      activeSubGroup,
-      activeCategoryFacet: null,
+      activeThemeId,
+      activeCategory: s.activeCategory === "symbol" ? "all" : s.activeCategory,
       activeWorldGroup: null,
+      activeWorldBiomeId: null,
+      activeWorldDrawMode: "all",
       activeWorldSet: null,
-      activeCategory: activeSubGroup ? "object" : get().activeCategory,
+      activeWorldScale: "all",
       favoritesOnly: false,
       recentOnly: false,
       activeKitId: null,
-    }),
+      inThisMapOnly: false,
+    })),
+
   setActiveWorldGroup: (activeWorldGroup) =>
     set({
       templatesView: false,
+      inThisMapOnly: false,
+      activeThemeId: null,
+      colorableOnly: false,
       activeWorldGroup,
       activeWorldSet: null,
-      activeSubGroup: null,
       activeCategoryFacet: null,
       activeCategory: "symbol",
       favoritesOnly: false,
       recentOnly: false,
       activeKitId: null,
+      multiSelectedIds: [],
     }),
+
+  // Axis 2 (World): Cross-cuts Mountains, Trees, Settlements, Landmarks, and Maritime!
+  setActiveWorldBiomeId: (activeWorldBiomeId) =>
+    set((s) => ({
+      templatesView: false,
+      activeThemeId: null,
+      colorableOnly: false,
+      activeWorldBiomeId,
+      activeCategory: s.activeCategory === "symbol" || s.activeCategory === "all" ? s.activeCategory : "symbol",
+      favoritesOnly: false,
+      recentOnly: false,
+      activeKitId: null,
+      inThisMapOnly: false,
+    })),
+
   setActiveWorldDrawMode: (activeWorldDrawMode) => set({ activeWorldDrawMode, templatesView: false }),
+
   setActiveWorldSet: (activeWorldSet) =>
     set({
       templatesView: false,
+      activeThemeId: null,
+      colorableOnly: false,
       activeWorldSet,
       activeCategory: "symbol",
       favoritesOnly: false,
       recentOnly: false,
       activeKitId: null,
     }),
-  setActiveSourceId: (activeSourceId) => set({ activeSourceId, activeKitId: null, templatesView: false }),
+
+  setActiveWorldScale: (activeWorldScale) => set({ activeWorldScale, templatesView: false }),
+
+  setInThisMapOnly: (inThisMapOnly) =>
+    set({
+      templatesView: false,
+      inThisMapOnly,
+      favoritesOnly: false,
+      recentOnly: false,
+      activeKitId: null,
+      ...(inThisMapOnly
+        ? {
+            activeCategory: "all" as AssetCategory,
+            activeCategoryFacet: null,
+            activeThemeId: null,
+            activeWorldGroup: null,
+            activeWorldBiomeId: null,
+            activeWorldSet: null,
+          }
+        : {}),
+    }),
+
+  setShowCrossMode: (showCrossMode) => set({ showCrossMode }),
+
+  setActiveSourceId: (activeSourceId) =>
+    set({ activeSourceId, activeKitId: null, templatesView: false }),
+
   setActiveKitId: (activeKitId) =>
     set({
       templatesView: false,
       activeKitId,
+      inThisMapOnly: false,
       activeSourceId: null,
-      activeSubGroup: null,
+      activeThemeId: null,
+      activeWorldBiomeId: null,
       activeCategoryFacet: null,
       favoritesOnly: false,
       recentOnly: false,
       ...(activeKitId ? { activeCategory: "all" as AssetCategory } : {}),
     }),
+
   toggleTagFilter: (tag) =>
     set((s) => ({
       templatesView: false,
@@ -1233,29 +867,153 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
         ? s.activeTags.filter((t) => t !== tag)
         : [...s.activeTags, tag],
     })),
+
   setFavoritesOnly: (favoritesOnly) =>
     set({
       templatesView: false,
       favoritesOnly,
       recentOnly: false,
+      inThisMapOnly: false,
       activeKitId: null,
-      activeSubGroup: null,
       activeCategoryFacet: null,
-      ...(favoritesOnly ? { activeCategory: "all" as AssetCategory } : {}),
+      ...(favoritesOnly ? { activeCategory: "all" as AssetCategory, activeThemeId: null, activeWorldGroup: null, activeWorldBiomeId: null } : {}),
     }),
+
   setRecentOnly: (recentOnly) =>
     set({
       templatesView: false,
       recentOnly,
       favoritesOnly: false,
+      inThisMapOnly: false,
       activeKitId: null,
-      activeSubGroup: null,
       activeCategoryFacet: null,
-      ...(recentOnly ? { activeCategory: "all" as AssetCategory } : {}),
+      ...(recentOnly ? { activeCategory: "all" as AssetCategory, activeThemeId: null, activeWorldGroup: null, activeWorldBiomeId: null } : {}),
     }),
-  setAutoSyncTool: (autoSyncTool) => set({ autoSyncTool }),
-  setDrawerHeightPx: (px) => set({ drawerHeightPx: Math.max(176, Math.min(480, Math.round(px))) }),
-  setDrawerTileSize: (drawerTileSize) => set({ drawerTileSize }),
+
+  setAutoSyncTool: (autoSyncTool) => {
+    set({ autoSyncTool });
+    persistSnapshot((p) => ({ ...p, autoSyncTool, autoSyncExplicit: true }));
+  },
+
+  resetCrossModeFilters: (docMode) => {
+    const s = get();
+    const patch: Partial<VaultStoreState> = {};
+
+    // Clear pack filter if the selected pack contains zero assets for the newly active map mode
+    if (
+      s.activeSourceId &&
+      s.assets.length > 0 &&
+      !s.assets.some((a) => a.sourceId === s.activeSourceId && matchesMapModeScope(a, docMode, false))
+    ) {
+      patch.activeSourceId = null;
+    }
+
+    if (docMode === "battlemap") {
+      if (s.activeWorldGroup !== null) patch.activeWorldGroup = null;
+      if (s.activeWorldBiomeId !== null) patch.activeWorldBiomeId = null;
+      if (s.activeWorldDrawMode !== "all") patch.activeWorldDrawMode = "all";
+      if (s.activeWorldSet !== null) patch.activeWorldSet = null;
+      if (s.activeWorldScale !== "all") patch.activeWorldScale = "all";
+      if (s.showCrossMode) patch.showCrossMode = false;
+      if (s.activeCategory === "symbol") {
+        patch.activeCategory = "all";
+        if (s.activeCategoryFacet !== null) patch.activeCategoryFacet = null;
+      } else if (s.activeCategoryFacet === "world_texture") {
+        patch.activeCategoryFacet = null;
+      }
+    } else {
+      if (s.activeThemeId !== null) patch.activeThemeId = null;
+      if (s.colorableOnly) patch.colorableOnly = false;
+      if (s.templatesView) patch.templatesView = false;
+      if (s.showCrossMode) patch.showCrossMode = false;
+      const isWorldTexture = s.activeCategory === "terrain" && s.activeCategoryFacet === "world_texture";
+      if (s.activeCategory !== "all" && s.activeCategory !== "symbol" && !isWorldTexture) {
+        patch.activeCategory = "symbol";
+        if (s.activeCategoryFacet !== null) patch.activeCategoryFacet = null;
+      } else if (s.activeCategoryFacet !== null && !isWorldTexture) {
+        patch.activeCategoryFacet = null;
+      }
+    }
+
+    if (Object.keys(patch).length === 0) return false;
+    set(patch);
+    return true;
+  },
+
+  applyToolSync: (tool, docMode, opts) => {
+    const cur = get();
+    const wasWorldFriendly =
+      Boolean(opts?.modeChanged) &&
+      docMode === "world" &&
+      !cur.templatesView &&
+      (cur.activeCategory === "symbol" ||
+        (cur.activeCategory === "terrain" && cur.activeCategoryFacet === "world_texture") ||
+        cur.activeCategory === "all");
+
+    const resetChanged = opts?.modeChanged ? cur.resetCrossModeFilters(docMode) : false;
+
+    if (wasWorldFriendly) {
+      return resetChanged;
+    }
+
+    const target = resolveVaultToolSyncTarget(tool, docMode, opts);
+    if (target.kind === "none") return resetChanged;
+
+    if (target.kind === "templates") {
+      set({
+        templatesView: true,
+        inThisMapOnly: false,
+        favoritesOnly: false,
+        recentOnly: false,
+        colorableOnly: false,
+        activeKitId: null,
+        activeCategoryFacet: null,
+        multiSelectedIds: [],
+      });
+      return true;
+    }
+
+    const keepWorld =
+      Boolean(target.preserveWorldSubfilters) ||
+      target.category === "symbol" ||
+      target.category === "all";
+
+    set((s) => ({
+      templatesView: false,
+      inThisMapOnly: false,
+      favoritesOnly: false,
+      recentOnly: false,
+      colorableOnly: false,
+      activeKitId: null,
+      activeCategory: target.category,
+      activeCategoryFacet: target.facet,
+      activeThemeId: docMode === "world" ? null : s.activeThemeId,
+      activeWorldGroup: keepWorld ? s.activeWorldGroup : null,
+      activeWorldBiomeId: keepWorld ? s.activeWorldBiomeId : null,
+      activeWorldDrawMode: keepWorld ? s.activeWorldDrawMode : "all",
+      activeWorldSet: keepWorld ? s.activeWorldSet : null,
+      activeWorldScale: keepWorld ? s.activeWorldScale : "all",
+      multiSelectedIds: [],
+    }));
+    return true;
+  },
+
+  setDrawerHeightPx: (px) => {
+    const clamped = Math.max(176, Math.min(500, Math.round(px)));
+    set({ drawerHeightPx: clamped });
+    persistSnapshot((p) => ({ ...p, drawerHeightPx: clamped }));
+  },
+
+  setDrawerTileSize: (drawerTileSize) => {
+    set({ drawerTileSize });
+    persistSnapshot((p) => ({ ...p, drawerTileSize }));
+  },
+
+  setRailCollapsed: (railCollapsed) => {
+    set({ railCollapsed });
+    persistSnapshot((p) => ({ ...p, railCollapsed }));
+  },
+
   toggleTreeSection: (sectionKey) =>
     set((s) => ({
       collapsedTreeSections: {
@@ -1263,20 +1021,83 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
         [sectionKey]: !s.collapsedTreeSections[sectionKey],
       },
     })),
+
   setColorableOnly: (colorableOnly) => set({ colorableOnly, templatesView: false }),
   setColorFilterHex: (colorFilterHex) => set({ colorFilterHex, templatesView: false }),
   setThumbnailSizePx: (thumbnailSizePx) => set({ thumbnailSizePx }),
-  setSelectedAssetId: (selectedAssetId) =>
-    set((s) => ({
-      selectedAssetId,
-      recentAssetIds: selectedAssetId
-        ? [selectedAssetId, ...s.recentAssetIds.filter((x) => x !== selectedAssetId)].slice(0, 24)
-        : s.recentAssetIds,
-    })),
-  recordRecentAsset: (id) =>
-    set((s) => ({
-      recentAssetIds: [id, ...s.recentAssetIds.filter((x) => x !== id)].slice(0, 24),
-    })),
+
+  setSelectedAssetId: (selectedAssetId) => {
+    set((s) => {
+      const nextRecent = selectedAssetId
+        ? [selectedAssetId, ...s.recentAssetIds.filter((x) => x !== selectedAssetId)].slice(0, 32)
+        : s.recentAssetIds;
+      persistSnapshot((p) => ({ ...p, recentAssetIds: nextRecent }));
+      let nextStampId = s.activeStampAssetId;
+      let nextWorldSymId = s.activeWorldSymbolAssetId;
+      if (selectedAssetId) {
+        const found = s.assetById.get(selectedAssetId);
+        if (found) {
+          if (found.category === "object") nextStampId = selectedAssetId;
+          else if (found.category === "symbol") nextWorldSymId = selectedAssetId;
+        } else if (selectedAssetId.includes("world-atlas/")) {
+          nextWorldSymId = selectedAssetId;
+        } else if (
+          selectedAssetId.startsWith("objects/") ||
+          selectedAssetId.includes("/props/")
+        ) {
+          nextStampId = selectedAssetId;
+        }
+      }
+      return {
+        selectedAssetId,
+        activeStampAssetId: nextStampId,
+        activeWorldSymbolAssetId: nextWorldSymId,
+        lastClickedAssetId: selectedAssetId ?? s.lastClickedAssetId,
+        recentAssetIds: nextRecent,
+      };
+    });
+  },
+
+  setActiveStampAssetId: (activeStampAssetId) => {
+    set((s) => {
+      const nextRecent = [
+        activeStampAssetId,
+        ...s.recentAssetIds.filter((x) => x !== activeStampAssetId),
+      ].slice(0, 32);
+      persistSnapshot((p) => ({ ...p, recentAssetIds: nextRecent }));
+      return {
+        activeStampAssetId,
+        selectedAssetId: activeStampAssetId,
+        lastClickedAssetId: activeStampAssetId,
+        recentAssetIds: nextRecent,
+      };
+    });
+  },
+
+  setActiveWorldSymbolAssetId: (activeWorldSymbolAssetId) => {
+    set((s) => {
+      const nextRecent = [
+        activeWorldSymbolAssetId,
+        ...s.recentAssetIds.filter((x) => x !== activeWorldSymbolAssetId),
+      ].slice(0, 32);
+      persistSnapshot((p) => ({ ...p, recentAssetIds: nextRecent }));
+      return {
+        activeWorldSymbolAssetId,
+        selectedAssetId: activeWorldSymbolAssetId,
+        lastClickedAssetId: activeWorldSymbolAssetId,
+        recentAssetIds: nextRecent,
+      };
+    });
+  },
+
+  recordRecentAsset: (id) => {
+    set((s) => {
+      const nextRecent = [id, ...s.recentAssetIds.filter((x) => x !== id)].slice(0, 32);
+      persistSnapshot((p) => ({ ...p, recentAssetIds: nextRecent }));
+      return { recentAssetIds: nextRecent };
+    });
+  },
+
   clearDrawerFilters: () =>
     set({
       searchQuery: "",
@@ -1284,10 +1105,13 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
       templateCategoryFilter: "all",
       activeCategory: "all",
       activeCategoryFacet: null,
-      activeSubGroup: null,
+      activeThemeId: null,
       activeWorldGroup: null,
+      activeWorldBiomeId: null,
       activeWorldDrawMode: "all",
       activeWorldSet: null,
+      activeWorldScale: "all",
+      inThisMapOnly: false,
       activeKitId: null,
       activeSourceId: null,
       activeTags: [],
@@ -1295,15 +1119,102 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
       recentOnly: false,
       colorableOnly: false,
       colorFilterHex: null,
+      multiSelectedIds: [],
     }),
 
-  toggleFavoriteAsset: (assetId) =>
+  toggleMultiSelectAsset: (assetId, orderedIds, shiftKey) =>
     set((s) => {
-      const assets = s.assets.map((a) =>
-        a.id === assetId ? { ...a, isFavorite: !a.isFavorite } : a,
-      );
-      return { assets, assetById: buildAssetIndex(assets) };
+      if (shiftKey && orderedIds && orderedIds.length > 0 && s.lastClickedAssetId) {
+        const a = orderedIds.indexOf(s.lastClickedAssetId);
+        const b = orderedIds.indexOf(assetId);
+        if (a >= 0 && b >= 0) {
+          const [lo, hi] = a <= b ? [a, b] : [b, a];
+          const range = orderedIds.slice(lo, hi + 1);
+          const merged = Array.from(new Set([...s.multiSelectedIds, ...range]));
+          return { multiSelectedIds: merged, lastClickedAssetId: assetId };
+        }
+      }
+      const exists = s.multiSelectedIds.includes(assetId);
+      const next = exists
+        ? s.multiSelectedIds.filter((id) => id !== assetId)
+        : [...s.multiSelectedIds, assetId];
+      return { multiSelectedIds: next, lastClickedAssetId: assetId };
     }),
+
+  clearMultiSelect: () => set({ multiSelectedIds: [] }),
+  setQuickLookAssetId: (quickLookAssetId) => set({ quickLookAssetId }),
+
+  setAssetPlacementOverride: (assetId, partial) => {
+    set((s) => {
+      const prevOv = s.placementOverrides[assetId] ?? {};
+      const nextOv: Partial<AssetPlacementProfile> = { ...prevOv, ...partial };
+      const placementOverrides = { ...s.placementOverrides, [assetId]: nextOv };
+      const assets = s.assets.map((a) =>
+        a.id === assetId ? { ...a, placement: { ...(a.placement ?? {}), ...nextOv } } : a,
+      );
+      return { placementOverrides, assets, assetById: buildAssetIndex(assets) };
+    });
+    persistSnapshot((p) => ({
+      ...p,
+      placementOverrides: {
+        ...(p.placementOverrides ?? {}),
+        [assetId]: { ...(p.placementOverrides?.[assetId] ?? {}), ...partial },
+      },
+    }));
+  },
+
+  clearAssetPlacementOverride: (assetId) => {
+    set((s) => {
+      const nextOverrides = { ...s.placementOverrides };
+      delete nextOverrides[assetId];
+      const assets = s.assets.map((a) =>
+        a.id === assetId ? { ...a, placement: undefined } : a,
+      );
+      return { placementOverrides: nextOverrides, assets, assetById: buildAssetIndex(assets) };
+    });
+    persistSnapshot((p) => {
+      const nextOverrides = { ...(p.placementOverrides ?? {}) };
+      delete nextOverrides[assetId];
+      return { ...p, placementOverrides: nextOverrides };
+    });
+  },
+
+  toggleFavoriteAsset: (assetId) => {
+    let nextVal = false;
+    set((s) => {
+      const assets = s.assets.map((a) => {
+        if (a.id !== assetId) return a;
+        nextVal = !a.isFavorite;
+        return { ...a, isFavorite: nextVal };
+      });
+      return { assets, assetById: buildAssetIndex(assets) };
+    });
+    persistSnapshot((p) => ({
+      ...p,
+      favoriteOverrides: { ...p.favoriteOverrides, [assetId]: nextVal },
+    }));
+  },
+
+  batchToggleFavorites: (assetIds, forceValue) => {
+    if (assetIds.length === 0) return;
+    const idSet = new Set(assetIds);
+    const curAssets = get().assets;
+    const allAlreadyFav =
+      forceValue !== undefined
+        ? !forceValue
+        : assetIds.every((id) => get().assetById.get(id)?.isFavorite);
+    const targetVal = forceValue !== undefined ? forceValue : !allAlreadyFav;
+
+    const assets = curAssets.map((a) =>
+      idSet.has(a.id) ? { ...a, isFavorite: targetVal } : a,
+    );
+    set({ assets, assetById: buildAssetIndex(assets) });
+    persistSnapshot((p) => {
+      const nextOverrides = { ...p.favoriteOverrides };
+      for (const id of assetIds) nextOverrides[id] = targetVal;
+      return { ...p, favoriteOverrides: nextOverrides };
+    });
+  },
 
   addTagToAsset: (assetId, tag) => {
     const clean = tag.trim().replace(/^#/, "").toLowerCase();
@@ -1316,15 +1227,70 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
       );
       return { assets, assetById: buildAssetIndex(assets) };
     });
+    persistSnapshot((p) => {
+      const prevAdd = p.customTagsAdded[assetId] ?? [];
+      const prevRem = p.customTagsRemoved[assetId] ?? [];
+      return {
+        ...p,
+        customTagsAdded: {
+          ...p.customTagsAdded,
+          [assetId]: prevAdd.includes(clean) ? prevAdd : [...prevAdd, clean],
+        },
+        customTagsRemoved: {
+          ...p.customTagsRemoved,
+          [assetId]: prevRem.filter((t) => t !== clean),
+        },
+      };
+    });
   },
 
-  removeTagFromAsset: (assetId, tag) =>
+  removeTagFromAsset: (assetId, tag) => {
     set((s) => {
       const assets = s.assets.map((a) =>
         a.id === assetId ? { ...a, tags: a.tags.filter((t) => t !== tag) } : a,
       );
       return { assets, assetById: buildAssetIndex(assets) };
-    }),
+    });
+    persistSnapshot((p) => {
+      const prevAdd = p.customTagsAdded[assetId] ?? [];
+      const prevRem = p.customTagsRemoved[assetId] ?? [];
+      return {
+        ...p,
+        customTagsAdded: {
+          ...p.customTagsAdded,
+          [assetId]: prevAdd.filter((t) => t !== tag),
+        },
+        customTagsRemoved: {
+          ...p.customTagsRemoved,
+          [assetId]: prevRem.includes(tag) ? prevRem : [...prevRem, tag],
+        },
+      };
+    });
+  },
+
+  batchAddTag: (assetIds, tag) => {
+    const clean = tag.trim().replace(/^#/, "").toLowerCase();
+    if (!clean || assetIds.length === 0) return;
+    const idSet = new Set(assetIds);
+    set((s) => {
+      const assets = s.assets.map((a) =>
+        idSet.has(a.id) && !a.tags.includes(clean)
+          ? { ...a, tags: [...a.tags, clean] }
+          : a,
+      );
+      return { assets, assetById: buildAssetIndex(assets) };
+    });
+    persistSnapshot((p) => {
+      const nextAdded = { ...p.customTagsAdded };
+      const nextRem = { ...p.customTagsRemoved };
+      for (const id of assetIds) {
+        const curA = nextAdded[id] ?? [];
+        if (!curA.includes(clean)) nextAdded[id] = [...curA, clean];
+        if (nextRem[id]) nextRem[id] = nextRem[id].filter((t) => t !== clean);
+      }
+      return { ...p, customTagsAdded: nextAdded, customTagsRemoved: nextRem };
+    });
+  },
 
   toggleSourceEnabled: (sourceId) =>
     set((s) => ({
@@ -1346,35 +1312,84 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
 
   createBiomeKit: (name, accentHex = "#E5A93C") => {
     const clean = name.trim();
-    if (!clean) return;
-    const id = `kit-${Date.now()}`;
-    set((s) => ({
-      biomeKits: [...s.biomeKits, { id, name: clean, accentHex, assetIds: [] }],
-    }));
+    if (!clean) return null;
+    const palette = ["#E5A93C", "#38BDF8", "#C084FC", "#34D399", "#F472B6", "#FB923C"];
+    const pickedHex =
+      accentHex === "#E5A93C"
+        ? palette[get().biomeKits.length % palette.length]
+        : accentHex;
+    const id = `col-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const nextKits = [...get().biomeKits, { id, name: clean, accentHex: pickedHex, assetIds: [] }];
+    set({ biomeKits: nextKits });
+    persistSnapshot((p) => ({ ...p, userCollections: nextKits }));
+    return id;
   },
 
   renameBiomeKit: (kitId, name) => {
     const clean = name.trim();
     if (!clean) return;
-    set((s) => ({
-      biomeKits: s.biomeKits.map((k) => (k.id === kitId ? { ...k, name: clean } : k)),
-    }));
+    const nextKits = get().biomeKits.map((k) => (k.id === kitId ? { ...k, name: clean } : k));
+    set({ biomeKits: nextKits });
+    persistSnapshot((p) => ({ ...p, userCollections: nextKits }));
   },
 
-  deleteBiomeKit: (kitId) =>
+  deleteBiomeKit: (kitId) => {
+    const nextKits = get().biomeKits.filter((k) => k.id !== kitId);
     set((s) => ({
-      biomeKits: s.biomeKits.filter((k) => k.id !== kitId),
+      biomeKits: nextKits,
       activeKitId: s.activeKitId === kitId ? null : s.activeKitId,
-    })),
+    }));
+    persistSnapshot((p) => ({ ...p, userCollections: nextKits }));
+  },
 
-  addAssetToKit: (kitId, assetId) =>
-    set((s) => ({
-      biomeKits: s.biomeKits.map((k) =>
-        k.id === kitId && !k.assetIds.includes(assetId)
-          ? { ...k, assetIds: [...k.assetIds, assetId] }
-          : k,
-      ),
-    })),
+  addAssetToKit: (kitId, assetId) => {
+    const nextKits = get().biomeKits.map((k) =>
+      k.id === kitId && !k.assetIds.includes(assetId)
+        ? { ...k, assetIds: [...k.assetIds, assetId] }
+        : k,
+    );
+    set({ biomeKits: nextKits });
+    persistSnapshot((p) => ({ ...p, userCollections: nextKits }));
+  },
+
+  removeAssetFromKit: (kitId, assetId) => {
+    const nextKits = get().biomeKits.map((k) =>
+      k.id === kitId
+        ? { ...k, assetIds: k.assetIds.filter((id) => id !== assetId) }
+        : k,
+    );
+    set({ biomeKits: nextKits });
+    persistSnapshot((p) => ({ ...p, userCollections: nextKits }));
+  },
+
+  toggleAssetInKit: (kitId, assetId) => {
+    const kit = get().biomeKits.find((k) => k.id === kitId);
+    if (!kit) return false;
+    const exists = kit.assetIds.includes(assetId);
+    if (exists) {
+      get().removeAssetFromKit(kitId, assetId);
+      return false;
+    }
+    get().addAssetToKit(kitId, assetId);
+    return true;
+  },
+
+  batchAddAssetsToKit: (kitId, assetIds) => {
+    let addedCount = 0;
+    const nextKits = get().biomeKits.map((k) => {
+      if (k.id !== kitId) return k;
+      const existing = new Set(k.assetIds);
+      const additions = assetIds.filter((id) => !existing.has(id));
+      addedCount = additions.length;
+      if (addedCount === 0) return k;
+      return { ...k, assetIds: [...k.assetIds, ...additions] };
+    });
+    if (addedCount > 0) {
+      set({ biomeKits: nextKits });
+      persistSnapshot((p) => ({ ...p, userCollections: nextKits }));
+    }
+    return addedCount;
+  },
 
   ingestLocalFiles: async (files) => {
     const arr = Array.from(files).filter((f) =>
@@ -1440,11 +1455,16 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
 
     set((s) => {
       const assets = [...newAssets, ...s.assets];
+      const firstObj = newAssets.find((a) => a.category === "object");
+      const firstSym = newAssets.find((a) => a.category === "symbol");
       return {
         sources: [...s.sources, newSource],
         assets,
         assetById: buildAssetIndex(assets),
         selectedAssetId: newAssets[0]?.id ?? s.selectedAssetId,
+        activeStampAssetId: firstObj?.id ?? s.activeStampAssetId,
+        activeWorldSymbolAssetId: firstSym?.id ?? s.activeWorldSymbolAssetId,
+        collapsedTreeSections: { ...s.collapsedTreeSections, packs: false },
       };
     });
     return newAssets.length;
@@ -1466,77 +1486,219 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
         activeWorldGroup: null,
         activeSourceId: source.id,
         selectedAssetId: imported[0]?.id ?? s.selectedAssetId,
+        activeWorldSymbolAssetId: imported[0]?.id ?? s.activeWorldSymbolAssetId,
+        collapsedTreeSections: { ...s.collapsedTreeSections, packs: false },
       };
     });
     return { name: source.name, count: imported.length };
   },
 
-  getFilteredAssets: () => {
+  getFilteredAssets: (opts) => {
     const s = get();
-    const enabledSourceIds = new Set(s.sources.filter((x) => x.enabled).map((x) => x.id));
-    const activeKit = s.activeKitId
-      ? s.biomeKits.find((k) => k.id === s.activeKitId)
-      : null;
-    const activeKitSet = activeKit ? new Set(activeKit.assetIds) : null;
-    const recentSet = s.recentOnly ? new Set(s.recentAssetIds) : null;
-    const rawQuery = s.searchQuery.trim().toLowerCase().replace(/^#/, "");
-    const tokens = rawQuery
-      .split(/\s+/)
-      .filter(Boolean)
-      .map((t) => t.replace(/^#/, ""));
-
-    const list = s.assets.filter((a) => {
-      if (!enabledSourceIds.has(a.sourceId)) return false;
-      if (recentSet && !recentSet.has(a.id)) return false;
-      if (s.activeCategory !== "all" && a.category !== s.activeCategory) return false;
-      if (s.activeSubGroup && !matchesSubGroup(a, s.activeSubGroup)) return false;
-      if (s.activeCategoryFacet && !matchesCategoryFacet(a, s.activeCategory, s.activeCategoryFacet)) {
-        return false;
-      }
-      if (s.activeWorldGroup && a.worldGroup !== s.activeWorldGroup) return false;
-      if (s.activeWorldDrawMode !== "all" && a.drawMode !== s.activeWorldDrawMode) return false;
-      if (s.activeWorldSet && !a.tags.includes(s.activeWorldSet)) return false;
-      if (s.activeSourceId && a.sourceId !== s.activeSourceId) return false;
-      if (activeKitSet && !activeKitSet.has(a.id)) return false;
-      if (s.favoritesOnly && !a.isFavorite) return false;
-      if (s.colorableOnly && !isNativeColorableAsset(a)) return false;
-      if (s.colorFilterHex && colorDistance(a.dominantHex, s.colorFilterHex) > 105) {
-        return false;
-      }
-      for (const reqTag of s.activeTags) {
-        if (!a.tags.includes(reqTag) && a.category !== reqTag) return false;
-      }
-      if (tokens.length > 0) {
-        const hay = getSearchHaystack(a);
-        for (const tok of tokens) {
-          if (!hay.includes(tok)) return false;
-        }
-      }
-      return true;
-    });
-
-    return applyVaultSort(list, s.sortMode, s.recentOnly, s.recentAssetIds, tokens, rawQuery);
+    const res = computeVaultFilteredView(s, opts?.docMode ?? "battlemap", opts?.mapUsedCounts);
+    return res.assets;
   },
 
   getAssetById: (id) => get().assetById.get(id),
 }));
 
+// ---------------------------------------------------------------------------
+// Unified Filter + Cross-Category Jump + Sticky Group-By Pipeline
+// ---------------------------------------------------------------------------
+
+type FilterInputSlice = Pick<
+  VaultStoreState,
+  | "assets"
+  | "sources"
+  | "biomeKits"
+  | "searchQuery"
+  | "sortMode"
+  | "groupBy"
+  | "activeCategory"
+  | "activeCategoryFacet"
+  | "activeThemeId"
+  | "activeWorldGroup"
+  | "activeWorldBiomeId"
+  | "activeWorldDrawMode"
+  | "activeWorldSet"
+  | "activeWorldScale"
+  | "inThisMapOnly"
+  | "showCrossMode"
+  | "activeSourceId"
+  | "activeKitId"
+  | "activeTags"
+  | "favoritesOnly"
+  | "recentOnly"
+  | "recentAssetIds"
+  | "colorableOnly"
+  | "colorFilterHex"
+>;
+
+export function computeVaultFilteredView(
+  s: FilterInputSlice,
+  docMode: MapMode,
+  mapUsedCounts?: Map<string, number>,
+): VaultFilteredViewResult {
+  const enabledSourceIds = new Set(s.sources.filter((x) => x.enabled).map((x) => x.id));
+  const activeKit = s.activeKitId ? s.biomeKits.find((k) => k.id === s.activeKitId) : null;
+  const activeKitSet = activeKit ? new Set(activeKit.assetIds) : null;
+  const recentSet = s.recentOnly ? new Set(s.recentAssetIds) : null;
+  const parsedQuery = parseVaultQuery(s.searchQuery);
+
+  // Mode-scoped base pool (respecting enabled sources, cross-mode toggle, and active collection/pack/color/tags)
+  const modePool: VaultAsset[] = [];
+  for (let i = 0; i < s.assets.length; i++) {
+    const a = s.assets[i];
+    if (!enabledSourceIds.has(a.sourceId)) continue;
+    // If browsing a specific user Collection, allow showing every item the user explicitly saved in it
+    if (!activeKitSet && !matchesMapModeScope(a, docMode, s.showCrossMode)) continue;
+    modePool.push(a);
+  }
+
+  const passesSharedFilters = (a: VaultAsset): boolean => {
+    if (s.inThisMapOnly && (!mapUsedCounts || !mapUsedCounts.has(a.id))) return false;
+    if (recentSet && !recentSet.has(a.id)) return false;
+    if (s.activeSourceId && a.sourceId !== s.activeSourceId) return false;
+    if (activeKitSet && !activeKitSet.has(a.id)) return false;
+    if (s.favoritesOnly && !a.isFavorite) return false;
+    if (s.colorableOnly && !isNativeColorableAsset(a)) return false;
+    if (s.colorFilterHex && colorDistance(a.dominantHex, s.colorFilterHex) > 105) return false;
+    for (let t = 0; t < s.activeTags.length; t++) {
+      const reqTag = s.activeTags[t];
+      if (!a.tags.includes(reqTag) && a.category !== reqTag) return false;
+    }
+    if (parsedQuery.hasQuery && !matchesVaultQuery(a, parsedQuery)) return false;
+    return true;
+  };
+
+  const passesScopedFilters = (a: VaultAsset): boolean => {
+    if (s.activeCategory !== "all" && a.category !== s.activeCategory) return false;
+    if (s.activeThemeId && !matchesBattlemapTheme(a, s.activeThemeId)) return false;
+    if (s.activeCategoryFacet && !matchesCategoryFacet(a, s.activeCategory, s.activeCategoryFacet)) {
+      return false;
+    }
+    if (s.activeWorldGroup && a.worldGroup !== s.activeWorldGroup) return false;
+    if (s.activeWorldBiomeId && !matchesWorldBiome(a, s.activeWorldBiomeId)) return false;
+    if (s.activeWorldDrawMode !== "all" && a.drawMode !== s.activeWorldDrawMode) return false;
+    if (s.activeWorldSet && !a.tags.includes(s.activeWorldSet)) return false;
+    if (s.activeWorldScale !== "all" && !matchesWorldScale(a, s.activeWorldScale)) return false;
+    return true;
+  };
+
+  const sharedMatches: VaultAsset[] = [];
+  const scopedMatches: VaultAsset[] = [];
+
+  for (let i = 0; i < modePool.length; i++) {
+    const a = modePool[i];
+    if (!passesSharedFilters(a)) continue;
+    sharedMatches.push(a);
+    if (passesScopedFilters(a)) {
+      scopedMatches.push(a);
+    }
+  }
+
+  // Compute cross-category jump hits whenever user has an active search query and a scoped filter
+  const crossCategoryHits: CrossCategoryHit[] = [];
+  const hasScopeRestriction =
+    s.activeCategory !== "all" ||
+    Boolean(s.activeThemeId) ||
+    Boolean(s.activeCategoryFacet) ||
+    Boolean(s.activeWorldGroup) ||
+    Boolean(s.activeWorldBiomeId) ||
+    s.activeWorldDrawMode !== "all" ||
+    Boolean(s.activeWorldSet) ||
+    s.activeWorldScale !== "all";
+
+  if (parsedQuery.hasQuery && hasScopeRestriction && sharedMatches.length > 0) {
+    if (docMode === "world" && !s.showCrossMode) {
+      const byWorldGroup = new Map<string, number>();
+      for (let i = 0; i < sharedMatches.length; i++) {
+        const a = sharedMatches[i];
+        const key = a.category === "terrain" ? "textures" : a.worldGroup ?? "other";
+        if (s.activeWorldGroup && key === s.activeWorldGroup && scopedMatches.length > 0) continue;
+        byWorldGroup.set(key, (byWorldGroup.get(key) ?? 0) + 1);
+      }
+      for (const wg of WORLD_ASSET_GROUPS) {
+        const count = byWorldGroup.get(wg.id) ?? 0;
+        if (count > 0 && wg.id !== s.activeWorldGroup) {
+          crossCategoryHits.push({ category: "symbol", worldGroup: wg.id, label: wg.label, count });
+        }
+      }
+      const texCount = byWorldGroup.get("textures") ?? 0;
+      if (texCount > 0 && s.activeCategory !== "terrain") {
+        crossCategoryHits.push({ category: "terrain", label: "Atlas Paper & Ocean", count: texCount });
+      }
+    } else {
+      const byCat = new Map<AssetCategory, number>();
+      for (let i = 0; i < sharedMatches.length; i++) {
+        const cat = sharedMatches[i].category;
+        byCat.set(cat, (byCat.get(cat) ?? 0) + 1);
+      }
+      const catOrder: AssetCategory[] = ["object", "portal", "wall", "terrain", "path", "symbol"];
+      for (const cat of catOrder) {
+        const count = byCat.get(cat) ?? 0;
+        if (count === 0) continue;
+        if (cat === s.activeCategory && !s.activeThemeId && !s.activeCategoryFacet) continue;
+        const label =
+          cat === "symbol" ? "World Symbols" : BATTLEMAP_CATEGORY_LABELS[cat] ?? cat;
+        crossCategoryHits.push({ category: cat, label, count });
+      }
+    }
+  }
+
+  // Zero-Dead-End Auto-Expand: when searching yields 0 in the active scope, show mode-wide matches!
+  const isFallbackExpanded =
+    parsedQuery.hasQuery && scopedMatches.length === 0 && sharedMatches.length > 0;
+  const rawList = isFallbackExpanded ? sharedMatches : scopedMatches;
+
+  const sorted = applyVaultSort(
+    rawList,
+    s.sortMode,
+    s.recentOnly,
+    s.inThisMapOnly,
+    s.recentAssetIds,
+    parsedQuery,
+    mapUsedCounts,
+  );
+
+  const groups = groupVaultAssets(sorted, s.groupBy, {
+    docMode,
+    activeThemeId: isFallbackExpanded ? null : s.activeThemeId,
+    formatSourceLabel: formatVaultSourceLabel,
+  });
+
+  return {
+    assets: sorted,
+    groups,
+    crossCategoryHits,
+    isFallbackExpanded,
+    modeTotalCount: modePool.length,
+  };
+}
+
 /**
- * Memoized React hook for filtered & sorted Asset Vault items — guarantees stable references
- * under React 19 + Zustand v5 (useSyncExternalStore) without re-allocating in selectors.
+ * Memoized React hook for the unified Vault Drawer & Expanded Modal pipeline.
  */
-export function useFilteredVaultAssets(): VaultAsset[] {
+export function useVaultFilteredView(
+  docMode: MapMode,
+  mapUsedCounts?: Map<string, number>,
+): VaultFilteredViewResult {
   const assets = useVaultStore((s) => s.assets);
   const sources = useVaultStore((s) => s.sources);
   const biomeKits = useVaultStore((s) => s.biomeKits);
   const searchQuery = useVaultStore((s) => s.searchQuery);
   const sortMode = useVaultStore((s) => s.sortMode);
+  const groupBy = useVaultStore((s) => s.groupBy);
   const activeCategory = useVaultStore((s) => s.activeCategory);
   const activeCategoryFacet = useVaultStore((s) => s.activeCategoryFacet);
-  const activeSubGroup = useVaultStore((s) => s.activeSubGroup);
+  const activeThemeId = useVaultStore((s) => s.activeThemeId);
   const activeWorldGroup = useVaultStore((s) => s.activeWorldGroup);
+  const activeWorldBiomeId = useVaultStore((s) => s.activeWorldBiomeId);
   const activeWorldDrawMode = useVaultStore((s) => s.activeWorldDrawMode);
   const activeWorldSet = useVaultStore((s) => s.activeWorldSet);
+  const activeWorldScale = useVaultStore((s) => s.activeWorldScale);
+  const inThisMapOnly = useVaultStore((s) => s.inThisMapOnly);
+  const showCrossMode = useVaultStore((s) => s.showCrossMode);
   const activeSourceId = useVaultStore((s) => s.activeSourceId);
   const activeKitId = useVaultStore((s) => s.activeKitId);
   const activeTags = useVaultStore((s) => s.activeTags);
@@ -1546,69 +1708,72 @@ export function useFilteredVaultAssets(): VaultAsset[] {
   const colorableOnly = useVaultStore((s) => s.colorableOnly);
   const colorFilterHex = useVaultStore((s) => s.colorFilterHex);
 
-  return useMemo(() => {
-    const enabledSourceIds = new Set(sources.filter((x) => x.enabled).map((x) => x.id));
-    const activeKit = activeKitId
-      ? biomeKits.find((k) => k.id === activeKitId)
-      : null;
-    const activeKitSet = activeKit ? new Set(activeKit.assetIds) : null;
-    const recentSet = recentOnly ? new Set(recentAssetIds) : null;
-    const rawQuery = searchQuery.trim().toLowerCase().replace(/^#/, "");
-    const tokens = rawQuery
-      .split(/\s+/)
-      .filter(Boolean)
-      .map((t) => t.replace(/^#/, ""));
-
-    const list = assets.filter((a) => {
-      if (!enabledSourceIds.has(a.sourceId)) return false;
-      if (recentSet && !recentSet.has(a.id)) return false;
-      if (activeCategory !== "all" && a.category !== activeCategory) return false;
-      if (activeSubGroup && !matchesSubGroup(a, activeSubGroup)) return false;
-      if (activeCategoryFacet && !matchesCategoryFacet(a, activeCategory, activeCategoryFacet)) {
-        return false;
-      }
-      if (activeWorldGroup && a.worldGroup !== activeWorldGroup) return false;
-      if (activeWorldDrawMode !== "all" && a.drawMode !== activeWorldDrawMode) return false;
-      if (activeWorldSet && !a.tags.includes(activeWorldSet)) return false;
-      if (activeSourceId && a.sourceId !== activeSourceId) return false;
-      if (activeKitSet && !activeKitSet.has(a.id)) return false;
-      if (favoritesOnly && !a.isFavorite) return false;
-      if (colorableOnly && !isNativeColorableAsset(a)) return false;
-      if (colorFilterHex && colorDistance(a.dominantHex, colorFilterHex) > 105) {
-        return false;
-      }
-      for (const reqTag of activeTags) {
-        if (!a.tags.includes(reqTag) && a.category !== reqTag) return false;
-      }
-      if (tokens.length > 0) {
-        const hay = getSearchHaystack(a);
-        for (const tok of tokens) {
-          if (!hay.includes(tok)) return false;
-        }
-      }
-      return true;
-    });
-
-    return applyVaultSort(list, sortMode, recentOnly, recentAssetIds, tokens, rawQuery);
-  }, [
-    assets,
-    sources,
-    biomeKits,
-    searchQuery,
-    sortMode,
-    activeCategory,
-    activeCategoryFacet,
-    activeSubGroup,
-    activeWorldGroup,
-    activeWorldDrawMode,
-    activeWorldSet,
-    activeSourceId,
-    activeKitId,
-    activeTags,
-    favoritesOnly,
-    recentOnly,
-    recentAssetIds,
-    colorableOnly,
-    colorFilterHex,
-  ]);
+  return useMemo(
+    () =>
+      computeVaultFilteredView(
+        {
+          assets,
+          sources,
+          biomeKits,
+          searchQuery,
+          sortMode,
+          groupBy,
+          activeCategory,
+          activeCategoryFacet,
+          activeThemeId,
+          activeWorldGroup,
+          activeWorldBiomeId,
+          activeWorldDrawMode,
+          activeWorldSet,
+          activeWorldScale,
+          inThisMapOnly,
+          showCrossMode,
+          activeSourceId,
+          activeKitId,
+          activeTags,
+          favoritesOnly,
+          recentOnly,
+          recentAssetIds,
+          colorableOnly,
+          colorFilterHex,
+        },
+        docMode,
+        mapUsedCounts,
+      ),
+    [
+      assets,
+      sources,
+      biomeKits,
+      searchQuery,
+      sortMode,
+      groupBy,
+      activeCategory,
+      activeCategoryFacet,
+      activeThemeId,
+      activeWorldGroup,
+      activeWorldBiomeId,
+      activeWorldDrawMode,
+      activeWorldSet,
+      activeWorldScale,
+      inThisMapOnly,
+      showCrossMode,
+      activeSourceId,
+      activeKitId,
+      activeTags,
+      favoritesOnly,
+      recentOnly,
+      recentAssetIds,
+      colorableOnly,
+      colorFilterHex,
+      docMode,
+      mapUsedCounts,
+    ],
+  );
 }
+
+/** Back-compat hook wrapper */
+export function useFilteredVaultAssets(docMode: MapMode = "battlemap"): VaultAsset[] {
+  return useVaultFilteredView(docMode).assets;
+}
+
+export { getAssetSearchHaystack };

@@ -3,14 +3,22 @@ import { Pencil, Trash2, X } from "lucide-react";
 import { isNativeColorableAsset } from "@/engine/colorShader";
 import { useDocumentStore } from "@/store/documentStore";
 import {
+  BATTLEMAP_THEMES,
   CATEGORY_FACETS,
-  formatVaultSourceLabel,
-  OBJECT_SUBGROUPS,
-  useVaultStore,
   WORLD_ASSET_GROUPS,
+  WORLD_BIOMES,
+  formatVaultSourceLabel,
+  useVaultStore,
 } from "@/store/vaultStore";
 import type { ContextMenuEntry } from "@/ui/common/ContextMenu";
-import type { ObjectTemplate, ObjectTemplateCategory, VaultAsset } from "@/types/map";
+import { TemplatePrefabPreview } from "@/ui/vault/TemplatePrefabPreview";
+import type {
+  AssetCategory,
+  ObjectTemplate,
+  ObjectTemplateCategory,
+  ToolId,
+  VaultAsset,
+} from "@/types/map";
 
 export const SOURCE_BADGE: Record<VaultAsset["sourceKind"], string> = {
   dcpack: "DC",
@@ -18,6 +26,32 @@ export const SOURCE_BADGE: Record<VaultAsset["sourceKind"], string> = {
   wonderdraft: "WD",
   folder: "PNG",
   zip: "ZIP",
+};
+
+export const VAULT_PALETTE_DOTS: Array<{ hex: string; name: string }> = [
+  { hex: "#E5A93C", name: "Gold / Warm Ochre" },
+  { hex: "#8E1D2D", name: "Crimson / Brick" },
+  { hex: "#4E6E52", name: "Forest / Moss" },
+  { hex: "#5B7696", name: "Slate / Water Blue" },
+  { hex: "#8B5A2B", name: "Timber / Earth" },
+  { hex: "#CBD5E1", name: "Stone / Snow" },
+];
+
+export const BATTLEMAP_CATEGORIES: Array<{ id: AssetCategory; label: string }> = [
+  { id: "object", label: "Objects & Props" },
+  { id: "portal", label: "Doors & Windows" },
+  { id: "wall", label: "Walls & Fences" },
+  { id: "terrain", label: "Floors & Terrain" },
+  { id: "path", label: "Paths & Tracks" },
+];
+
+export const TOOL_TO_CATEGORY: Partial<Record<ToolId, AssetCategory>> = {
+  stamp: "object",
+  terrain: "terrain",
+  wall: "wall",
+  path: "path",
+  portal: "portal",
+  roof: "terrain",
 };
 
 export const TEMPLATE_CATEGORY_PILLS: Array<{
@@ -57,7 +91,9 @@ export function filterObjectTemplates(
 
 /**
  * Equip a VaultAsset with the appropriate studio tool and smart Dungeondraft/Wonderdraft
- * color-capability state.
+ * color-capability state. Respects contextual tools (Roof / Water / Cave) so clicking a
+ * texture updates that tool's material slot instead of hijacking back to Terrain/Wall,
+ * and passes `skipVaultSync: true` so browsing Favorites / Collections isn't yanked away.
  */
 export function equipVaultAsset(
   asset: VaultAsset,
@@ -65,22 +101,52 @@ export function equipVaultAsset(
 ): void {
   const vault = useVaultStore.getState();
   const docStore = useDocumentStore.getState();
-  vault.setSelectedAssetId(asset.id);
+  const curTool = docStore.activeTool;
+
+  let contextualToast: string | null = null;
 
   if (asset.category === "terrain") {
-    docStore.setBrushParams({ activeTerrainAssetId: asset.id });
-    docStore.setActiveTool("terrain");
+    vault.setSelectedAssetId(asset.id);
+    if (curTool === "wall" && docStore.wallAutoFillClosed) {
+      docStore.setBrushParams({ activeTerrainAssetId: asset.id });
+      contextualToast = `Auto-Floor → ${asset.displayName}`;
+    } else if (curTool === "roof") {
+      docStore.setBrushParams({ activeRoofAssetId: asset.id });
+      contextualToast = `Roof Material → ${asset.displayName}`;
+    } else if (curTool === "water") {
+      docStore.setBrushParams({ waterTextureAssetId: asset.id });
+      contextualToast = `Water Texture → ${asset.displayName}`;
+    } else if (curTool === "cave") {
+      docStore.setBrushParams({ caveFloorAssetId: asset.id });
+      contextualToast = `Cave Floor → ${asset.displayName}`;
+    } else {
+      docStore.setBrushParams({ activeTerrainAssetId: asset.id });
+      docStore.setActiveTool("terrain", { skipVaultSync: true });
+    }
   } else if (asset.category === "wall") {
-    docStore.setBrushParams({ activeWallAssetId: asset.id });
-    docStore.setActiveTool("wall");
+    vault.setSelectedAssetId(asset.id);
+    if (curTool === "cave") {
+      docStore.setBrushParams({ caveWallAssetId: asset.id });
+      contextualToast = `Cave Wall → ${asset.displayName}`;
+    } else {
+      docStore.setBrushParams({ activeWallAssetId: asset.id });
+      docStore.setActiveTool("wall", { skipVaultSync: true });
+    }
   } else if (asset.category === "path") {
+    vault.setSelectedAssetId(asset.id);
     docStore.setBrushParams({ activePathAssetId: asset.id });
-    docStore.setActiveTool("path");
+    docStore.setActiveTool("path", { skipVaultSync: true });
   } else if (asset.category === "portal") {
+    vault.setSelectedAssetId(asset.id);
     docStore.setBrushParams({ activePortalAssetId: asset.id });
-    docStore.setActiveTool("portal");
+    docStore.setActiveTool("portal", { skipVaultSync: true });
   } else {
-    docStore.setActiveTool("stamp");
+    if (asset.category === "symbol") {
+      vault.setActiveWorldSymbolAssetId(asset.id);
+    } else {
+      vault.setActiveStampAssetId(asset.id);
+    }
+    docStore.setActiveTool("stamp", { skipVaultSync: true });
     const curRec = useDocumentStore.getState().activeRecolor;
     const needsAutoSwatch =
       asset.drawMode === "dd_red" ||
@@ -106,18 +172,20 @@ export function equipVaultAsset(
     docStore.setVaultExpandedModal(false);
   }
   if (opts?.toast) {
-    docStore.pushToast(`Equipped "${asset.displayName}"`, "success");
+    docStore.pushToast(contextualToast ?? `Equipped "${asset.displayName}"`, "success");
+  } else if (contextualToast) {
+    docStore.pushToast(contextualToast, "info");
   }
 }
 
 /**
  * Context-aware studio actions exposing all modern ways an asset can be used
- * (Stamp, Smart Scatter Pool, Cave Floor/Wall, Water Surface, Roof Material, Live Recolor, Biome Kits).
+ * (Stamp, Smart Scatter Pool, Cave Floor/Wall, Water Surface, Roof Material, Quick-Look, Recolor, Collections).
  */
 export function buildAssetContextMenuEntries(asset: VaultAsset): ContextMenuEntry[] {
   const vault = useVaultStore.getState();
   const docStore = useDocumentStore.getState();
-  const biomeKits = vault.biomeKits;
+  const collections = vault.biomeKits;
 
   const entries: ContextMenuEntry[] = [
     {
@@ -132,9 +200,18 @@ export function buildAssetContextMenuEntries(asset: VaultAsset): ContextMenuEntr
       } Tool`,
       onSelect: () => equipVaultAsset(asset, { toast: true }),
     },
+    {
+      type: "item",
+      id: "act-quicklook",
+      label: "Quick-Look Preview (Space)",
+      onSelect: () => {
+        vault.setSelectedAssetId(asset.id);
+        vault.setQuickLookAssetId(asset.id);
+      },
+    },
   ];
 
-  // Cross-tool studio superpowers ("ways of using assets")
+  // Cross-tool studio superpowers
   if (asset.category === "object") {
     const inScatter = docStore.scatterAssetIds.includes(asset.id);
     entries.push({
@@ -202,6 +279,34 @@ export function buildAssetContextMenuEntries(asset: VaultAsset): ContextMenuEntr
     });
   }
 
+  const collectionSubItems = [
+    ...collections.map((k) => ({
+      id: `col-${k.id}`,
+      label: k.name,
+      checked: k.assetIds.includes(asset.id),
+      onSelect: () => {
+        const added = useVaultStore.getState().toggleAssetInKit(k.id, asset.id);
+        docStore.pushToast(
+          added ? `Added to "${k.name}"` : `Removed from "${k.name}"`,
+          added ? "success" : "info",
+        );
+      },
+    })),
+    {
+      id: "col-create-new",
+      label: "+ New Collection…",
+      onSelect: () => {
+        const name = window.prompt("New Collection name:");
+        if (!name) return;
+        const newId = useVaultStore.getState().createBiomeKit(name);
+        if (newId) {
+          useVaultStore.getState().addAssetToKit(newId, asset.id);
+          docStore.pushToast(`Created "${name.trim()}" and added "${asset.displayName}"`, "success");
+        }
+      },
+    },
+  ];
+
   entries.push(
     {
       type: "item",
@@ -223,16 +328,8 @@ export function buildAssetContextMenuEntries(asset: VaultAsset): ContextMenuEntr
     {
       type: "submenu",
       id: "act-kit",
-      label: "Add to Biome Kit",
-      items: biomeKits.map((k) => ({
-        id: `add-${k.id}`,
-        label: k.name,
-        checked: k.assetIds.includes(asset.id),
-        onSelect: () => {
-          vault.addAssetToKit(k.id, asset.id);
-          docStore.pushToast(`Added to "${k.name}"`, "success");
-        },
-      })),
+      label: "My Collections",
+      items: collectionSubItems,
     },
     {
       type: "item",
@@ -242,7 +339,7 @@ export function buildAssetContextMenuEntries(asset: VaultAsset): ContextMenuEntr
         const tag = window.prompt(`Add tag to "${asset.displayName}":`);
         if (tag) {
           vault.addTagToAsset(asset.id, tag);
-          docStore.pushToast(`Tagged #${tag.trim().toLowerCase()}`, "success");
+          docStore.pushToast(`Tagged #${tag.trim().replace(/^#/, "").toLowerCase()}`, "success");
         }
       },
     },
@@ -263,14 +360,6 @@ interface VaultTemplateCardProps {
 
 export const VaultTemplateCard: React.FC<VaultTemplateCardProps> = React.memo(
   ({ template, selected, assetById, onSelect, onDoubleClick, onRename, onDelete }) => {
-    const thumbs = template.items
-      .slice(0, 4)
-      .map((it) => {
-        const a = assetById.get(it.assetId);
-        return a ? a.thumbUrl || a.url : null;
-      })
-      .filter((u): u is string => Boolean(u));
-
     return (
       <div
         role="button"
@@ -297,17 +386,7 @@ export const VaultTemplateCard: React.FC<VaultTemplateCardProps> = React.memo(
           }
         }}
       >
-        <div className="dc-vault-template-mosaic" aria-hidden="true">
-          {[0, 1, 2, 3].map((slot) => (
-            <div key={slot} className="dc-vault-template-cell">
-              {thumbs[slot] ? (
-                <img src={thumbs[slot]} alt="" loading="lazy" />
-              ) : (
-                <span style={{ fontSize: 9, color: "var(--text-muted)", opacity: 0.4 }}>·</span>
-              )}
-            </div>
-          ))}
-        </div>
+        <TemplatePrefabPreview template={template} assetById={assetById} variant="card" />
 
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
@@ -404,10 +483,14 @@ export const VaultActiveFilterChips: React.FC = () => {
   const templatesView = useVaultStore((s) => s.templatesView);
   const activeCategory = useVaultStore((s) => s.activeCategory);
   const activeCategoryFacet = useVaultStore((s) => s.activeCategoryFacet);
-  const activeSubGroup = useVaultStore((s) => s.activeSubGroup);
+  const activeThemeId = useVaultStore((s) => s.activeThemeId);
   const activeWorldGroup = useVaultStore((s) => s.activeWorldGroup);
+  const activeWorldBiomeId = useVaultStore((s) => s.activeWorldBiomeId);
   const activeWorldDrawMode = useVaultStore((s) => s.activeWorldDrawMode);
   const activeWorldSet = useVaultStore((s) => s.activeWorldSet);
+  const activeWorldScale = useVaultStore((s) => s.activeWorldScale);
+  const inThisMapOnly = useVaultStore((s) => s.inThisMapOnly);
+  const showCrossMode = useVaultStore((s) => s.showCrossMode);
   const activeSourceId = useVaultStore((s) => s.activeSourceId);
   const activeKitId = useVaultStore((s) => s.activeKitId);
   const activeTags = useVaultStore((s) => s.activeTags);
@@ -430,12 +513,27 @@ export const VaultActiveFilterChips: React.FC = () => {
     });
   }
   if (!templatesView) {
-    if (activeSubGroup) {
-      const def = OBJECT_SUBGROUPS.find((g) => g.id === activeSubGroup);
+    if (inThisMapOnly) {
       chips.push({
-        id: "subgroup",
-        label: `Group: ${def?.label ?? activeSubGroup}`,
-        onClear: () => vault.setActiveSubGroup(null),
+        id: "in-map",
+        label: "In This Map",
+        onClear: () => vault.setInThisMapOnly(false),
+      });
+    }
+    if (activeThemeId) {
+      const def = BATTLEMAP_THEMES.find((t) => t.id === activeThemeId);
+      chips.push({
+        id: "theme",
+        label: `Theme: ${def?.shortLabel ?? activeThemeId}`,
+        onClear: () => vault.setActiveThemeId(null),
+      });
+    }
+    if (activeWorldBiomeId) {
+      const def = WORLD_BIOMES.find((b) => b.id === activeWorldBiomeId);
+      chips.push({
+        id: "wbiome",
+        label: `Biome: ${def?.shortLabel ?? activeWorldBiomeId}`,
+        onClear: () => vault.setActiveWorldBiomeId(null),
       });
     }
     if (activeCategoryFacet) {
@@ -467,6 +565,13 @@ export const VaultActiveFilterChips: React.FC = () => {
         onClear: () => vault.setActiveWorldDrawMode("all"),
       });
     }
+    if (activeWorldScale !== "all") {
+      chips.push({
+        id: "worldscale",
+        label: `Scale: ${activeWorldScale}`,
+        onClear: () => vault.setActiveWorldScale("all"),
+      });
+    }
     if (activeWorldSet) {
       chips.push({
         id: "worldset",
@@ -486,7 +591,7 @@ export const VaultActiveFilterChips: React.FC = () => {
       const kit = biomeKits.find((k) => k.id === activeKitId);
       chips.push({
         id: "kit",
-        label: `Kit: ${kit?.name ?? activeKitId}`,
+        label: `Collection: ${kit?.name ?? activeKitId}`,
         onClear: () => vault.setActiveKitId(null),
       });
     }
@@ -518,6 +623,13 @@ export const VaultActiveFilterChips: React.FC = () => {
         onClear: () => vault.setColorFilterHex(null),
       });
     }
+    if (showCrossMode) {
+      chips.push({
+        id: "crossmode",
+        label: "Cross-Mode Assets Included",
+        onClear: () => vault.setShowCrossMode(false),
+      });
+    }
     for (const tag of activeTags) {
       chips.push({
         id: `tag-${tag}`,
@@ -531,7 +643,16 @@ export const VaultActiveFilterChips: React.FC = () => {
 
   return (
     <div className="dc-vault-active-chips" role="region" aria-label="Active Filters">
-      <span style={{ fontSize: 9.5, fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.06em", flexShrink: 0 }}>
+      <span
+        style={{
+          fontSize: 9.5,
+          fontWeight: 700,
+          color: "var(--text-muted)",
+          textTransform: "uppercase",
+          letterSpacing: "0.06em",
+          flexShrink: 0,
+        }}
+      >
         Active:
       </span>
       {chips.map((c) => (

@@ -546,25 +546,107 @@ export function convertLegacyWallCurveToSegments(
 }
 
 /**
+ * Returns the true midpoint / arc-apex position along edge `edgeIndex` of any
+ * straight, per-segment arched, or legacy Catmull-Rom curved polyline/polygon.
+ */
+export function getSegmentMidpointPoint(
+  shape: Pick<WallSegment, "points" | "closed" | "curved" | "segmentCurves">,
+  edgeIndex: number,
+): Point2D | null {
+  const segCount = getWallSegmentCount(shape.points, shape.closed);
+  if (edgeIndex < 0 || edgeIndex >= segCount) return null;
+  const a = shape.points[edgeIndex];
+  const b = shape.points[(edgeIndex + 1) % shape.points.length];
+  if (hasWallSegmentCurves(shape)) {
+    const info = getWallSegmentArcInfo(a, b, shape.segmentCurves?.[edgeIndex]);
+    return info.curved
+      ? { x: Math.round(info.apex.x * 1000) / 1000, y: Math.round(info.apex.y * 1000) / 1000 }
+      : {
+          x: Math.round((a.x + b.x) * 500) / 1000,
+          y: Math.round((a.y + b.y) * 500) / 1000,
+        };
+  }
+  if (shape.curved && shape.points.length >= 3) {
+    const sampled = sampleCatmullRom(shape.points, 8, shape.closed);
+    const mid = sampled[edgeIndex * 8 + 4];
+    if (mid) {
+      return { x: Math.round(mid.x * 1000) / 1000, y: Math.round(mid.y * 1000) / 1000 };
+    }
+  }
+  return {
+    x: Math.round((a.x + b.x) * 500) / 1000,
+    y: Math.round((a.y + b.y) * 500) / 1000,
+  };
+}
+
+/**
  * Inserts a new vertex along edge `edgeIndex` (`points[edgeIndex] -> points[edgeIndex + 1]`)
- * while keeping `segmentCurves` synchronized (straightening the two newly split halves cleanly).
+ * while keeping `segmentCurves` synchronized.
+ *
+ * When `opts.preserveArc` is true and the target edge has a circular-arc sagitta,
+ * the vertex is projected cleanly onto the arc and the single arch is split into
+ * two exact tangent circular sub-arcs (zero flattening!).
  */
 export function insertWallVertexWithCurves(
   wall: Pick<WallSegment, "points" | "closed" | "segmentCurves">,
   edgeIndex: number,
   newPoint: Point2D,
+  opts?: { preserveArc?: boolean },
 ): { points: Point2D[]; segmentCurves: Array<number | null> | undefined } {
   const nextPts = wall.points.map((pt) => ({ ...pt }));
   const insertAt = edgeIndex + 1;
-  nextPts.splice(insertAt, 0, { ...newPoint });
+
   if (!hasWallSegmentCurves(wall)) {
+    nextPts.splice(insertAt, 0, { ...newPoint });
     return { points: nextPts, segmentCurves: undefined };
   }
+
   const oldSegCount = getWallSegmentCount(wall.points, wall.closed);
+  const targetSag = wall.segmentCurves?.[edgeIndex] ?? null;
+  let insertedPt: Point2D = { ...newPoint };
+  let leftSag: number | null = null;
+  let rightSag: number | null = null;
+
+  if (
+    opts?.preserveArc &&
+    typeof targetSag === "number" &&
+    Math.abs(targetSag) >= 0.04 &&
+    edgeIndex >= 0 &&
+    edgeIndex < oldSegCount
+  ) {
+    const a = wall.points[edgeIndex];
+    const b = wall.points[(edgeIndex + 1) % wall.points.length];
+    const info = getWallSegmentArcInfo(a, b, targetSag);
+    if (info.curved && Math.abs(info.sweepRad) > 1e-4) {
+      const angPt = Math.atan2(newPoint.y - info.center.y, newPoint.x - info.center.x);
+      let delta = angPt - info.angStart;
+      if (info.sweepRad > 0) {
+        while (delta < 0) delta += Math.PI * 2;
+        while (delta >= Math.PI * 2) delta -= Math.PI * 2;
+      } else {
+        while (delta > 0) delta -= Math.PI * 2;
+        while (delta <= -Math.PI * 2) delta += Math.PI * 2;
+      }
+      const rawU = delta / info.sweepRad;
+      const u = Number.isFinite(rawU) ? Math.max(0.05, Math.min(0.95, rawU)) : 0.5;
+      const angMid = info.angStart + info.sweepRad * u;
+      insertedPt = {
+        x: Math.round((info.center.x + Math.cos(angMid) * info.radius) * 1000) / 1000,
+        y: Math.round((info.center.y + Math.sin(angMid) * info.radius) * 1000) / 1000,
+      };
+      const sign = Math.sign(info.sagitta) || 1;
+      const s1 = sign * info.radius * (1 - Math.cos(Math.abs(info.sweepRad * u) * 0.5));
+      const s2 = sign * info.radius * (1 - Math.cos(Math.abs(info.sweepRad * (1 - u)) * 0.5));
+      leftSag = Math.abs(s1) >= 0.04 ? Math.round(s1 * 1000) / 1000 : null;
+      rightSag = Math.abs(s2) >= 0.04 ? Math.round(s2 * 1000) / 1000 : null;
+    }
+  }
+
+  nextPts.splice(insertAt, 0, insertedPt);
   const nextCurves: Array<number | null> = [];
   for (let i = 0; i < oldSegCount; i++) {
     if (i === edgeIndex) {
-      nextCurves.push(null, null);
+      nextCurves.push(leftSag, rightSag);
     } else {
       nextCurves.push(wall.segmentCurves?.[i] ?? null);
     }
@@ -653,6 +735,126 @@ export function findNearestWallSnap(
 }
 
 /**
+ * Carves openings along a sampled wall polyline using cumulative arc length so doorways and
+ * windows inset flush around straight segments AND curved circular arcs with zero masonry bleed
+ * across short arc sub-chords. Respects `portal.wallId` when bound so T-junctions never cross-carve.
+ */
+function carveSampledWallByPortals(
+  wall: WallSegment,
+  pts: Point2D[],
+  portals: PortalNode[],
+  halfWidthRatio: number,
+  maxAttachDist: number,
+): Array<[Point2D, Point2D]> {
+  const count = wall.closed ? pts.length : pts.length - 1;
+  if (count <= 0) return [];
+
+  const segStarts: number[] = new Array(count);
+  const segLens: number[] = new Array(count);
+  let totalLen = 0;
+  for (let i = 0; i < count; i++) {
+    segStarts[i] = totalLen;
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    segLens[i] = len;
+    totalLen += len;
+  }
+  if (totalLen < 1e-5) return [];
+
+  const rawIntervals: Array<[number, number]> = [];
+  for (const p of portals) {
+    // Respect explicit wall binding so doors near T-junctions never carve adjacent walls
+    if (p.wallId && p.wallId !== wall.id) continue;
+    let bestDist = Infinity;
+    let bestS = 0;
+    for (let i = 0; i < count; i++) {
+      const len = segLens[i];
+      if (len < 1e-5) continue;
+      const a = pts[i];
+      const b = pts[(i + 1) % pts.length];
+      const hit = distanceToSegment({ x: p.x, y: p.y }, a, b);
+      if (hit.dist < bestDist) {
+        bestDist = hit.dist;
+        bestS = segStarts[i] + hit.t * len;
+      }
+    }
+    if (bestDist >= maxAttachDist) continue;
+    const halfW = p.widthCells * halfWidthRatio;
+    const s0 = bestS - halfW;
+    const s1 = bestS + halfW;
+    if (wall.closed) {
+      if (s0 < 0) {
+        rawIntervals.push([0, Math.min(totalLen, s1)]);
+        rawIntervals.push([Math.max(0, totalLen + s0), totalLen]);
+      } else if (s1 > totalLen) {
+        rawIntervals.push([Math.max(0, s0), totalLen]);
+        rawIntervals.push([0, Math.min(totalLen, s1 - totalLen)]);
+      } else {
+        rawIntervals.push([s0, s1]);
+      }
+    } else {
+      const c0 = Math.max(0, s0);
+      const c1 = Math.min(totalLen, s1);
+      if (c1 > c0 + 1e-5) rawIntervals.push([c0, c1]);
+    }
+  }
+
+  const result: Array<[Point2D, Point2D]> = [];
+  if (rawIntervals.length === 0) {
+    for (let i = 0; i < count; i++) {
+      if (segLens[i] < 1e-5) continue;
+      result.push([pts[i], pts[(i + 1) % pts.length]]);
+    }
+    return result;
+  }
+
+  rawIntervals.sort((u, v) => u[0] - v[0]);
+  const merged: Array<[number, number]> = [];
+  for (const iv of rawIntervals) {
+    if (merged.length === 0 || iv[0] > merged[merged.length - 1][1] + 1e-5) {
+      merged.push([iv[0], iv[1]]);
+    } else {
+      merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], iv[1]);
+    }
+  }
+
+  for (let i = 0; i < count; i++) {
+    const len = segLens[i];
+    if (len < 1e-5) continue;
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    const segS0 = segStarts[i];
+    const segS1 = segS0 + len;
+
+    let cursor = segS0;
+    for (const [c0, c1] of merged) {
+      if (c1 <= segS0 + 1e-5) continue;
+      if (c0 >= segS1 - 1e-5) break;
+      const cutStart = Math.max(segS0, c0);
+      const cutEnd = Math.min(segS1, c1);
+      if (cutStart > cursor + 1e-4) {
+        const t0 = (cursor - segS0) / len;
+        const t1 = (cutStart - segS0) / len;
+        result.push([
+          { x: a.x + (b.x - a.x) * t0, y: a.y + (b.y - a.y) * t0 },
+          { x: a.x + (b.x - a.x) * t1, y: a.y + (b.y - a.y) * t1 },
+        ]);
+      }
+      cursor = Math.max(cursor, cutEnd);
+    }
+    if (cursor < segS1 - 1e-4) {
+      const t0 = (cursor - segS0) / len;
+      result.push([
+        { x: a.x + (b.x - a.x) * t0, y: a.y + (b.y - a.y) * t0 },
+        b,
+      ]);
+    }
+  }
+  return result;
+}
+
+/**
  * Splits a wall's geometric segments cleanly around EVERY portal sitting on it
  * so doors, windows, gates, and hatches physically inset flush into the wall masonry
  * with crisp openings rather than rendering on top of uncut solid stone.
@@ -663,49 +865,13 @@ export function cutWallSegmentsForPortals(
 ): Array<[Point2D, Point2D]> {
   if (wall.points.length < 2) return [];
   const pts = sampleWallPoints(wall, 8);
-  const count = wall.closed ? pts.length : pts.length - 1;
-  const result: Array<[Point2D, Point2D]> = [];
-
-  for (let i = 0; i < count; i++) {
-    const a = pts[i];
-    const b = pts[(i + 1) % pts.length];
-    const segLen = Math.hypot(b.x - a.x, b.y - a.y);
-    if (segLen < 1e-5) continue;
-
-    const cuts: Array<[number, number]> = [];
-    for (const p of portals) {
-      const hit = distanceToSegment({ x: p.x, y: p.y }, a, b);
-      if (hit.dist < Math.max(0.45, wall.thicknessCells * 1.15)) {
-        // Inset slightly tighter than full portal frame so jambs seat snugly against masonry
-        const halfT = (p.widthCells * 0.44) / segLen;
-        cuts.push([Math.max(0, hit.t - halfT), Math.min(1, hit.t + halfT)]);
-      }
-    }
-
-    if (cuts.length === 0) {
-      result.push([a, b]);
-      continue;
-    }
-
-    cuts.sort((u, v) => u[0] - v[0]);
-    let cursor = 0;
-    for (const [c0, c1] of cuts) {
-      if (c0 > cursor + 1e-4) {
-        result.push([
-          { x: a.x + (b.x - a.x) * cursor, y: a.y + (b.y - a.y) * cursor },
-          { x: a.x + (b.x - a.x) * c0, y: a.y + (b.y - a.y) * c0 },
-        ]);
-      }
-      cursor = Math.max(cursor, c1);
-    }
-    if (cursor < 1 - 1e-4) {
-      result.push([
-        { x: a.x + (b.x - a.x) * cursor, y: a.y + (b.y - a.y) * cursor },
-        b,
-      ]);
-    }
-  }
-  return result;
+  return carveSampledWallByPortals(
+    wall,
+    pts,
+    portals,
+    0.44,
+    Math.max(0.45, wall.thicknessCells * 1.15),
+  );
 }
 
 /**
@@ -722,50 +888,9 @@ export function extractLightOccluders(
   for (const wall of walls) {
     if (!wall.blocksLight || wall.points.length < 2) continue;
     const pts = sampleWallPoints(wall, 6);
-    const count = wall.closed ? pts.length : pts.length - 1;
-
-    for (let i = 0; i < count; i++) {
-      const a = pts[i];
-      const b = pts[(i + 1) % pts.length];
-      const segLen = Math.hypot(b.x - a.x, b.y - a.y);
-      if (segLen < 1e-5) continue;
-
-      // Find any open portals intersecting this segment and compute cut intervals [t0, t1]
-      const cuts: Array<[number, number]> = [];
-      for (const p of openPortals) {
-        const hit = distanceToSegment({ x: p.x, y: p.y }, a, b);
-        if (hit.dist < 0.45) {
-          const halfT = (p.widthCells * 0.5) / segLen;
-          cuts.push([Math.max(0, hit.t - halfT), Math.min(1, hit.t + halfT)]);
-        }
-      }
-
-      if (cuts.length === 0) {
-        segments.push({ ax: a.x, ay: a.y, bx: b.x, by: b.y });
-        continue;
-      }
-
-      cuts.sort((u, v) => u[0] - v[0]);
-      let cursor = 0;
-      for (const [c0, c1] of cuts) {
-        if (c0 > cursor + 1e-4) {
-          segments.push({
-            ax: a.x + (b.x - a.x) * cursor,
-            ay: a.y + (b.y - a.y) * cursor,
-            bx: a.x + (b.x - a.x) * c0,
-            by: a.y + (b.y - a.y) * c0,
-          });
-        }
-        cursor = Math.max(cursor, c1);
-      }
-      if (cursor < 1 - 1e-4) {
-        segments.push({
-          ax: a.x + (b.x - a.x) * cursor,
-          ay: a.y + (b.y - a.y) * cursor,
-          bx: b.x,
-          by: b.y,
-        });
-      }
+    const carved = carveSampledWallByPortals(wall, pts, openPortals, 0.5, 0.45);
+    for (const [a, b] of carved) {
+      segments.push({ ax: a.x, ay: a.y, bx: b.x, by: b.y });
     }
   }
   return segments;
@@ -792,27 +917,55 @@ function raySegmentIntersect(
   return null;
 }
 
-/**
- * Computes a 2D wall-occluded visibility polygon for a point or directional cone light.
- * Uses angular ray sweeps toward wall endpoints +/- epsilon + uniform radial samples for smooth radius falloff.
- */
-export function computeVisibilityPolygon(
+export interface IndexedOccluder extends Segment2D {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  segHash: number;
+}
+
+/** Precompute per-segment AABBs & stable geometric hash once per occluder set for fast spatial light culling. */
+export function buildIndexedOccluders(occluders: Segment2D[]): IndexedOccluder[] {
+  const out: IndexedOccluder[] = new Array(occluders.length);
+  for (let i = 0; i < occluders.length; i++) {
+    const s = occluders[i];
+    const axQ = Math.round(s.ax * 20);
+    const ayQ = Math.round(s.ay * 20);
+    const bxQ = Math.round(s.bx * 20);
+    const byQ = Math.round(s.by * 20);
+    let h = Math.imul(axQ, 73856093) ^ Math.imul(ayQ, 19349663);
+    h = Math.imul(h ^ Math.imul(bxQ, 83492791), 31) ^ Math.imul(byQ, 2971215073);
+    out[i] = {
+      ax: s.ax,
+      ay: s.ay,
+      bx: s.bx,
+      by: s.by,
+      minX: s.ax < s.bx ? s.ax : s.bx,
+      maxX: s.ax > s.bx ? s.ax : s.bx,
+      minY: s.ay < s.by ? s.ay : s.by,
+      maxY: s.ay > s.by ? s.ay : s.by,
+      segHash: h | 0,
+    };
+  }
+  return out;
+}
+
+const visibilityPolyLru = new Map<string, Point2D[]>();
+const MAX_VISIBILITY_POLY_CACHE = 320;
+
+export function clearVisibilityPolygonCache(): void {
+  visibilityPolyLru.clear();
+}
+
+function computeVisibilityPolygonFromNear(
   light: LightNode,
-  occluders: Segment2D[],
-  radialSamples = 64,
+  near: Segment2D[],
+  radialSamples: number,
 ): Point2D[] {
   const ox = light.x;
   const oy = light.y;
   const r = Math.max(0.25, light.radiusCells);
-
-  // Filter nearby segments within bounding radius
-  const near = occluders.filter((s) => {
-    const minX = Math.min(s.ax, s.bx) - r;
-    const maxX = Math.max(s.ax, s.bx) + r;
-    const minY = Math.min(s.ay, s.by) - r;
-    const maxY = Math.max(s.ay, s.by) + r;
-    return ox >= minX && ox <= maxX && oy >= minY && oy <= maxY;
-  });
 
   const isCone = light.coneAngleDeg < 355;
   const halfCone = ((light.coneAngleDeg * Math.PI) / 180) * 0.5;
@@ -826,14 +979,13 @@ export function computeVisibilityPolygon(
   }
 
   if (light.castShadows) {
-    for (const s of near) {
-      for (const [px, py] of [
-        [s.ax, s.ay],
-        [s.bx, s.by],
-      ]) {
+    for (let i = 0; i < near.length; i++) {
+      const s = near[i];
+      for (let e = 0; e < 2; e++) {
+        const px = e === 0 ? s.ax : s.bx;
+        const py = e === 0 ? s.ay : s.by;
         let a = Math.atan2(py - oy, px - ox);
         if (isCone) {
-          // Wrap relative to directionRad
           let diff = a - light.directionRad;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
@@ -852,13 +1004,14 @@ export function computeVisibilityPolygon(
     polygon.push({ x: ox, y: oy });
   }
 
-  for (const ang of angles) {
+  for (let i = 0; i < angles.length; i++) {
+    const ang = angles[i];
     const dx = Math.cos(ang);
     const dy = Math.sin(ang);
     let minDist = r;
     if (light.castShadows) {
-      for (const seg of near) {
-        const hit = raySegmentIntersect(ox, oy, dx, dy, seg);
+      for (let j = 0; j < near.length; j++) {
+        const hit = raySegmentIntersect(ox, oy, dx, dy, near[j]);
         if (hit !== null && hit < minDist) {
           minDist = hit;
         }
@@ -868,6 +1021,85 @@ export function computeVisibilityPolygon(
   }
 
   return polygon;
+}
+
+/**
+ * Spatially AABB-culled & per-light LRU-cached visibility polygon computation.
+ * When 1 wall moves on a 40–100 light map, unaffected distant lights hit the cache in ~0ms.
+ */
+export function computeVisibilityPolygonCached(
+  light: LightNode,
+  indexedOccluders: IndexedOccluder[],
+  radialSamples = 64,
+): { poly: Point2D[]; cacheHit: boolean; testedSegments: number } {
+  const ox = light.x;
+  const oy = light.y;
+  const r = Math.max(0.25, light.radiusCells);
+  const minLx = ox - r;
+  const maxLx = ox + r;
+  const minLy = oy - r;
+  const maxLy = oy + r;
+
+  const near: IndexedOccluder[] = [];
+  let localHash = 17;
+  if (light.castShadows) {
+    for (let i = 0; i < indexedOccluders.length; i++) {
+      const s = indexedOccluders[i];
+      if (s.maxX < minLx || s.minX > maxLx || s.maxY < minLy || s.minY > maxLy) continue;
+      near.push(s);
+      localHash = (Math.imul(localHash, 31) + s.segHash) | 0;
+    }
+  }
+
+  const key = `${Math.round(ox * 40)},${Math.round(oy * 40)},${Math.round(r * 20)},${light.castShadows ? 1 : 0},${Math.round(light.coneAngleDeg * 4)},${Math.round(light.directionRad * 100)},${radialSamples},${near.length},${localHash}`;
+  const hit = visibilityPolyLru.get(key);
+  if (hit) {
+    visibilityPolyLru.delete(key);
+    visibilityPolyLru.set(key, hit);
+    return { poly: hit, cacheHit: true, testedSegments: near.length };
+  }
+
+  const poly = computeVisibilityPolygonFromNear(light, near, radialSamples);
+  if (visibilityPolyLru.size >= MAX_VISIBILITY_POLY_CACHE) {
+    const oldest = visibilityPolyLru.keys().next().value;
+    if (oldest !== undefined) visibilityPolyLru.delete(oldest);
+  }
+  visibilityPolyLru.set(key, poly);
+  return { poly, cacheHit: false, testedSegments: near.length };
+}
+
+/**
+ * Computes a 2D wall-occluded visibility polygon for a point or directional cone light.
+ * Uses angular ray sweeps toward wall endpoints +/- epsilon + uniform radial samples for smooth radius falloff.
+ */
+export function computeVisibilityPolygon(
+  light: LightNode,
+  occluders: Segment2D[],
+  radialSamples = 64,
+): Point2D[] {
+  const ox = light.x;
+  const oy = light.y;
+  const r = Math.max(0.25, light.radiusCells);
+  const minLx = ox - r;
+  const maxLx = ox + r;
+  const minLy = oy - r;
+  const maxLy = oy + r;
+
+  // Fast allocation-light spatial AABB filter
+  const near: Segment2D[] = [];
+  if (light.castShadows) {
+    for (let i = 0; i < occluders.length; i++) {
+      const s = occluders[i];
+      const sMinX = s.ax < s.bx ? s.ax : s.bx;
+      const sMaxX = s.ax > s.bx ? s.ax : s.bx;
+      if (sMaxX < minLx || sMinX > maxLx) continue;
+      const sMinY = s.ay < s.by ? s.ay : s.by;
+      const sMaxY = s.ay > s.by ? s.ay : s.by;
+      if (sMaxY < minLy || sMinY > maxLy) continue;
+      near.push(s);
+    }
+  }
+  return computeVisibilityPolygonFromNear(light, near, radialSamples);
 }
 
 export function pointInPolygon(pt: Point2D, poly: Point2D[]): boolean {
@@ -912,11 +1144,21 @@ export function generateScatterPlacements(
     | "maxScale"
     | "avoidWalls"
     | "avoidPaths"
+    | "avoidWater"
+    | "avoidObjects"
   >,
   walls: WallSegment[],
   paths: SplinePath[],
   portals: PortalNode[] = [],
   objects: ObjectStamp[] = [],
+  waterRegions: Array<{
+    points: Point2D[];
+    shape?: "polygon" | "river";
+    widthCells?: number;
+    curved?: boolean;
+    segmentCurves?: Array<number | null>;
+    cutouts?: Point2D[][];
+  }> = [],
 ): ScatterPlacement[] {
   if (zone.polygon.length < 3 || zone.assetIds.length === 0) return [];
   const rng = mulberry32(zone.seed);
@@ -965,19 +1207,41 @@ export function generateScatterPlacements(
         }))
     : [];
 
-  const solidObjects = objects.filter((o) => {
-    const aid = o.assetId.toLowerCase();
-    return !(
-      aid.includes("rug") ||
-      aid.includes("carpet") ||
-      aid.includes("viaduct") ||
-      aid.includes("pylon") ||
-      aid.includes("puddle") ||
-      aid.includes("drain") ||
-      aid.includes("manhole") ||
-      aid.includes("spill")
-    );
-  });
+  const solidObjects =
+    zone.avoidObjects === false
+      ? []
+      : objects.filter((o) => {
+          const aid = o.assetId.toLowerCase();
+          return !(
+            aid.includes("rug") ||
+            aid.includes("carpet") ||
+            aid.includes("viaduct") ||
+            aid.includes("pylon") ||
+            aid.includes("puddle") ||
+            aid.includes("drain") ||
+            aid.includes("manhole") ||
+            aid.includes("spill")
+          );
+        });
+
+  const activeWater = zone.avoidWater
+    ? waterRegions
+        .filter((wr) => wr.points.length >= 2)
+        .map((wr) => ({
+          shape: wr.shape ?? "polygon",
+          pts: sampleWallPoints(
+            {
+              points: wr.points,
+              closed: wr.shape !== "river",
+              curved: wr.curved !== false,
+              segmentCurves: wr.segmentCurves,
+            },
+            6,
+          ),
+          halfW: (wr.widthCells ?? 2.4) * 0.5 + 0.35,
+          cutouts: wr.cutouts ?? [],
+        }))
+    : [];
 
   const candidates: Point2D[] = [];
   const area = Math.max(1, (maxX - minX) * (maxY - minY));
@@ -1007,6 +1271,16 @@ export function generateScatterPlacements(
       const dx = Math.max(0, Math.abs(pt.x - o.x) - halfW);
       const dy = Math.max(0, Math.abs(pt.y - o.y) - halfH);
       if (Math.hypot(dx, dy) < 0.55) return true;
+    }
+    for (const wr of activeWater) {
+      if (wr.shape === "river") {
+        for (let i = 0; i < wr.pts.length - 1; i++) {
+          if (distanceToSegment(pt, wr.pts[i], wr.pts[i + 1]).dist < wr.halfW) return true;
+        }
+      } else if (wr.pts.length >= 3 && pointInPolygon(pt, wr.pts)) {
+        const onIsland = wr.cutouts.some((c) => c.length >= 3 && pointInPolygon(pt, c));
+        if (!onIsland) return true;
+      }
     }
     return false;
   };

@@ -2,14 +2,21 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ArrowDownToLine,
   ArrowUpToLine,
+  Check,
   Circle,
+  Dices,
   DoorOpen,
   Droplets,
   Eraser,
   Eye,
   EyeOff,
+  Filter,
+  FlipHorizontal2,
+  FlipVertical2,
   Grid3x3,
+  Image as ImageIcon,
   Layers,
+  Lightbulb,
   Magnet,
   Maximize2,
   Mountain,
@@ -17,6 +24,7 @@ import {
   Paintbrush,
   Pentagon,
   RefreshCw,
+  RotateCcw,
   RotateCw,
   Scissors,
   Shield,
@@ -34,16 +42,70 @@ import {
   computeCaveGeometry,
   snapEntranceToCavePerimeter,
 } from "@/engine/caveEngine";
+import { planAutoLightsForDocument } from "@/engine/autoLightEngine";
+import { resolveActiveStampAssetId } from "@/engine/vaultToolSync";
 import {
   applyStampColorJitter,
   getProcessedTexture,
 } from "@/engine/colorShader";
+import { clampResizeDeltas } from "@/engine/canvasResize";
+import {
+  getFontLibraryVersion,
+  subscribeFontLibrary,
+} from "@/engine/fontLibraryEngine";
+import {
+  generateWorldName,
+  loadCustomNameLists,
+} from "@/engine/worldNameGen";
+import { WORLD_LABEL_STYLE_PRESETS } from "@/engine/worldThemes";
+import {
+  magicFillRegionOnRaster,
+  referencePixelToWorldCell,
+  simplifyPolylineRdp,
+  smoothPolyline3Pt,
+  traceCoastlineLivewire,
+  traceRiverOnRaster,
+  worldCellToReferencePixel,
+  type WorldMaskPatchAction,
+} from "@/engine/worldVectorizeEngine";
+import {
+  applyGroupTransformToObject,
+  collectMarqueeObjects,
+  collectMarqueeWorldEntities,
+  computeSafeGroupScale,
+  describeMultiWorldEntities,
+  getGroupBounds,
+  getWorldEntitiesBounds,
+  isMultiWorldEntityKind,
+  resolveMultiSelectedObjects,
+  type GroupRect2D,
+  type MarqueeHitMode,
+  type MultiWorldEntityRef,
+} from "@/engine/groupTransform";
+import {
+  clampObjectMorphOffset,
+  getObjectMorphGuideLocal,
+  getObjectMorphHandleLocal,
+  hasActiveObjectMorph,
+  hitTestMorphedObjectPoint,
+  normalizeObjectMorph,
+  resolveObjectMorphAxis,
+} from "@/engine/objectMorphEngine";
+import {
+  buildDmNoteNumberMap,
+  computeDmNotePinBounds,
+  DM_NOTE_BADGES,
+  DM_NOTE_BADGE_META,
+  drawDmNotePinCanvas,
+  getDmNoteBadgeMeta,
+  isDefaultBadgeColor,
+} from "@/engine/dmNoteMeta";
 import {
   computeDefaultWallEdgeBulge,
-  computeTvCalibration,
   convertLegacyWallCurveToSegments,
   distanceToWall,
   findNearestWallSnap,
+  getSegmentMidpointPoint,
   getWallSegmentArcInfo,
   getWallSegmentCount,
   hasWallSegmentCurves,
@@ -58,6 +120,27 @@ import {
   snapWallSegmentSagitta,
 } from "@/engine/geometry";
 import {
+  formatBattlemapRulerLabel,
+  formatCanvasHudBadge,
+} from "@/engine/mapPresets";
+import { ROOM_ARCHETYPES } from "@/engine/smartScatterEngine";
+import {
+  buildUnsupportedFileToast,
+  classifyImportFile,
+} from "@/engine/importRouting";
+import {
+  computeCanvasExpansionForOverlay,
+  drawReferenceOverlayCanvas,
+  drawReferenceTransformHandles,
+  ensureReferenceSurface,
+  getOverlayScreenGeometry,
+  hitTestCurtainDivider,
+  hitTestReferenceOverlayHandles,
+  importReferenceImageFile,
+  subscribeReferenceSurfaces,
+  type ReferenceHandleHit,
+} from "@/engine/referenceOverlayEngine";
+import {
   buildBoxRoofParams,
   computeAutoRoomRoof,
   computeRoofGeometry,
@@ -66,13 +149,29 @@ import {
 } from "@/engine/roofEngine";
 import {
   collectAllDocAssetUrls,
+  drawObjectStamp,
   drawRoofStructure,
-  drawUnifiedTerrainGroup,
+  drawSinglePath,
+  drawSinglePortal,
+  drawSingleWall,
+  getTerrainPreviewPattern,
   renderMapScene,
   resolveAssetUrl,
+  stampTerrainLiveMaskSegment,
   texturePool,
 } from "@/engine/sceneRenderer";
 import { describeSelection } from "@/engine/selectionInfo";
+import {
+  findPreferredLayerForKind,
+  getMoveTargetLayers,
+  resolveWorldEntityLayerId,
+  resolveWorldLabelLayerId,
+  type WorldCartographyLayerKind,
+} from "@/engine/layerMeta";
+import {
+  computeTacticalAoEMetrics,
+  computeTacticalPathMetrics,
+} from "@/engine/tacticalMeasure";
 import {
   buildFloorBarrierGrid,
   computeSmartFloodFill,
@@ -85,9 +184,13 @@ import {
   buildCircleOrPolygonWallPoints,
   buildCorridorWalls,
   buildThreePointArcWallPoints,
+  computeArcLengthAtPoint,
+  computeVertexArcLength,
   constrainAngle45Deg,
+  findAttachedWallPortals,
   findWallCutHit,
   findWallSnapTarget,
+  syncPortalsForWallEdit,
 } from "@/engine/wallEngine";
 import {
   buildRiverPolygon,
@@ -98,8 +201,12 @@ import {
 } from "@/engine/waterEngine";
 import {
   buildMeanderingRiverGeometry,
+  buildWorldSymbolAutoWashStroke,
+  createLiveWorldSculptSession,
+  finalizeLiveWorldSculptSession,
   findWorldSymbolFamilyVariants,
   formatOverlandTravelMeasure,
+  getWorldLabelBoundsCells,
   hitTestWorldLabel,
   hitTestWorldRegion,
   hitTestWorldRiver,
@@ -107,22 +214,42 @@ import {
   isPointOnLand,
   pickNextWorldVariant,
   sampleWorldBiomeColor,
+  stepLiveWorldSculptSession,
+  unionWorldGridDirtyRects,
+  type LiveWorldSculptSession,
+  type WorldGridDirtyRect,
 } from "@/engine/worldEngine";
 import {
+  adoptCommittedWorldSculptOnPlate,
+  drawSingleWorldSubMapPin,
   drawWorldLabel,
+  drawWorldSymbol,
   drawWorldTrail,
+  getActiveWorldLandMask,
   getCachedWorldOverviewCanvas,
+  patchActiveWorldPlateForLiveSculpt,
   renderWorldMapScene,
+  restorePlateAfterAbortedSculpt,
+  settleWorldSculptHighQuality,
+  stampWorldBiomeLiveSegment,
 } from "@/engine/worldRenderer";
 import { expandTemplateAtPoint } from "@/data/objectTemplates";
 import { useDocumentStore, type SelectionRef } from "@/store/documentStore";
 import { useVaultStore } from "@/store/vaultStore";
 import type { ContextMenuEntry } from "@/ui/common/ContextMenu";
+import {
+  DmNoteHoverCard,
+  DmNoteQuickEditorPopover,
+} from "@/ui/workspace/DmNotePopover";
 import { ElevationRail } from "@/ui/workspace/ElevationRail";
+import { ReferenceOverlayPanel } from "@/ui/workspace/ReferenceOverlayPanel";
+import { WorldCropActionPopover } from "@/ui/workspace/WorldCropActionPopover";
 import type {
   CaveDrawMode,
   DcMapDocument,
+  DmNotePin,
   LightNode,
+  ObjectMorph,
   Point2D,
   PortalNode,
   RoofDrawMode,
@@ -131,13 +258,91 @@ import type {
   TerrainEraseShape,
   TerrainMode,
   TerrainReplaceScope,
+  WorldTrail,
   TerrainStroke,
   WallDrawMode,
   WallPolygonShape,
   WallSplitSubMode,
   WaterDrawMode,
+  WorldLabel,
+  WorldLabelBoxStyle,
+  WorldLabelCategory,
   WorldLandBrushMode,
 } from "@/types/map";
+
+const WORLD_LABEL_CATEGORY_OPTIONS: Array<{ id: WorldLabelCategory; label: string }> = [
+  { id: "continent", label: "Continent" },
+  { id: "ocean", label: "Ocean / Sea" },
+  { id: "region", label: "Region / Kingdom" },
+  { id: "city", label: "City / Settlement" },
+  { id: "river", label: "River / Waterway" },
+  { id: "mountain", label: "Mountain Range" },
+  { id: "banner", label: "Title Banner" },
+];
+
+const WORLD_LABEL_BOX_STYLE_OPTIONS: Array<{ id: WorldLabelBoxStyle; label: string }> = [
+  { id: "none", label: "None (Clean Text)" },
+  { id: "scroll", label: "Scroll Cartouche" },
+  { id: "banner", label: "Heraldic Banner" },
+  { id: "ribbon", label: "Waving Ribbon" },
+  { id: "plaque", label: "Engraved Plaque" },
+];
+
+interface WorldLabelGizmoScreen {
+  anchorX: number;
+  anchorY: number;
+  cx: number;
+  cy: number;
+  halfWPx: number;
+  halfHPx: number;
+  rotRad: number;
+  topEdgeX: number;
+  topEdgeY: number;
+  rotateX: number;
+  rotateY: number;
+  editPill: { cx: number; cy: number; w: number; h: number };
+}
+
+function getWorldLabelGizmoScreen(
+  lb: WorldLabel,
+  cam: { x: number; y: number; cellPx: number },
+  overrides?: { x?: number; y?: number; rotationDeg?: number },
+): WorldLabelGizmoScreen {
+  const lx = overrides?.x ?? lb.x;
+  const ly = overrides?.y ?? lb.y;
+  const rotDeg = overrides?.rotationDeg ?? lb.rotationDeg;
+  const bounds = getWorldLabelBoundsCells(lb, cam.cellPx);
+  const anchorX = cam.x + lx * cam.cellPx;
+  const anchorY = cam.y + ly * cam.cellPx;
+  const rotRad = (rotDeg * Math.PI) / 180;
+  const cos = Math.cos(rotRad);
+  const sin = Math.sin(rotRad);
+  const offYPx = bounds.centerOffsetYCells * cam.cellPx;
+  const cx = anchorX - offYPx * sin;
+  const cy = anchorY + offYPx * cos;
+  const halfWPx = Math.max(16, bounds.halfWCells * cam.cellPx + 5);
+  const halfHPx = Math.max(11, bounds.halfHCells * cam.cellPx + 4);
+  const stalkPx = 22;
+  const topEdgeX = cx + halfHPx * sin;
+  const topEdgeY = cy - halfHPx * cos;
+  const rotateX = cx + (halfHPx + stalkPx) * sin;
+  const rotateY = cy - (halfHPx + stalkPx) * cos;
+  const maxDeltaY = Math.abs(halfWPx * sin) + Math.abs(halfHPx * cos);
+  return {
+    anchorX,
+    anchorY,
+    cx,
+    cy,
+    halfWPx,
+    halfHPx,
+    rotRad,
+    topEdgeX,
+    topEdgeY,
+    rotateX,
+    rotateY,
+    editPill: { cx, cy: cy + maxDeltaY + 16, w: 56, h: 20 },
+  };
+}
 
 interface MapCanvasProps {
   onOpenContextMenu: (
@@ -289,33 +494,125 @@ function patchCurveEditablePoints(
   }
 }
 
+interface SectionContextOptions {
+  vertexIndex?: number;
+  insertPoint?: Point2D;
+  splitArcLength?: number;
+  splitKind?: "wall" | "path" | "world_river" | "world_trail";
+  breachWidthCells?: number;
+  locked?: boolean;
+  wholeLabel?: string;
+  wholeHasAnyCurve?: boolean;
+  onToggleWholeCurve?: () => void;
+}
+
 function buildSectionCurveContextEntries(
   st: ReturnType<typeof useDocumentStore.getState>,
   sel: SelectionRef,
   shape: CurveEditableShape,
   clickedSegIdx: number,
-  vertexIndexToRemove?: number,
+  opts?: SectionContextOptions,
 ): ContextMenuEntry[] {
   const entries: ContextMenuEntry[] = [];
-  if (vertexIndexToRemove !== undefined && shape.points.length > shape.minPoints) {
-    entries.push({
-      type: "item",
-      id: "rm-curve-vtx",
-      label: "Remove This Vertex Point",
-      shortcut: "Alt+Click",
-      onSelect: () => {
-        const removed = removeWallVertexWithCurves(shape, vertexIndexToRemove);
-        patchCurveEditablePoints(st, sel, removed.points, removed.segmentCurves, true);
-        st.setSelectedWallSegmentIndex(null);
-        st.pushToast("Removed vertex point");
-      },
-    });
-    entries.push({ type: "separator" });
+  const segCount = getWallSegmentCount(shape.points, shape.closed);
+  const idx = segCount > 0 ? Math.max(0, Math.min(segCount - 1, clickedSegIdx)) : 0;
+  const locked = Boolean(opts?.locked || shape.locked);
+  const splitKind = opts?.splitKind;
+  const splitLabelNoun =
+    splitKind === "wall"
+      ? "Wall"
+      : splitKind === "path"
+        ? "Line / Path"
+        : splitKind === "world_river"
+          ? "River"
+          : splitKind === "world_trail"
+            ? "Route"
+            : "Shape";
+
+  const triggerSplitAt = (arcLen: number) => {
+    if (splitKind === "wall") {
+      st.splitWallAt(sel.layerId, sel.id, arcLen);
+    } else if (splitKind === "path") {
+      st.splitPathAt(sel.layerId, sel.id, arcLen);
+    } else if (splitKind === "world_river") {
+      st.splitWorldVectorAt("world_river", sel.id, arcLen);
+    } else if (splitKind === "world_trail") {
+      st.splitWorldVectorAt("world_trail", sel.id, arcLen);
+    }
+  };
+
+  if (!locked) {
+    if (opts?.vertexIndex !== undefined) {
+      const vIdx = opts.vertexIndex;
+      const canSplitAtThisNode =
+        Boolean(splitKind) &&
+        (shape.closed || (vIdx > 0 && vIdx < shape.points.length - 1));
+      if (canSplitAtThisNode) {
+        const vArc = computeVertexArcLength(shape, vIdx);
+        if (vArc) {
+          entries.push({
+            type: "item",
+            id: "split-at-vtx",
+            label: shape.closed
+              ? "Open Loop Seam at This Node"
+              : `Split ${splitLabelNoun} at This Node`,
+            onSelect: () => triggerSplitAt(vArc.arcLength),
+          });
+        }
+      }
+      if (shape.points.length > shape.minPoints) {
+        entries.push({
+          type: "item",
+          id: "rm-curve-vtx",
+          label: "Remove This Node",
+          shortcut: "Alt+Click",
+          onSelect: () => {
+            const removed = removeWallVertexWithCurves(shape, vIdx);
+            patchCurveEditablePoints(st, sel, removed.points, removed.segmentCurves, true);
+            st.setSelectedWallSegmentIndex(null);
+            st.pushToast("Removed node");
+          },
+        });
+      }
+      if (entries.length > 0) {
+        entries.push({ type: "separator" });
+      }
+    } else if (segCount > 0) {
+      const insertPt = opts?.insertPoint ?? getSegmentMidpointPoint(shape, idx) ?? undefined;
+      entries.push({
+        type: "item",
+        id: "add-curve-vtx",
+        label: "Add Node Here",
+        shortcut: "Drag +",
+        onSelect: () => {
+          st.insertEntityVertexAt(sel, idx, insertPt, true);
+        },
+      });
+      if (splitKind && opts?.splitArcLength !== undefined) {
+        const arcLen = opts.splitArcLength;
+        entries.push({
+          type: "item",
+          id: "split-at-edge",
+          label: shape.closed
+            ? "Open Loop Seam Here"
+            : `Split ${splitLabelNoun} Here`,
+          onSelect: () => triggerSplitAt(arcLen),
+        });
+        if (splitKind === "wall") {
+          const bw = opts.breachWidthCells ?? st.wallBreachWidthCells;
+          entries.push({
+            type: "item",
+            id: "breach-at-edge",
+            label: `Carve Breach Here (${bw.toFixed(1)} sq)`,
+            onSelect: () => st.breachWallAt(sel.layerId, sel.id, arcLen, bw),
+          });
+        }
+      }
+      entries.push({ type: "separator" });
+    }
   }
 
-  const segCount = getWallSegmentCount(shape.points, shape.closed);
   if (segCount <= 0) return entries;
-  const idx = Math.max(0, Math.min(segCount - 1, clickedSegIdx));
   const eff = convertLegacyWallCurveToSegments(shape);
   const segSag = eff[idx] ?? 0;
   const segIsCurved = Math.abs(segSag) >= 0.04;
@@ -340,14 +637,14 @@ function buildSectionCurveContextEntries(
     },
   });
 
+  const moreCurveItems: Extract<ContextMenuEntry, { type: "submenu" }>["items"] = [];
   if (segIsCurved) {
     const segA = shape.points[idx];
     const segB = shape.points[(idx + 1) % shape.points.length];
     const segArcInfo = getWallSegmentArcInfo(segA, segB, segSag);
     const isAlreadySemi = Math.abs(segArcInfo.sweepDeg - 180) <= 4;
-    entries.push(
+    moreCurveItems.push(
       {
-        type: "item",
         id: "ent-seg-flip",
         label: `Flip ${noun} #${segNum} Curve (Inward ↔ Outward)`,
         onSelect: () => {
@@ -356,7 +653,6 @@ function buildSectionCurveContextEntries(
         },
       },
       {
-        type: "item",
         id: isAlreadySemi ? "ent-seg-90" : "ent-seg-180",
         label: isAlreadySemi
           ? `Snap ${noun} #${segNum} to 90° Arch`
@@ -374,8 +670,7 @@ function buildSectionCurveContextEntries(
       },
     );
   } else {
-    entries.push({
-      type: "item",
+    moreCurveItems.push({
       id: "ent-seg-180-new",
       label: `Curve ${noun} #${segNum} Into 180° Semicircle`,
       onSelect: () => {
@@ -385,12 +680,32 @@ function buildSectionCurveContextEntries(
       },
     });
   }
+
+  if (opts?.wholeLabel && opts?.onToggleWholeCurve) {
+    moreCurveItems.push(
+      { type: "separator" },
+      {
+        id: "ent-whole-curve",
+        label: opts.wholeHasAnyCurve
+          ? `Straighten Entire ${opts.wholeLabel}`
+          : `Smooth Entire ${opts.wholeLabel} Into Curve`,
+        onSelect: opts.onToggleWholeCurve,
+      },
+    );
+  }
+
+  entries.push({
+    type: "submenu",
+    id: "ent-more-curve",
+    label: "More Curve Options",
+    items: moreCurveItems,
+  });
   entries.push({ type: "separator" });
   return entries;
 }
 
 const TOOL_HINTS: Record<string, string> = {
-  select: "Click Prop, Wall, Line, Roof, Water or World Shape · Shift+Drag or Double-Click + to curve 1 section · Drag gold dots to reshape · Alt+Wheel scale",
+  select: "Click Prop, Wall, Line, Roof, Water or World Shape · Drag + or Right-click to Add Node / Split · Shift+Drag or Double-Click + to curve · Drag gold dots to reshape",
   terrain: "1 Brush · 2 Smart Fill · 3 Replace · 4 Rect · 5 Polygon · 6 Erase · Alt+Click samples existing floor texture · Alt+Wheel resizes",
   cave: "Paint organic Caves or drag Dungeon Rooms (auto-walls & shadows!) · Use Entrance mode to open mouths with fade-to-terrain · Alt+Wheel resizes",
   water: "Click points to trace Water / Abyss polygon · Double-click or Right-click to finish",
@@ -402,15 +717,15 @@ const TOOL_HINTS: Record<string, string> = {
   template: "Click to stamp entire Premade Object Group · Alt+Wheel or [ / ] scales · Shift+Wheel (or Q/E) rotates · Pick or save groups in Templates",
   scatter: "Click polygon points to define Smart Scatter Zone · Double-click or Right-click to populate",
   light: "Click any light bulb to select & drag · Drag cyan arrow to aim · Drag cyan ring sliders to adjust cone angle · Drag gold ring knob to resize radius",
-  dm_note: "Click anywhere to pin a DM-Only Secret Note (auto-stripped in Player & VTT exports)",
-  measure: "Click & drag to measure tactical distance (squares, feet, and physical 55\" TV inches)",
+  dm_note: "Click map to pin & edit · Shift+Click quick-drop · Click/drag existing pin to move · 1–8 switch badge · Double-click any pin to edit",
+  measure: "Click & drag to measure tactical distance (squares, feet/meters, and TV/Print physical inches)",
   world_land: "Drag to sculpt fractal coastlines (1 Raise · 2 Lower · 3 Smooth · 4 Lake · 5 Fill Lake) · Hold Alt to flip Raise/Lower · [ / ] or Alt+Wheel resizes",
   world_biome: "Drag to paint land-clipped watercolor biomes (never spills into ocean!) · Pick swatches in Inspector · [ / ] or Alt+Wheel resizes",
   world_river: "Click points from mountain spring to coast · Double-click or Enter to finish tapered meandering river",
   world_trail: "Click points for roads, caravan trails, railroads, or sea lanes · Double-click or Enter to finish",
   world_region: "Click vertices to outline a kingdom or realm (clips cleanly to coastlines!) · Click start dot or Double-click to close",
-  world_label: "Click anywhere to stamp label (or roll fantasy names in Inspector) · Alt+Wheel scales text size",
-  world_crop: "Click & drag a rectangle over any region to spawn a zoomed-in Regional Detail Atlas + clickable pin!",
+  world_label: "Click existing label to select/drag · Dbl-click (or Enter) to edit · Click empty space (or Alt+Click) to stamp · Right-click for options",
+  world_crop: "Drag a rectangle over any region to create a Regional Atlas, City Map, Linked Battlemap, Link Existing Map, or Undoable Crop!",
   world_theme: "Customize Atlas Theme, Coastline Effects, Compass Rose, Scale Bar, Overland Grid & Ornamental Frame in the right Inspector",
 };
 
@@ -439,11 +754,97 @@ function drawCanvasCroppedToScreen(
   ctx.drawImage(src, sx, sy, sw, sh, vx0, vy0, vw, vh);
 }
 
+const ZoomControlsHud: React.FC<{
+  isWorld: boolean;
+  onAdjustZoom: (factor: number) => void;
+  onSetZoomPercent: (pct: number) => void;
+  onFitToScreen: () => void;
+}> = React.memo(({ isWorld, onAdjustZoom, onSetZoomPercent, onFitToScreen }) => {
+  const zoomPercent = useDocumentStore((s) => s.zoomPercent);
+  return (
+    <>
+      <button
+        type="button"
+        className="dc-mini-icon-btn"
+        aria-label="Zoom out"
+        onClick={() => onAdjustZoom(0.8)}
+      >
+        <ZoomOut size={14} />
+      </button>
+      <button
+        type="button"
+        className="dc-mini-icon-btn"
+        aria-label="Cycle zoom preset"
+        title="Click to cycle crisp detail zoom (100% -> 250% -> 500% -> 900% -> Fit)"
+        onClick={() => {
+          if (zoomPercent < 95) onSetZoomPercent(100);
+          else if (zoomPercent < 220) onSetZoomPercent(250);
+          else if (zoomPercent < 460) onSetZoomPercent(500);
+          else if (zoomPercent < 820) onSetZoomPercent(900);
+          else onFitToScreen();
+        }}
+        style={{
+          fontFamily: "var(--font-mono)",
+          fontSize: 11,
+          color: "var(--text-secondary)",
+          minWidth: 46,
+          padding: "0 6px",
+          width: "auto",
+        }}
+      >
+        {zoomPercent}%
+      </button>
+      <button
+        type="button"
+        className="dc-mini-icon-btn"
+        aria-label="Zoom in"
+        onClick={() => onAdjustZoom(1.25)}
+      >
+        <ZoomIn size={14} />
+      </button>
+      {isWorld && (
+        <button
+          type="button"
+          className="dc-mini-icon-btn"
+          aria-label="Detail zoom 400%"
+          title="Jump to 400% Micro-Detail Editing Zoom"
+          onClick={() => onSetZoomPercent(400)}
+          style={{
+            fontFamily: "var(--font-mono)",
+            fontSize: 10,
+            padding: "0 6px",
+            width: "auto",
+            color: zoomPercent >= 350 ? "var(--accent-gold)" : "var(--text-secondary)",
+          }}
+        >
+          4×
+        </button>
+      )}
+      <button
+        type="button"
+        className="dc-mini-icon-btn"
+        aria-label="Fit map to screen"
+        title="Fit Map to Screen (F)"
+        onClick={onFitToScreen}
+      >
+        <Maximize2 size={13} />
+      </button>
+    </>
+  );
+});
+
 export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMenu }) => {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const battlemapOverviewRef = useRef<{
     canvas: HTMLCanvasElement;
+    doc: typeof doc | null;
+    docId: string;
+    contentKey: string;
+  } | null>(null);
+  const worldOverviewCompositeRef = useRef<{
+    canvas: HTMLCanvasElement;
+    doc: typeof doc | null;
     docId: string;
     contentKey: string;
   } | null>(null);
@@ -470,15 +871,58 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
   const activeTool = useDocumentStore((s) => s.activeTool);
   const snapMode = useDocumentStore((s) => s.snapMode);
   const dmViewMode = useDocumentStore((s) => s.dmViewMode);
+  const dmPinDisplayStyle = useDocumentStore((s) => s.dmPinDisplayStyle);
+  const dmNoteDefaultBadge = useDocumentStore((s) => s.dmNoteDefaultBadge);
+  const dmNoteDefaultColorHex = useDocumentStore((s) => s.dmNoteDefaultColorHex);
+  const dmNoteEditorTarget = useDocumentStore((s) => s.dmNoteEditorTarget);
   const showVttOverlay = useDocumentStore((s) => s.showVttOverlay);
   const showScatterOutlines = useDocumentStore((s) => s.showScatterOutlines);
   const showOnionSkin = useDocumentStore((s) => s.showOnionSkin);
+  const ghostOptions = useDocumentStore((s) => s.ghostOptions);
   const isolateActiveFloor = useDocumentStore((s) => s.isolateActiveFloor);
   const lockLowerFloors = useDocumentStore((s) => s.lockLowerFloors);
   const selection = useDocumentStore((s) => s.selection);
   const selectedWallSegmentIndex = useDocumentStore((s) => s.selectedWallSegmentIndex);
+  const activeMorphObjectId = useDocumentStore((s) => s.activeMorphObjectId);
   const preferences = useDocumentStore((s) => s.preferences);
-  const zoomPercent = useDocumentStore((s) => s.zoomPercent);
+  const canvasEdgeResizeMode = useDocumentStore((s) => s.canvasEdgeResizeMode);
+  const referencePanelOpen = useDocumentStore((s) => s.referencePanelOpen);
+  const referencePeekHeld = useDocumentStore((s) => s.referencePeekHeld);
+  const referenceAlignState = useDocumentStore((s) => s.referenceAlignState);
+  const [refSurfaceVersion, setRefSurfaceVersion] = useState(0);
+  const [fontLibVersion, setFontLibVersion] = useState(() => getFontLibraryVersion());
+  const [inlineLabelEdit, setInlineLabelEdit] = useState<{
+    id: string;
+    text: string;
+  } | null>(null);
+  const inlineLabelInputRef = useRef<HTMLTextAreaElement>(null);
+  const [hoveredRefHandle, setHoveredRefHandle] = useState<ReferenceHandleHit>(null);
+  const [hoveredCurtain, setHoveredCurtain] = useState(false);
+  const [pendingWorldCropRect, setPendingWorldCropRect] = useState<{
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+  } | null>(null);
+  const pendingWorldCropRectRef = useRef<{
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+  } | null>(null);
+  pendingWorldCropRectRef.current = pendingWorldCropRect;
+
+  useEffect(() => {
+    setPendingWorldCropRect(null);
+  }, [doc.id, doc.activeLevelId, activeTool]);
+
+  const activeReferenceOverlay = useMemo(() => {
+    if (!dmViewMode) return null;
+    const ov = doc.referenceOverlay;
+    if (!ov || !ov.visible) return null;
+    if (doc.mode !== "world" && ov.levelId && ov.levelId !== doc.activeLevelId) return null;
+    return ov;
+  }, [dmViewMode, doc.referenceOverlay, doc.mode, doc.activeLevelId]);
 
   const activeWallAssetId = useDocumentStore((s) => s.activeWallAssetId);
   const activePathAssetId = useDocumentStore((s) => s.activePathAssetId);
@@ -493,8 +937,10 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
   const terrainBarrierCaves = useDocumentStore((s) => s.terrainBarrierCaves);
   const terrainBarrierWater = useDocumentStore((s) => s.terrainBarrierWater);
   const caveDrawMode = useDocumentStore((s) => s.caveDrawMode);
+  const caveFloorAssetId = useDocumentStore((s) => s.caveFloorAssetId);
   const caveBrushRadiusCells = useDocumentStore((s) => s.caveBrushRadiusCells);
   const waterDrawMode = useDocumentStore((s) => s.waterDrawMode);
+  const waterTextureAssetId = useDocumentStore((s) => s.waterTextureAssetId);
   const waterBrushRadiusCells = useDocumentStore((s) => s.waterBrushRadiusCells);
   const waterRiverWidthCells = useDocumentStore((s) => s.waterRiverWidthCells);
   const waterCurved = useDocumentStore((s) => s.waterCurved);
@@ -510,9 +956,15 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
   const wallCorridorWidthCells = useDocumentStore((s) => s.wallCorridorWidthCells);
   const wallCorridorCapEnds = useDocumentStore((s) => s.wallCorridorCapEnds);
   const wallThicknessCells = useDocumentStore((s) => s.wallThicknessCells);
+  const wallBlocksLight = useDocumentStore((s) => s.wallBlocksLight);
   const wallAutoFillClosed = useDocumentStore((s) => s.wallAutoFillClosed);
   const wallCurved = useDocumentStore((s) => s.wallCurved);
   const pathCurved = useDocumentStore((s) => s.pathCurved);
+  const pathWidthCells = useDocumentStore((s) => s.pathWidthCells);
+  const pathFlipSide = useDocumentStore((s) => s.pathFlipSide);
+  const pathTaperEnds = useDocumentStore((s) => s.pathTaperEnds);
+  const pathFadeEnds = useDocumentStore((s) => s.pathFadeEnds);
+  const pathBlocksScatter = useDocumentStore((s) => s.pathBlocksScatter);
   const roofDrawMode = useDocumentStore((s) => s.roofDrawMode);
   const roofStyle = useDocumentStore((s) => s.roofStyle);
   const activeRoofAssetId = useDocumentStore((s) => s.activeRoofAssetId);
@@ -523,14 +975,20 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
   const roofRotateBoxRidge = useDocumentStore((s) => s.roofRotateBoxRidge);
   const worldLandMode = useDocumentStore((s) => s.worldLandMode);
   const worldLandRadiusCells = useDocumentStore((s) => s.worldLandRadiusCells);
+  const worldLandStrength = useDocumentStore((s) => s.worldLandStrength);
+  const uiScrubbing = useDocumentStore((s) => s.uiScrubbing);
   const worldBiomeColorHex = useDocumentStore((s) => s.worldBiomeColorHex);
   const worldBiomeRadiusCells = useDocumentStore((s) => s.worldBiomeRadiusCells);
+  const worldRiverStartWidth = useDocumentStore((s) => s.worldRiverStartWidth);
+  const worldRiverEndWidth = useDocumentStore((s) => s.worldRiverEndWidth);
   const worldRiverCurved = useDocumentStore((s) => s.worldRiverCurved);
+  const worldRiverClipToLand = useDocumentStore((s) => s.worldRiverClipToLand);
   const worldTrailCurved = useDocumentStore((s) => s.worldTrailCurved);
   const worldLabelText = useDocumentStore((s) => s.worldLabelText);
   const worldLabelFontSize = useDocumentStore((s) => s.worldLabelFontSize);
   const worldLabelCurveBend = useDocumentStore((s) => s.worldLabelCurveBend);
   const worldLabelBoxStyle = useDocumentStore((s) => s.worldLabelBoxStyle);
+  const worldNameAutoRoll = useDocumentStore((s) => s.worldNameAutoRoll);
   const roofSunAngleDeg = useDocumentStore((s) => s.roofSunAngleDeg);
   const roofSlopeShade = useDocumentStore((s) => s.roofSlopeShade);
   const roofRidgeCapStyle = useDocumentStore((s) => s.roofRidgeCapStyle);
@@ -547,45 +1005,91 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
   const roofMansardCrownRatio = useDocumentStore((s) => s.roofMansardCrownRatio);
   const stampScale = useDocumentStore((s) => s.stampScale);
   const stampRotationRad = useDocumentStore((s) => s.stampRotationRad);
+  const stampFlipX = useDocumentStore((s) => s.stampFlipX);
+  const stampFlipY = useDocumentStore((s) => s.stampFlipY);
   const stampPlacementOrder = useDocumentStore((s) => s.stampPlacementOrder);
   const stampPaintDrag = useDocumentStore((s) => s.stampPaintDrag);
   const stampAutoRotate = useDocumentStore((s) => s.stampAutoRotate);
   const stampRotateMode = useDocumentStore((s) => s.stampRotateMode);
+  const stampBlendMode = useDocumentStore((s) => s.stampBlendMode);
+  const stampEraseMode = useDocumentStore((s) => s.stampEraseMode);
+  const multiSelectedObjects = useDocumentStore((s) => s.multiSelectedObjects);
+  const multiSelectedWorldEntities = useDocumentStore((s) => s.multiSelectedWorldEntities);
+  const battlemapSelectFilter = useDocumentStore((s) => s.battlemapSelectFilter);
+  const worldSelectFilter = useDocumentStore((s) => s.worldSelectFilter);
+  const lastFilterHintAtRef = useRef<number>(0);
+  const terrainEyedropper = useDocumentStore((s) => s.terrainEyedropper);
+  const worldBiomeTarget = useDocumentStore((s) => s.worldBiomeTarget);
+  const worldBiomePattern = useDocumentStore((s) => s.worldBiomePattern);
+  const worldBiomeBlendMode = useDocumentStore((s) => s.worldBiomeBlendMode);
+  const worldBiomeEraseMode = useDocumentStore((s) => s.worldBiomeEraseMode);
+  const worldBiomeEyedropper = useDocumentStore((s) => s.worldBiomeEyedropper);
+  const worldBiomeBlendSmudge = useDocumentStore((s) => s.worldBiomeBlendSmudge);
+  const worldSymbolAutoWash = useDocumentStore((s) => s.worldSymbolAutoWash);
+  const worldTrailStyle = useDocumentStore((s) => s.worldTrailStyle);
+  const worldLabelCategory = useDocumentStore((s) => s.worldLabelCategory);
+  const worldLabelBold = useDocumentStore((s) => s.worldLabelBold);
+  const worldLabelItalic = useDocumentStore((s) => s.worldLabelItalic);
+  const worldLabelUppercase = useDocumentStore((s) => s.worldLabelUppercase);
+  const worldMeasureWaypoints = useDocumentStore((s) => s.worldMeasureWaypoints);
+  const tacticalMeasureShape = useDocumentStore((s) => s.tacticalMeasureShape);
+  const tacticalDiagonalRule = useDocumentStore((s) => s.tacticalDiagonalRule);
+  const tacticalMoveSpeedUnits = useDocumentStore((s) => s.tacticalMoveSpeedUnits);
+  const tacticalMeasureWaypoints = useDocumentStore((s) => s.tacticalMeasureWaypoints);
+  const tacticalAoEOrigin = useDocumentStore((s) => s.tacticalAoEOrigin);
+  const tacticalAoETarget = useDocumentStore((s) => s.tacticalAoETarget);
   const brushRadiusCells = useDocumentStore((s) => s.brushRadiusCells);
   const activePortalWidthCells = useDocumentStore((s) => s.activePortalWidthCells);
   const activePortalClosed = useDocumentStore((s) => s.activePortalClosed);
   const activePortalSwingInvert = useDocumentStore((s) => s.activePortalSwingInvert);
   const activePortalHingeFlip = useDocumentStore((s) => s.activePortalHingeFlip);
+  const activePortalBlocksLight = useDocumentStore((s) => s.activePortalBlocksLight);
   const activeLightRadiusCells = useDocumentStore((s) => s.activeLightRadiusCells);
+  const activeLightConeDeg = useDocumentStore((s) => s.activeLightConeDeg);
+  const activeLightCastShadows = useDocumentStore((s) => s.activeLightCastShadows);
+  const activeLightFlicker = useDocumentStore((s) => s.activeLightFlicker);
   const objectTemplates = useDocumentStore((s) => s.objectTemplates);
   const activeTemplateId = useDocumentStore((s) => s.activeTemplateId);
   const templateRotationRad = useDocumentStore((s) => s.templateRotationRad);
   const templateScale = useDocumentStore((s) => s.templateScale);
+  const templateFlipX = useDocumentStore((s) => s.templateFlipX);
+  const templateFlipY = useDocumentStore((s) => s.templateFlipY);
   const activeRecolor = useDocumentStore((s) => s.activeRecolor);
   const toolRecolors = useDocumentStore((s) => s.toolRecolors);
   const eyedropperTarget = useDocumentStore((s) => s.eyedropperTarget);
+  const scatterDrawMode = useDocumentStore((s) => s.scatterDrawMode);
+  const scatterPresetName = useDocumentStore((s) => s.scatterPresetName);
 
   const assetLookup = useVaultStore((s) => s.assetById);
   const selectedAssetId = useVaultStore((s) => s.selectedAssetId);
+  const activeStampAssetId = useVaultStore((s) => s.activeStampAssetId);
+  const activeWorldSymbolAssetId = useVaultStore((s) => s.activeWorldSymbolAssetId);
+  const resolvedStampAssetId = resolveActiveStampAssetId(
+    { activeStampAssetId, activeWorldSymbolAssetId, selectedAssetId },
+    doc.mode,
+  );
 
-  // High-res sub-cell barrier grid combining active-floor Walls, Cave Auto-Walls & Water Shorelines (for 60 FPS Smart Fill & Room Erase!)
+  // High-res sub-cell barrier grid combining active-floor Walls, Cave Auto-Walls & Water Shorelines (for 60 FPS Smart Fill, Room Erase & 1-Click Room Scatter!)
   const needsFloodBarrier =
-    activeTool === "terrain" &&
-    (terrainMode === "flood" || (terrainMode === "erase" && terrainEraseShape === "room"));
+    (activeTool === "terrain" &&
+      (terrainMode === "flood" || (terrainMode === "erase" && terrainEraseShape === "room"))) ||
+    (activeTool === "scatter" && scatterDrawMode === "room_fill");
   const wallBarrier = useMemo(() => {
     if (!needsFloodBarrier) return null;
+    const isScatterRoom = activeTool === "scatter";
     return buildFloorBarrierGrid(
       doc,
       doc.activeLevelId,
       {
-        walls: terrainBarrierWalls,
-        caves: terrainBarrierCaves,
-        water: terrainBarrierWater,
+        walls: isScatterRoom ? true : terrainBarrierWalls,
+        caves: isScatterRoom ? true : terrainBarrierCaves,
+        water: isScatterRoom ? true : terrainBarrierWater,
       },
       6,
     );
   }, [
     needsFloodBarrier,
+    activeTool,
     doc,
     terrainBarrierWalls,
     terrainBarrierCaves,
@@ -598,14 +1102,22 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     cellPx: number;
     cache: Map<string, CanvasPattern | null>;
   }>({ cellPx: 0, cache: new Map() });
-  const [renderTick, setRenderTick] = useState(0);
+  const [, setOverlayCamTick] = useState(0);
   const [textureVersion, setTextureVersion] = useState(0);
   const [draftPoints, setDraftPoints] = useState<Point2D[]>([]);
   const [draftSegmentCurves, setDraftSegmentCurves] = useState<Array<number | null>>([]);
   const [pendingFreeArcEnd, setPendingFreeArcEnd] = useState<Point2D | null>(null);
   const [measurePts, setMeasurePts] = useState<{ a: Point2D; b: Point2D } | null>(null);
   const [hoverGrid, setHoverGrid] = useState<Point2D | null>(null);
+  const hoverGridRef = useRef<Point2D | null>(null);
+  const paintCanvasFrameRef = useRef<() => void>(() => {});
+  const hasAnchoredDomOverlayRef = useRef(false);
   const [hoveredLightId, setHoveredLightId] = useState<string | null>(null);
+  const [hoveredDmNote, setHoveredDmNote] = useState<{ layerId: string; id: string } | null>(null);
+  const [hoveredWorldLabel, setHoveredWorldLabel] = useState<{ layerId: string; id: string } | null>(null);
+  const [hoveredLabelHandle, setHoveredLabelHandle] = useState<null | "rotate" | "edit">(null);
+  const [worldLabelStampOnly, setWorldLabelStampOnly] = useState(false);
+  const lastLockedLabelToastAtRef = useRef(0);
   const [hoveredLightHandle, setHoveredLightHandle] = useState<
     null | "aim" | "radius" | "cone_left" | "cone_right" | "cone_omni"
   >(null);
@@ -650,11 +1162,57 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     [snapMode, wallSnapToWalls, activeFloorWalls],
   );
 
+  // Cached RGBA pixels of active Reference Overlay + live state for Magic Coastline & River Tracing
+  const refPixelCacheRef = useRef<{
+    refId: string;
+    width: number;
+    height: number;
+    rgba: Uint8ClampedArray;
+  } | null>(null);
+  const magicCoastSegsRef = useRef<Point2D[][]>([]);
+  const magicRiverSegsRef = useRef<
+    Array<{ pts: Point2D[]; startW: number; endW: number; waterHex: string }>
+  >([]);
+  const magicHoverPreviewRef = useRef<{
+    kind: "livewire" | "magic_river";
+    pts: Point2D[];
+    lastMs: number;
+  } | null>(null);
+
+  const getReferencePixelPlate = useCallback(() => {
+    const curDoc = useDocumentStore.getState().getActiveDoc();
+    const overlay = curDoc.referenceOverlay;
+    if (!overlay) return null;
+    const surf = ensureReferenceSurface(overlay.refId);
+    if (!surf || surf.status !== "ready" || !surf.overviewCanvas) return null;
+    const cv = surf.overviewCanvas;
+    if (
+      refPixelCacheRef.current &&
+      refPixelCacheRef.current.refId === overlay.refId &&
+      refPixelCacheRef.current.width === cv.width &&
+      refPixelCacheRef.current.height === cv.height
+    ) {
+      return { ...refPixelCacheRef.current, overlay };
+    }
+    const octx = cv.getContext("2d");
+    if (!octx) return null;
+    try {
+      const rgba = octx.getImageData(0, 0, cv.width, cv.height).data;
+      refPixelCacheRef.current = { refId: overlay.refId, width: cv.width, height: cv.height, rgba };
+      return { ...refPixelCacheRef.current, overlay };
+    } catch {
+      return null;
+    }
+  }, []);
+
   // Clear in-progress polyline vertices cleanly when switching tools, Wall Mode, or Terrain Mode
   useEffect(() => {
     setDraftPoints([]);
     setDraftSegmentCurves([]);
     setPendingFreeArcEnd(null);
+    magicCoastSegsRef.current = [];
+    magicRiverSegsRef.current = [];
+    magicHoverPreviewRef.current = null;
   }, [activeTool, wallDrawMode, terrainMode, terrainEraseShape]);
 
   // If user switches next-section back to Straight mid-arc-bow, cancel pending bow step cleanly
@@ -804,6 +1362,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       | "move"
       | "obj_rotate"
       | "obj_scale"
+      | "obj_morph"
       | "vertex"
       | "wall_curve"
       | "wall_mid_pending"
@@ -829,7 +1388,20 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       | "light_cone"
       | "world_land"
       | "world_biome"
-      | "world_crop";
+      | "world_biome_erase"
+      | "world_crop"
+      | "world_label_rotate"
+      | "stamp_erase"
+      | "marquee_select"
+      | "multi_move"
+      | "world_multi_move"
+      | "multi_rotate"
+      | "multi_scale"
+      | "canvas_edge_resize"
+      | "ref_curtain"
+      | "ref_move"
+      | "ref_scale"
+      | "ref_rotate";
     startScreenX: number;
     startScreenY: number;
     camStartX: number;
@@ -839,6 +1411,9 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     origWidth?: number;
     origHeight?: number;
     origRotation?: number;
+    origMorph?: ObjectMorph;
+    morphFlipX?: boolean;
+    morphFlipY?: boolean;
     isStretching?: boolean;
     startDistPx?: number;
     roofAnchor?: Point2D;
@@ -854,15 +1429,127 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     terrainPoints: Point2D[];
     rectStart?: Point2D;
     rectEnd?: Point2D;
+    terrainRectErase?: boolean;
     boxSquare?: boolean;
     boxFromCenter?: boolean;
     lastStampPt?: Point2D;
     lastVariantAssetId?: string;
+    worldBiomeSampledHex?: string;
+    worldBiomeSeed?: number;
+    worldBiomeLastPreviewIdx?: number;
+    lastBiomeEraseMs?: number;
+    lastBiomeEraseIdx?: number;
+    lastTerrainPreviewIdx?: number;
+    autoWashStrokeId?: string;
+    multiLastPt?: Point2D;
+    marqueeAdditive?: boolean;
+    marqueeBaseSelection?: Array<{ layerId: string; id: string }>;
+    marqueeWorldBaseSelection?: MultiWorldEntityRef[];
+    pendingFilterHint?: string;
+    groupStartBounds?: GroupRect2D;
+    groupScaleAnchor?: Point2D;
+    groupScaleCorner?: "nw" | "ne" | "se" | "sw";
+    groupStartAngleRad?: number;
     lightOrigin?: Point2D;
     caveEraseHold?: boolean;
     liveWaterSession?: LiveWaterSculptSession;
+    liveWorldSculpt?: LiveWorldSculptSession;
+    liveWorldSculptMode?: WorldLandBrushMode;
+    liveWorldSculptNeedsSettle?: boolean;
+    liveWorldSculptLockedViewport?: {
+      rx0: number;
+      ry0: number;
+      rx1: number;
+      ry1: number;
+      bw: number;
+      bh: number;
+      bufScale: number;
+    };
     lastWaterSentIdx?: number;
     lastWaterSculptMs?: number;
+    canvasResizeEdge?: "top" | "right" | "bottom" | "left";
+    canvasResizeDelta?: number;
+    refHandle?: ReferenceHandleHit;
+    refStartOverlay?: {
+      centerXCells: number;
+      centerYCells: number;
+      widthCells: number;
+      heightCells: number;
+      rotationDeg: number;
+    };
+    refStartAngleRad?: number;
+    /** Zero-lag transient drag transform composited at 60 FPS without mutating Zustand mid-drag */
+    livePreview?:
+      | {
+          kind: "object";
+          layerId: string;
+          id: string;
+          x: number;
+          y: number;
+          widthCells: number;
+          heightCells: number;
+          rotationRad: number;
+          origX: number;
+          origY: number;
+          morph?: ObjectMorph;
+          morphClamped?: boolean;
+        }
+      | {
+          kind: "multi_objects";
+          items: Array<{ layerId: string; id: string }>;
+          dx: number;
+          dy: number;
+          pivotX: number;
+          pivotY: number;
+          deltaRad: number;
+          scale: number;
+          scaleProps: boolean;
+          rotateMode: "group" | "in_place";
+          origBounds?: GroupRect2D;
+        }
+      | {
+          kind: "dm_note";
+          layerId: string;
+          id: string;
+          x: number;
+          y: number;
+          origX: number;
+          origY: number;
+        }
+      | {
+          kind: "world_label";
+          id: string;
+          x: number;
+          y: number;
+          origX: number;
+          origY: number;
+          rotationDeg?: number;
+          origRotationDeg?: number;
+        }
+      | {
+          kind: "world_pin";
+          id: string;
+          x: number;
+          y: number;
+          origX: number;
+          origY: number;
+        }
+      | {
+          kind: "wall" | "path" | "roof";
+          layerId: string;
+          id: string;
+          points: Point2D[];
+          segmentCurves?: Array<number | null>;
+          curved?: boolean;
+          widthCells?: number;
+          origPoints: Point2D[];
+          dx?: number;
+          dy?: number;
+          activeVertexIndex?: number;
+          activeSegIndex?: number;
+          curveSagitta?: number | null;
+          insertedVertex?: boolean;
+        };
   }>({
     mode: "none",
     startScreenX: 0,
@@ -884,6 +1571,37 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
   const rafRenderRef = useRef<number | null>(null);
   const lastPaintMsRef = useRef(0);
   const pendingHoverGridRef = useRef<Point2D | null | undefined>(undefined);
+  const pendingStoreDragRef = useRef<(() => void) | null>(null);
+  const rafStoreDragRef = useRef<number | null>(null);
+  /** Persistent O(1) incremental offscreen buffers for 60 FPS clipped World Biome & Battlemap Terrain live previews */
+  const liveBiomeBufRef = useRef<HTMLCanvasElement | null>(null);
+  const liveBiomeClipRef = useRef<HTMLCanvasElement | null>(null);
+  const liveTerrainMaskRef = useRef<HTMLCanvasElement | null>(null);
+  const liveTerrainFillRef = useRef<HTMLCanvasElement | null>(null);
+  /** Short 140ms paint-burst settle window so rapid consecutive brush strokes reuse cached World foreground at 60 FPS! */
+  const paintBurstRef = useRef(false);
+  const paintBurstTimerRef = useRef<number | null>(null);
+  const assetLookupRef = useRef(assetLookup);
+  assetLookupRef.current = assetLookup;
+  const liveSculptRollbackRevRef = useRef(0);
+  const pendingWorldSculptSettleRef = useRef<{
+    docId: string;
+    unionDirty: WorldGridDirtyRect | null;
+  } | null>(null);
+  const lastWorldSculptLockedViewportRef = useRef<{
+    docId: string;
+    camX: number;
+    camY: number;
+    cellPx: number;
+    dpr: number;
+    rx0: number;
+    ry0: number;
+    rx1: number;
+    ry1: number;
+    bw: number;
+    bh: number;
+    bufScale: number;
+  } | null>(null);
   const bumpRender = useCallback(() => {
     if (rafRenderRef.current !== null) return;
     const step = (now: number) => {
@@ -897,12 +1615,236 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       const pendingHover = pendingHoverGridRef.current;
       if (pendingHover !== undefined) {
         pendingHoverGridRef.current = undefined;
-        setHoverGrid(pendingHover);
+        hoverGridRef.current = pendingHover;
+        // Only trigger React state update when a battlemap React useMemo actually consumes hoverGrid!
+        const stH = useDocumentStore.getState();
+        const activeDocH = stH.getActiveDoc();
+        const needsReactHover =
+          activeDocH.mode !== "world" &&
+          ((stH.activeTool === "terrain" &&
+            (stH.terrainMode === "flood" ||
+              stH.terrainMode === "replace" ||
+              (stH.terrainMode === "erase" && stH.terrainEraseShape === "room"))) ||
+            (stH.activeTool === "scatter" && stH.scatterDrawMode === "room_fill") ||
+            (stH.activeTool === "roof" && stH.roofDrawMode === "auto_room"));
+        if (needsReactHover) {
+          setHoverGrid(pendingHover);
+        }
       }
-      setRenderTick((t) => t + 1);
+      // Direct 0-React canvas paint! Only nudge React overlay positioning if a DOM popover tracks camRef!
+      paintCanvasFrameRef.current();
+      if (hasAnchoredDomOverlayRef.current) {
+        setOverlayCamTick((t) => t + 1);
+      }
     };
     rafRenderRef.current = window.requestAnimationFrame(step);
   }, []);
+  const triggerPaintBurst = useCallback(() => {
+    paintBurstRef.current = true;
+    if (paintBurstTimerRef.current !== null) {
+      window.clearTimeout(paintBurstTimerRef.current);
+    }
+    paintBurstTimerRef.current = window.setTimeout(() => {
+      paintBurstTimerRef.current = null;
+      paintBurstRef.current = false;
+      lastWorldSculptLockedViewportRef.current = null;
+      const pendingSettle = pendingWorldSculptSettleRef.current;
+      if (pendingSettle) {
+        pendingWorldSculptSettleRef.current = null;
+        const stNow = useDocumentStore.getState();
+        const curDoc = stNow.getActiveDoc();
+        if (curDoc.id === pendingSettle.docId && curDoc.world && pendingSettle.unionDirty) {
+          settleWorldSculptHighQuality(
+            curDoc,
+            assetLookupRef.current,
+            pendingSettle.unionDirty,
+            stNow.dmViewMode,
+          );
+        }
+      }
+      bumpRender();
+    }, 145);
+  }, [bumpRender]);
+  const commitActiveLiveWorldSculpt = useCallback((): boolean => {
+    const drag = dragRef.current;
+    const sess = drag.liveWorldSculpt;
+    if (!sess) return false;
+
+    const stNow = useDocumentStore.getState();
+    const prevDoc = stNow.getActiveDoc();
+    const prevWorld = prevDoc.world;
+    const effMode: WorldLandBrushMode =
+      drag.liveWorldSculptMode ??
+      (drag.caveEraseHold
+        ? stNow.worldLandMode === "raise"
+          ? "lower"
+          : "raise"
+        : stNow.worldLandMode);
+
+    const fromIdx = drag.lastWaterSentIdx ?? 0;
+    const remaining = drag.terrainPoints.slice(fromIdx);
+    if (remaining.length > 0 && prevDoc.world && prevDoc.id === sess.docId) {
+      drag.lastWaterSentIdx = drag.terrainPoints.length;
+      const tailDirty = stepLiveWorldSculptSession(sess, remaining, {
+        mode: effMode,
+        radiusCells: stNow.worldLandRadiusCells,
+        roughness: stNow.worldLandRoughness,
+        strength: stNow.worldLandStrength,
+      });
+      if (tailDirty) {
+        const locked = drag.liveWorldSculptLockedViewport;
+        const cam = camRef.current;
+        const wrap = wrapRef.current;
+        const cw = wrap?.clientWidth ?? 1280;
+        const ch = wrap?.clientHeight ?? 720;
+        const minX = locked ? locked.rx0 / cam.cellPx : Math.max(0, -cam.x / cam.cellPx);
+        const minY = locked ? locked.ry0 / cam.cellPx : Math.max(0, -cam.y / cam.cellPx);
+        const maxX = locked
+          ? Math.min(prevDoc.canvas.widthCells, locked.rx1 / cam.cellPx)
+          : Math.min(prevDoc.canvas.widthCells, (cw - cam.x) / cam.cellPx);
+        const maxY = locked
+          ? Math.min(prevDoc.canvas.heightCells, locked.ry1 / cam.cellPx)
+          : Math.min(prevDoc.canvas.heightCells, (ch - cam.y) / cam.cellPx);
+        const patchRes = patchActiveWorldPlateForLiveSculpt(
+          prevDoc,
+          assetLookupRef.current,
+          sess,
+          tailDirty,
+          {
+            pixelsPerCell: cam.cellPx,
+            dmView: stNow.dmViewMode,
+            viewportCells: {
+              minX,
+              minY,
+              maxX,
+              maxY,
+              dpr: locked ? locked.bufScale : Math.min(window.devicePixelRatio || 1, 2),
+              allowDetailPlate: true,
+            },
+          },
+        );
+        if (patchRes.needsHighQualitySettle) {
+          drag.liveWorldSculptNeedsSettle = true;
+        }
+      }
+    }
+
+    const needsSettle = Boolean(drag.liveWorldSculptNeedsSettle);
+    drag.liveWorldSculpt = undefined;
+    drag.liveWorldSculptMode = undefined;
+    drag.liveWorldSculptNeedsSettle = false;
+    drag.liveWorldSculptLockedViewport = undefined;
+
+    if (sess.modified && prevWorld && prevDoc.id === sess.docId) {
+      const finalized = finalizeLiveWorldSculptSession(sess);
+      stNow.commitWorldSculptMasks(finalized.heightmapB64, finalized.freshwaterB64, true);
+      const nextDoc = useDocumentStore.getState().getActiveDoc();
+      if (nextDoc.world) {
+        adoptCommittedWorldSculptOnPlate(
+          nextDoc,
+          prevWorld,
+          nextDoc.world,
+          finalized.unionDirty,
+          assetLookupRef.current,
+          stNow.dmViewMode,
+        );
+      }
+      if (needsSettle && finalized.unionDirty) {
+        const existing = pendingWorldSculptSettleRef.current;
+        pendingWorldSculptSettleRef.current = {
+          docId: nextDoc.id,
+          unionDirty:
+            existing && existing.docId === nextDoc.id
+              ? unionWorldGridDirtyRects(existing.unionDirty, finalized.unionDirty)
+              : finalized.unionDirty,
+        };
+      }
+      triggerPaintBurst();
+    } else if (prevDoc.world && prevDoc.id === sess.docId) {
+      restorePlateAfterAbortedSculpt(
+        prevDoc,
+        assetLookupRef.current,
+        sess.unionDirty,
+        stNow.dmViewMode,
+      );
+    }
+    return true;
+  }, [triggerPaintBurst]);
+  const scheduleDragStoreUpdate = useCallback((fn: () => void) => {
+    pendingStoreDragRef.current = fn;
+    if (rafStoreDragRef.current !== null) return;
+    rafStoreDragRef.current = window.requestAnimationFrame(() => {
+      rafStoreDragRef.current = null;
+      const task = pendingStoreDragRef.current;
+      pendingStoreDragRef.current = null;
+      if (task) task();
+    });
+  }, []);
+  const flushPendingStoreDrag = useCallback(() => {
+    if (rafStoreDragRef.current !== null) {
+      window.cancelAnimationFrame(rafStoreDragRef.current);
+      rafStoreDragRef.current = null;
+    }
+    const task = pendingStoreDragRef.current;
+    pendingStoreDragRef.current = null;
+    if (task) task();
+  }, []);
+  const cancelPendingStoreDrag = useCallback(() => {
+    if (rafStoreDragRef.current !== null) {
+      window.cancelAnimationFrame(rafStoreDragRef.current);
+      rafStoreDragRef.current = null;
+    }
+    pendingStoreDragRef.current = null;
+  }, []);
+  const resetTransientDrag = useCallback(() => {
+    const drag = dragRef.current;
+    const hadActiveDrag = drag.mode !== "none" || Boolean(drag.livePreview);
+    if (!hadActiveDrag) return false;
+    cancelPendingStoreDrag();
+    const abortedSculpt = drag.liveWorldSculpt;
+    drag.mode = "none";
+    drag.hasMoved = false;
+    drag.livePreview = undefined;
+    drag.terrainPoints = [];
+    drag.rectStart = undefined;
+    drag.rectEnd = undefined;
+    drag.terrainRectErase = undefined;
+    drag.boxSquare = undefined;
+    drag.boxFromCenter = undefined;
+    drag.liveWaterSession = undefined;
+    drag.liveWorldSculpt = undefined;
+    drag.liveWorldSculptMode = undefined;
+    drag.liveWorldSculptNeedsSettle = false;
+    drag.liveWorldSculptLockedViewport = undefined;
+    if (abortedSculpt) {
+      const stAbort = useDocumentStore.getState();
+      const docAbort = stAbort.getActiveDoc();
+      if (docAbort.world && docAbort.id === abortedSculpt.docId) {
+        restorePlateAfterAbortedSculpt(
+          docAbort,
+          assetLookupRef.current,
+          abortedSculpt.unionDirty,
+          stAbort.dmViewMode,
+        );
+      }
+      liveSculptRollbackRevRef.current += 1;
+    }
+    drag.canvasResizeEdge = undefined;
+    drag.canvasResizeDelta = undefined;
+    drag.wallSegIndex = undefined;
+    drag.wallEdgeA = undefined;
+    drag.wallEdgeB = undefined;
+    drag.wallLastSagitta = undefined;
+    drag.lastStampPt = undefined;
+    drag.roofAnchor = undefined;
+    drag.roofNormal = undefined;
+    drag.roofSide = undefined;
+    drag.refHandle = undefined;
+    drag.refStartOverlay = undefined;
+    drag.refStartAngleRad = undefined;
+    bumpRender();
+    return true;
+  }, [cancelPendingStoreDrag, bumpRender]);
   const scheduleHoverGrid = useCallback(
     (pt: Point2D | null) => {
       pendingHoverGridRef.current = pt;
@@ -916,24 +1858,78 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         window.cancelAnimationFrame(rafRenderRef.current);
         rafRenderRef.current = null;
       }
+      if (rafStoreDragRef.current !== null) {
+        window.cancelAnimationFrame(rafStoreDragRef.current);
+        rafStoreDragRef.current = null;
+      }
+      if (paintBurstTimerRef.current !== null) {
+        window.clearTimeout(paintBurstTimerRef.current);
+        paintBurstTimerRef.current = null;
+      }
+      pendingStoreDragRef.current = null;
     };
   }, []);
   const bumpTexture = useCallback(() => setTextureVersion((v) => v + 1), []);
 
-  // Re-render when textures finish loading
+  // Subscribe once to async image completions from texturePool
+  useEffect(() => texturePool.onLoad(bumpTexture), [bumpTexture]);
+
+  // Preload missing textures ONLY — never bump textureVersion when all assets are already cached!
   useEffect(() => {
-    const unsub = texturePool.onLoad(bumpTexture);
-    texturePool.ensureLoaded(collectAllDocAssetUrls(doc, assetLookup)).then(bumpTexture);
-    return unsub;
-  }, [doc, assetLookup, bumpTexture]);
+    let cancelled = false;
+    void texturePool
+      .ensureLoaded(collectAllDocAssetUrls(doc, assetLookup))
+      .then((loadedAny) => {
+        if (!cancelled && loadedAny) bumpTexture();
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [doc.id, doc.layers, doc.canvas.baseTerrainAssetId, doc.world, assetLookup, bumpTexture]);
+
+  // Re-render live canvas whenever async Reference Trace pyramid / HD detail tiles finish decoding
+  useEffect(() => {
+    return subscribeReferenceSurfaces(() => setRefSurfaceVersion((v) => v + 1));
+  }, []);
+
+  // Invalidate cached world viewport & repaint crisply whenever bundled or custom imported fonts finish loading
+  useEffect(() => {
+    return subscribeFontLibrary(() => {
+      viewportCacheRef.current = null;
+      setFontLibVersion(getFontLibraryVersion());
+    });
+  }, []);
+
+  // Auto-focus & select text when opening double-click inline World Label editor
+  useEffect(() => {
+    if (!inlineLabelEdit) return;
+    const id = window.setTimeout(() => {
+      const el = inlineLabelInputRef.current;
+      if (el) {
+        el.focus();
+        el.select();
+      }
+    }, 10);
+    return () => window.clearTimeout(id);
+  }, [inlineLabelEdit?.id]);
+
+  // Close inline label editor if user switches tools or documents
+  useEffect(() => {
+    setInlineLabelEdit(null);
+  }, [doc.id, activeTool]);
 
   // Eagerly preload active Roof texture so WYSIWYG previews render shingles immediately
   useEffect(() => {
     if (activeTool !== "roof" || !activeRoofAssetId) return;
     const url = resolveAssetUrl(activeRoofAssetId, assetLookup);
-    if (url) {
-      texturePool.ensureLoaded([url]).then(bumpTexture);
-    }
+    if (!url) return;
+    let cancelled = false;
+    void texturePool.ensureLoaded([url]).then((loadedAny) => {
+      if (!cancelled && loadedAny) bumpTexture();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [activeTool, activeRoofAssetId, assetLookup, bumpTexture]);
 
   // Eagerly preload all textures in the active Object Template so its multi-prop ghost preview is instant!
@@ -944,9 +1940,14 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     const urls = tpl.items
       .map((it) => resolveAssetUrl(it.assetId, assetLookup))
       .filter((u): u is string => Boolean(u));
-    if (urls.length > 0) {
-      texturePool.ensureLoaded(urls).then(bumpTexture);
-    }
+    if (urls.length === 0) return;
+    let cancelled = false;
+    void texturePool.ensureLoaded(urls).then((loadedAny) => {
+      if (!cancelled && loadedAny) bumpTexture();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [activeTool, activeTemplateId, objectTemplates, assetLookup, bumpTexture]);
 
   // Fit map cleanly into viewport on document switch or mount
@@ -968,9 +1969,30 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     bumpRender();
   }, [doc.canvas.widthCells, doc.canvas.heightCells, bumpRender]);
 
+  const lastFittedDocIdRef = useRef<string | null>(null);
   useEffect(() => {
-    fitToScreen();
+    if (lastFittedDocIdRef.current !== doc.id) {
+      lastFittedDocIdRef.current = doc.id;
+      fitToScreen();
+    }
   }, [doc.id, fitToScreen]);
+
+  // Zero-jump camera compensation when resizing/expanding the active canvas on North or West edges
+  useEffect(() => {
+    const onCanvasResized = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ dx: number; dy: number; docId?: string }>).detail;
+      if (!detail) return;
+      if (detail.docId && detail.docId !== doc.id) return;
+      camRef.current.x -= detail.dx * camRef.current.cellPx;
+      camRef.current.y -= detail.dy * camRef.current.cellPx;
+      battlemapOverviewRef.current = null;
+      worldOverviewCompositeRef.current = null;
+      viewportCacheRef.current = null;
+      bumpRender();
+    };
+    window.addEventListener("dc-canvas-resized", onCanvasResized);
+    return () => window.removeEventListener("dc-canvas-resized", onCanvasResized);
+  }, [doc.id, bumpRender]);
 
   // ResizeObserver for crisp HiDPI canvas sizing
   useEffect(() => {
@@ -994,6 +2016,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
   useEffect(() => {
     const onFit = () => fitToScreen();
     const onKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
       if (e.code === "Space" && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
         setSpaceDown(true);
       }
@@ -1006,12 +2029,75 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       if (e.key === "Shift") setShiftDown(true);
       if (e.key === "Control" || e.key === "Meta") setCtrlDown(true);
       if (e.key === "Escape") {
+        // Cancel any active transient drag (livePreview, terrain_rect, cave_rect, wall_box, etc.) cleanly without committing!
+        if (resetTransientDrag()) {
+          return;
+        }
         setDraftPoints([]);
         setDraftSegmentCurves([]);
         setPendingFreeArcEnd(null);
+        magicCoastSegsRef.current = [];
+        magicRiverSegsRef.current = [];
+        magicHoverPreviewRef.current = null;
         setMeasurePts(null);
-        if (useDocumentStore.getState().eyedropperTarget) {
-          useDocumentStore.getState().setEyedropperTarget(null);
+        const curEscSt = useDocumentStore.getState();
+        if (curEscSt.eyedropperTarget) {
+          curEscSt.setEyedropperTarget(null);
+        }
+        if (curEscSt.worldMeasureWaypoints.length > 0) {
+          curEscSt.setBrushParams({ worldMeasureWaypoints: [] });
+        }
+        if (curEscSt.worldPinPlaceMode) {
+          curEscSt.setBrushParams({ worldPinPlaceMode: false });
+        }
+        if (curEscSt.worldBiomeEyedropper) {
+          curEscSt.setBrushParams({ worldBiomeEyedropper: false });
+        }
+        if (curEscSt.terrainEyedropper) {
+          curEscSt.setBrushParams({ terrainEyedropper: false });
+        }
+        if (
+          curEscSt.tacticalMeasureWaypoints.length > 0 ||
+          curEscSt.tacticalAoEOrigin ||
+          curEscSt.tacticalAoETarget
+        ) {
+          curEscSt.setBrushParams({
+            tacticalMeasureWaypoints: [],
+            tacticalAoEOrigin: null,
+            tacticalAoETarget: null,
+          });
+        }
+        const hadCancelableState =
+          draftPointsRef.current.length > 0 ||
+          Boolean(pendingFreeArcEndRef.current) ||
+          Boolean(curEscSt.selection) ||
+          curEscSt.multiSelectedObjects.length > 0 ||
+          curEscSt.multiSelectedWorldEntities.length > 0 ||
+          Boolean(curEscSt.eyedropperTarget) ||
+          Boolean(curEscSt.referenceAlignState) ||
+          curEscSt.canvasEdgeResizeMode ||
+          curEscSt.worldMeasureWaypoints.length > 0 ||
+          curEscSt.worldPinPlaceMode ||
+          curEscSt.worldBiomeEyedropper ||
+          curEscSt.terrainEyedropper ||
+          curEscSt.tacticalMeasureWaypoints.length > 0 ||
+          Boolean(curEscSt.tacticalAoEOrigin) ||
+          Boolean(curEscSt.tacticalAoETarget);
+        if (curEscSt.multiSelectedObjects.length > 0) {
+          curEscSt.setMultiSelectedObjects([]);
+        }
+        if (curEscSt.multiSelectedWorldEntities.length > 0) {
+          curEscSt.setMultiSelectedWorldEntities([]);
+        }
+        if (!hadCancelableState) {
+          const curDocEsc = curEscSt.getActiveDoc();
+          if (curDocEsc.mode !== "world" && curEscSt.battlemapSelectFilter !== "all") {
+            curEscSt.setBrushParams({ battlemapSelectFilter: "all" });
+            curEscSt.pushToast("Selection Filter reset to All", "info");
+          } else if (curDocEsc.mode === "world" && curEscSt.worldSelectFilter !== "all") {
+            curEscSt.setBrushParams({ worldSelectFilter: "all" });
+            curEscSt.pushToast("Selection Filter reset to All", "info");
+          }
         }
       }
       if (e.key === "Enter" && draftPointsRef.current.length >= 2) {
@@ -1021,11 +2107,39 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           curTool === "water" ||
             curTool === "scatter" ||
             curTool === "world_region" ||
+            (curTool === "world_land" && curSt.worldLandTraceMode === "livewire") ||
             (curTool === "terrain" &&
               (curSt.terrainMode === "polygon" ||
                 (curSt.terrainMode === "erase" && curSt.terrainEraseShape === "polygon"))) ||
             (curTool === "cave" && curSt.caveDrawMode === "polygon"),
         );
+      } else if (
+        (e.key === "Enter" || e.key === "F2") &&
+        draftPointsRef.current.length === 0 &&
+        !(
+          document.activeElement instanceof HTMLInputElement ||
+          document.activeElement instanceof HTMLTextAreaElement ||
+          document.activeElement instanceof HTMLSelectElement ||
+          (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable)
+        )
+      ) {
+        const curSt = useDocumentStore.getState();
+        const curDoc = curSt.getActiveDoc();
+        if (
+          curDoc.mode === "world" &&
+          curDoc.world &&
+          curSt.selection?.kind === "world_label"
+        ) {
+          const targetLbl = curDoc.world.labels.find((l) => l.id === curSt.selection?.id);
+          if (targetLbl) {
+            const ownerId = resolveWorldLabelLayerId(curDoc, targetLbl, curDoc.activeLevelId);
+            const ownerLyr = ownerId ? curDoc.layers.find((l) => l.id === ownerId) : null;
+            if (!ownerLyr || (ownerLyr.visible && !ownerLyr.locked)) {
+              e.preventDefault();
+              setInlineLabelEdit({ id: targetLbl.id, text: targetLbl.text });
+            }
+          }
+        }
       }
       if (e.key === "Backspace" && (draftPointsRef.current.length > 0 || pendingFreeArcEndRef.current)) {
         e.preventDefault();
@@ -1035,6 +2149,13 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         } else {
           setDraftPoints((prev) => prev.slice(0, -1));
           setDraftSegmentCurves((prev) => prev.slice(0, -1));
+          if (magicCoastSegsRef.current.length > 0) {
+            magicCoastSegsRef.current = magicCoastSegsRef.current.slice(0, -1);
+          }
+          if (magicRiverSegsRef.current.length > 0) {
+            magicRiverSegsRef.current = magicRiverSegsRef.current.slice(0, -1);
+          }
+          magicHoverPreviewRef.current = null;
         }
       }
     };
@@ -1049,22 +2170,58 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       setAltDown(false);
       setShiftDown(false);
       setCtrlDown(false);
+      if (dragRef.current.mode === "world_land" && dragRef.current.liveWorldSculpt) {
+        commitActiveLiveWorldSculpt();
+      }
+      resetTransientDrag();
+      if (useDocumentStore.getState().uiScrubbing) {
+        useDocumentStore.getState().setUiScrubbing(false);
+      }
+    };
+    const onCancelTransientDrag = () => {
+      resetTransientDrag();
+    };
+    const onPanToCell = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ x: number; y: number; minZoomPct?: number }>).detail;
+      const wrap = wrapRef.current;
+      if (!detail || !wrap) return;
+      const cw = wrap.clientWidth;
+      const ch = wrap.clientHeight;
+      if (cw <= 0 || ch <= 0) return;
+      const cam = camRef.current;
+      if (detail.minZoomPct && cam.cellPx < (detail.minZoomPct / 100) * 44) {
+        cam.cellPx = Math.min(280, (detail.minZoomPct / 100) * 44);
+      }
+      cam.x = cw / 2 - detail.x * cam.cellPx;
+      cam.y = ch / 2 - detail.y * cam.cellPx;
+      useDocumentStore.getState().setZoomPercent(Math.round((cam.cellPx / 44) * 100));
+      bumpRender();
     };
     window.addEventListener("dc-fit-screen", onFit);
+    window.addEventListener("dc-pan-to-cell", onPanToCell);
+    window.addEventListener("dc-cancel-transient-drag", onCancelTransientDrag);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
     return () => {
       window.removeEventListener("dc-fit-screen", onFit);
+      window.removeEventListener("dc-pan-to-cell", onPanToCell);
+      window.removeEventListener("dc-cancel-transient-drag", onCancelTransientDrag);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [fitToScreen]);
+  }, [fitToScreen, bumpRender, resetTransientDrag, commitActiveLiveWorldSculpt]);
+
+  // Track whether any React DOM overlay tracks camRef so direct rAF camera blits skip React completely when none are open!
+  hasAnchoredDomOverlayRef.current = Boolean(
+    inlineLabelEdit || dmNoteEditorTarget || pendingWorldCropRect || hoveredDmNote,
+  );
 
   // Paint live viewport + interactive overlays (Unified Viewport-Native Hi-DPI Overscan Cache
-  // for BOTH Battlemaps AND World Maps — locked <= 60 FPS pan/zoom with zero 4096px full-map stalls!)
-  useEffect(() => {
+  // for BOTH Battlemaps AND World Maps — locked <= 60 FPS direct rAF pan/zoom with 0 React re-renders!)
+  paintCanvasFrameRef.current = () => {
+    const hoverGrid = hoverGridRef.current;
     const canvas = canvasRef.current;
     const wrap = wrapRef.current;
     if (!canvas || !wrap) return;
@@ -1090,8 +2247,84 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     const mapH = hCells * cam.cellPx;
     const isWheelZooming = wheelZoomingRef.current;
     const isPanning = dragRef.current.mode === "pan";
-    const isActivelyDraggingEdit = dragRef.current.mode !== "none" && !isPanning;
-    const wantInteractive = isWheelZooming || isPanning || isActivelyDraggingEdit;
+    const livePreview = dragRef.current.livePreview;
+    const isTransientOverlayDrag = Boolean(livePreview);
+    const isActivelyDraggingEdit =
+      dragRef.current.mode !== "none" &&
+      !isPanning &&
+      !isTransientOverlayDrag &&
+      dragRef.current.mode !== "marquee_select";
+    const wantInteractive =
+      isWheelZooming ||
+      isPanning ||
+      isActivelyDraggingEdit ||
+      uiScrubbing ||
+      paintBurstRef.current;
+
+    let excludeObjectKeys: ReadonlySet<string> | null = null;
+    let excludeWallKeys: ReadonlySet<string> | null = null;
+    let excludePortalKeys: ReadonlySet<string> | null = null;
+    let excludePathKeys: ReadonlySet<string> | null = null;
+    let excludeRoofKeys: ReadonlySet<string> | null = null;
+    let excludeWorldLabelId: string | null = null;
+    let excludeWorldPinId: string | null = null;
+    let excludeSig = "";
+    let liveSyncedWallPortalCount = 0;
+    if (livePreview?.kind === "object") {
+      const k = `${livePreview.layerId}:${livePreview.id}`;
+      excludeObjectKeys = new Set([k]);
+      excludeSig = `xo:${k}`;
+    } else if (livePreview?.kind === "multi_objects" && livePreview.items.length > 0) {
+      const set = new Set<string>();
+      for (const it of livePreview.items) {
+        set.add(`${it.layerId}:${it.id}`);
+      }
+      excludeObjectKeys = set;
+      excludeSig = `xm:${livePreview.items.length}:${livePreview.items[0].layerId}:${livePreview.items[0].id}:${livePreview.items[livePreview.items.length - 1].id}`;
+    } else if (livePreview?.kind === "wall") {
+      const k = `${livePreview.layerId}:${livePreview.id}`;
+      excludeWallKeys = new Set([k]);
+      const srcLyr = doc.layers.find((l) => l.id === livePreview.layerId);
+      const srcW = srcLyr?.walls?.find((w) => w.id === livePreview.id);
+      const pSet = new Set<string>();
+      if (srcLyr && srcW) {
+        const allFloorWalls = doc.layers.flatMap((l) =>
+          l.kind === "walls" && l.levelId === srcLyr.levelId ? (l.walls ?? []) : [],
+        );
+        for (const lyr of doc.layers) {
+          if (lyr.kind !== "walls" || lyr.locked || lyr.levelId !== srcLyr.levelId || !lyr.portals?.length) {
+            continue;
+          }
+          const hosted = findAttachedWallPortals(srcW, lyr.portals, allFloorWalls);
+          for (const hp of hosted) {
+            pSet.add(`${lyr.id}:${hp.id}`);
+          }
+        }
+      }
+      if (pSet.size > 0) {
+        excludePortalKeys = pSet;
+        liveSyncedWallPortalCount = pSet.size;
+      }
+      excludeSig = `xw:${k}:p${pSet.size}`;
+    } else if (livePreview?.kind === "path") {
+      const k = `${livePreview.layerId}:${livePreview.id}`;
+      excludePathKeys = new Set([k]);
+      excludeSig = `xpa:${k}`;
+    } else if (livePreview?.kind === "roof") {
+      const k = `${livePreview.layerId}:${livePreview.id}`;
+      excludeRoofKeys = new Set([k]);
+      excludeSig = `xrf:${k}`;
+    } else if (livePreview?.kind === "world_label") {
+      excludeWorldLabelId = livePreview.id;
+      excludeSig = `xl:${livePreview.id}`;
+    } else if (livePreview?.kind === "world_pin") {
+      excludeWorldPinId = livePreview.id;
+      excludeSig = `xp:${livePreview.id}`;
+    }
+    if (inlineLabelEdit && !excludeWorldLabelId) {
+      excludeWorldLabelId = inlineLabelEdit.id;
+      excludeSig = `${excludeSig}|iel:${inlineLabelEdit.id}`;
+    }
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.imageSmoothingEnabled = true;
@@ -1123,28 +2356,124 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
 
     const isWorld = doc.mode === "world" && Boolean(doc.world);
     const modeTag: "world" | "battlemap" = isWorld ? "world" : "battlemap";
-    // Battlemap object/wall/path/roof/light selection rings are drawn in screen-space below,
-    // so clicking to select them NEVER invalidates the scene cache!
+    // Battlemap object/wall/path/roof/light/dm_note & World label/pin/dm_note selection gizmos are drawn in
+    // crisp 0ms screen-space below, so clicking to select them NEVER invalidates the scene cache!
     const sceneSelectedId = isWorld
-      ? (selection?.id ?? "")
+      ? selection?.kind === "dm_note" ||
+        selection?.kind === "world_label" ||
+        selection?.kind === "world_pin"
+        ? ""
+        : (selection?.id ?? "")
       : selection &&
           (selection.kind === "portal" ||
             selection.kind === "water" ||
-            selection.kind === "dm_note" ||
             selection.kind === "scatter" ||
             selection.kind === "cave_entrance")
         ? selection.id
         : "";
+    const ghostSig = showOnionSkin
+      ? `${ghostOptions.targetLevelId ?? "auto"}:${ghostOptions.opacity.toFixed(2)}:${ghostOptions.tint}:${ghostOptions.showCoastlines ? 1 : 0}${ghostOptions.showLabels ? 1 : 0}${ghostOptions.showTrails ? 1 : 0}${ghostOptions.showRivers ? 1 : 0}${ghostOptions.showRegions ? 1 : 0}${ghostOptions.showBadge ? 1 : 0}:${ghostOptions.labelDensity}:${ghostOptions.showWalls ? 1 : 0}${ghostOptions.showPortals ? 1 : 0}${ghostOptions.showStairs ? 1 : 0}`
+      : "0";
+    // rAF-coalesced 60 FPS Live World Landmass Sculpt step (0 Base64, 0 Zustand churn during drag!)
+    const activeLandSculpt =
+      isWorld &&
+      dragRef.current.mode === "world_land" &&
+      dragRef.current.liveWorldSculpt &&
+      dragRef.current.liveWorldSculpt.docId === doc.id
+        ? dragRef.current.liveWorldSculpt
+        : undefined;
+
+    // Preserve exact viewport overscan bounds across drag frames + 145ms paint-burst settle so
+    // `cachedWorldForeground` stays a 0.3ms cache HIT on pointer-down, drag, and Frame-0 pointer-up!
+    const burstLockedVp =
+      isWorld &&
+      paintBurstRef.current &&
+      lastWorldSculptLockedViewportRef.current &&
+      lastWorldSculptLockedViewportRef.current.docId === doc.id &&
+      Math.abs(lastWorldSculptLockedViewportRef.current.camX - cam.x) < 0.5 &&
+      Math.abs(lastWorldSculptLockedViewportRef.current.camY - cam.y) < 0.5 &&
+      Math.abs(lastWorldSculptLockedViewportRef.current.cellPx - cam.cellPx) < 0.005 &&
+      Math.abs(lastWorldSculptLockedViewportRef.current.dpr - dpr) < 0.01
+        ? lastWorldSculptLockedViewportRef.current
+        : undefined;
+    const lockedSculptVp = activeLandSculpt
+      ? dragRef.current.liveWorldSculptLockedViewport
+      : burstLockedVp;
+
+    if (activeLandSculpt) {
+      const fromIdx = dragRef.current.lastWaterSentIdx ?? 0;
+      const queuedPts = dragRef.current.terrainPoints.slice(fromIdx);
+      let stepDirty: WorldGridDirtyRect | null = null;
+      if (queuedPts.length > 0) {
+        dragRef.current.lastWaterSentIdx = dragRef.current.terrainPoints.length;
+        const stLand = useDocumentStore.getState();
+        const effMode: WorldLandBrushMode =
+          dragRef.current.liveWorldSculptMode ??
+          (dragRef.current.caveEraseHold
+            ? stLand.worldLandMode === "raise"
+              ? "lower"
+              : "raise"
+            : stLand.worldLandMode);
+        stepDirty = stepLiveWorldSculptSession(activeLandSculpt, queuedPts, {
+          mode: effMode,
+          radiusCells: stLand.worldLandRadiusCells,
+          roughness: stLand.worldLandRoughness,
+          strength: stLand.worldLandStrength,
+        });
+      }
+      const pRx0 = lockedSculptVp ? lockedSculptVp.rx0 : Math.max(0, Math.floor(-cam.x));
+      const pRy0 = lockedSculptVp ? lockedSculptVp.ry0 : Math.max(0, Math.floor(-cam.y));
+      const pRx1 = lockedSculptVp
+        ? lockedSculptVp.rx1
+        : Math.min(Math.ceil(mapW), Math.ceil(cw - cam.x));
+      const pRy1 = lockedSculptVp
+        ? lockedSculptVp.ry1
+        : Math.min(Math.ceil(mapH), Math.ceil(ch - cam.y));
+      const pRw = Math.max(1, pRx1 - pRx0);
+      const pRh = Math.max(1, pRy1 - pRy0);
+      const pBufScale = lockedSculptVp
+        ? lockedSculptVp.bufScale
+        : Math.min(dpr, 2048 / Math.max(pRw, pRh));
+      const patchRes = patchActiveWorldPlateForLiveSculpt(
+        doc,
+        assetLookup,
+        activeLandSculpt,
+        stepDirty,
+        {
+          pixelsPerCell: cam.cellPx,
+          dmView: dmViewMode,
+          viewportCells: {
+            minX: pRx0 / cam.cellPx,
+            minY: pRy0 / cam.cellPx,
+            maxX: Math.min(wCells, pRx1 / cam.cellPx),
+            maxY: Math.min(hCells, pRy1 / cam.cellPx),
+            dpr: pBufScale,
+            allowDetailPlate: true,
+          },
+        },
+      );
+      if (patchRes.needsHighQualitySettle) {
+        dragRef.current.liveWorldSculptNeedsSettle = true;
+      }
+    }
+
+    const liveSculptSig = activeLandSculpt
+      ? `ls:${activeLandSculpt.rev}`
+      : `lsr:${liveSculptRollbackRevRef.current}`;
     const contentKey = [
       doc.id,
+      wCells,
+      hCells,
       modeTag,
       dmViewMode ? 1 : 0,
       showVttOverlay ? 1 : 0,
       showScatterOutlines ? 1 : 0,
-      showOnionSkin ? 1 : 0,
+      ghostSig,
       isolateActiveFloor ? 1 : 0,
       sceneSelectedId,
+      excludeSig,
       textureVersion,
+      liveSculptSig,
     ].join("|");
 
     const visMinX = Math.max(0, -cam.x / cam.cellPx);
@@ -1153,9 +2482,21 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     const visMaxY = Math.min(hCells, (ch - cam.y) / cam.cellPx);
 
     let cache = viewportCacheRef.current;
-    const sameContent =
+    const sameSceneDoc =
       cache !== null &&
-      cache.doc === doc &&
+      cache.doc !== null &&
+      (cache.doc === doc ||
+        (cache.doc.id === doc.id &&
+          cache.doc.mode === doc.mode &&
+          cache.doc.canvas === doc.canvas &&
+          cache.doc.levels === doc.levels &&
+          cache.doc.activeLevelId === doc.activeLevelId &&
+          cache.doc.layers === doc.layers &&
+          cache.doc.lighting === doc.lighting &&
+          cache.doc.world === doc.world));
+    const sameContent =
+      sameSceneDoc &&
+      cache !== null &&
       cache.mode === modeTag &&
       cache.contentKey === contentKey;
     const coversVisible =
@@ -1179,23 +2520,30 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       cache !== null &&
       (!cache.interactive || wantInteractive);
 
-    // Case 2: Active scroll-wheel zoom inertia -> instant smooth transform blit of cached viewport!
-    const canFastWheelBlit = sameContent && isWheelZooming && cache !== null;
+    // Case 2: Active scroll-wheel zoom inertia OR pan drag -> instant 0.3ms GPU transform blit of cached viewport + overview backdrop!
+    const canFastCameraBlit = sameContent && (isWheelZooming || isPanning) && cache !== null;
 
-    if (!canReuseExact && !canFastWheelBlit && visMaxX > visMinX && visMaxY > visMinY) {
-      // Case 3: Render overscan-padded viewport buffer at native 1:1 Hi-DPI (capped <= 2048px!)
-      const padX = isActivelyDraggingEdit ? 0 : Math.round(cw * 0.22);
-      const padY = isActivelyDraggingEdit ? 0 : Math.round(ch * 0.22);
-      const rx0 = Math.max(0, Math.floor(-cam.x - padX));
-      const ry0 = Math.max(0, Math.floor(-cam.y - padY));
-      const rx1 = Math.min(Math.ceil(mapW), Math.ceil(cw - cam.x + padX));
-      const ry1 = Math.min(Math.ceil(mapH), Math.ceil(ch - cam.y + padY));
+    if (!canReuseExact && !canFastCameraBlit && visMaxX > visMinX && visMaxY > visMinY) {
+      // Case 3: Render overscan-padded viewport buffer at native 1:1 Hi-DPI (capped <= 2048px, or 1280px during live interactive edits/slider scrubs!)
+      const isFastInteractiveEdit = (isActivelyDraggingEdit || uiScrubbing) && !lockedSculptVp;
+      const padX = isFastInteractiveEdit ? 0 : Math.round(cw * 0.22);
+      const padY = isFastInteractiveEdit ? 0 : Math.round(ch * 0.22);
+      const rx0 = lockedSculptVp ? lockedSculptVp.rx0 : Math.max(0, Math.floor(-cam.x - padX));
+      const ry0 = lockedSculptVp ? lockedSculptVp.ry0 : Math.max(0, Math.floor(-cam.y - padY));
+      const rx1 = lockedSculptVp
+        ? lockedSculptVp.rx1
+        : Math.min(Math.ceil(mapW), Math.ceil(cw - cam.x + padX));
+      const ry1 = lockedSculptVp
+        ? lockedSculptVp.ry1
+        : Math.min(Math.ceil(mapH), Math.ceil(ch - cam.y + padY));
       const rw = Math.max(1, rx1 - rx0);
       const rh = Math.max(1, ry1 - ry0);
-      const maxBufSide = 2048;
-      const bufScale = Math.min(dpr, maxBufSide / Math.max(rw, rh));
-      const bw = Math.max(1, Math.round(rw * bufScale));
-      const bh = Math.max(1, Math.round(rh * bufScale));
+      const maxBufSide = wantInteractive && !lockedSculptVp ? 1280 : 2048;
+      const bufScale = lockedSculptVp
+        ? lockedSculptVp.bufScale
+        : Math.min(dpr, maxBufSide / Math.max(rw, rh));
+      const bw = lockedSculptVp ? lockedSculptVp.bw : Math.max(1, Math.round(rw * bufScale));
+      const bh = lockedSculptVp ? lockedSculptVp.bh : Math.max(1, Math.round(rh * bufScale));
 
       if (!cache) {
         const buf = document.createElement("canvas");
@@ -1234,22 +2582,62 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           renderWorldMapScene(vctx, doc, assetLookup, {
             pixelsPerCell: cam.cellPx,
             dmView: dmViewMode,
+            dmPinDisplayStyle,
+            skipDmNotes: true,
             showVttOverlay,
             showScatterOutlines,
             showOnionSkin,
+            ghostOptions,
             isolateActiveFloor,
             selectedId: sceneSelectedId || null,
             interactive: wantInteractive,
+            liveWorldSculptActive: Boolean(activeLandSculpt),
+            excludeObjectKeys,
+            excludeWorldLabelId,
+            excludeWorldPinId,
             viewportCells: {
               minX: cellX0,
               minY: cellY0,
               maxX: cellX1,
               maxY: cellY1,
               dpr: bufScale,
-              allowDetailPlate: !wantInteractive,
+              allowDetailPlate: !wantInteractive || Boolean(activeLandSculpt) || Boolean(burstLockedVp),
             },
           });
           vctx.restore();
+
+          // Snapshot lightweight full-scene World Atlas composite backdrop for free (0.3ms) whenever full map renders!
+          if (
+            !wantInteractive &&
+            !activeLandSculpt &&
+            cellX0 <= 0.01 &&
+            cellY0 <= 0.01 &&
+            cellX1 >= wCells - 0.01 &&
+            cellY1 >= hCells - 0.01
+          ) {
+            const ovScale = Math.min(1, 1440 / Math.max(bw, bh));
+            const ovW = Math.max(64, Math.round(bw * ovScale));
+            const ovH = Math.max(64, Math.round(bh * ovScale));
+            let ov = worldOverviewCompositeRef.current;
+            if (!ov) {
+              const oc = document.createElement("canvas");
+              oc.width = ovW;
+              oc.height = ovH;
+              ov = { canvas: oc, doc, docId: doc.id, contentKey };
+              worldOverviewCompositeRef.current = ov;
+            } else if (ov.canvas.width !== ovW || ov.canvas.height !== ovH) {
+              ov.canvas.width = ovW;
+              ov.canvas.height = ovH;
+            }
+            const octx = ov.canvas.getContext("2d");
+            if (octx) {
+              octx.clearRect(0, 0, ovW, ovH);
+              octx.drawImage(cache.canvas, 0, 0, bw, bh, 0, 0, ovW, ovH);
+              ov.doc = doc;
+              ov.docId = doc.id;
+              ov.contentKey = contentKey;
+            }
+          }
         } else {
           const effPpc = cam.cellPx * bufScale;
           const cropX = rx0 * bufScale;
@@ -1261,12 +2649,20 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           renderMapScene(vctx, doc, assetLookup, {
             pixelsPerCell: effPpc,
             dmView: dmViewMode,
+            dmPinDisplayStyle,
+            skipDmNotes: true,
             showVttOverlay,
             showScatterOutlines,
             showOnionSkin,
+            ghostOptions,
             isolateActiveFloor,
             selectedId: sceneSelectedId || null,
             interactive: wantInteractive,
+            excludeObjectKeys,
+            excludeWallKeys,
+            excludePortalKeys,
+            excludePathKeys,
+            excludeRoofKeys,
             cropRectPx: { x: cropX, y: cropY, w: bw, h: bh },
             viewportCells: {
               minX: cellX0,
@@ -1294,7 +2690,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
               const oc = document.createElement("canvas");
               oc.width = ovW;
               oc.height = ovH;
-              ov = { canvas: oc, docId: doc.id, contentKey };
+              ov = { canvas: oc, doc, docId: doc.id, contentKey };
               battlemapOverviewRef.current = ov;
             } else if (ov.canvas.width !== ovW || ov.canvas.height !== ovH) {
               ov.canvas.width = ovW;
@@ -1304,6 +2700,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
             if (octx) {
               octx.clearRect(0, 0, ovW, ovH);
               octx.drawImage(cache.canvas, 0, 0, bw, bh, 0, 0, ovW, ovH);
+              ov.doc = doc;
               ov.docId = doc.id;
               ov.contentKey = contentKey;
             }
@@ -1323,8 +2720,50 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       }
     }
 
+    // Optional Under-Map Reference Overlay Pass (zero scene-cache thrash!)
+    const refSurface = activeReferenceOverlay
+      ? ensureReferenceSurface(activeReferenceOverlay.refId)
+      : null;
+    const isRefInteracting =
+      wantInteractive ||
+      dragRef.current.mode === "pan" ||
+      dragRef.current.mode === "ref_curtain" ||
+      dragRef.current.mode === "ref_move" ||
+      dragRef.current.mode === "ref_scale" ||
+      dragRef.current.mode === "ref_rotate";
+    const isAlignPickingRef =
+      referenceAlignState?.step === "refA" || referenceAlignState?.step === "refB";
+    const isAlignPickingMap =
+      referenceAlignState?.step === "mapA" || referenceAlignState?.step === "mapB";
+    const isRefUnderMap = Boolean(
+      activeReferenceOverlay &&
+        !referencePeekHeld &&
+        !referenceAlignState &&
+        activeReferenceOverlay.displayMode === "overlay" &&
+        activeReferenceOverlay.placement === "below" &&
+        refSurface?.status === "ready",
+    );
+    if (isRefUnderMap && activeReferenceOverlay) {
+      drawReferenceOverlayCanvas(ctx, refSurface, activeReferenceOverlay, {
+        cam,
+        viewportPx: { w: cw, h: ch },
+        dpr,
+        interactive: isRefInteracting,
+        peekHeld: false,
+        pass: "under",
+      });
+    }
+
     // Blit cached viewport (and overview backdrop if wheel-zooming out beyond cached overscan!)
-    if (cache && cache.doc === doc && cache.mode === modeTag) {
+    if (cache && (cache.doc === doc || sameSceneDoc) && cache.mode === modeTag) {
+      const dimMapForUnderlay =
+        isRefUnderMap &&
+        activeReferenceOverlay &&
+        (isWorld || !doc.canvas.baseTerrainTransparent);
+      if (dimMapForUnderlay) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0.18, 1 - activeReferenceOverlay.opacity * 0.78);
+      }
       const needsOverviewBackdrop =
         cache.cellX0 > visMinX + 0.01 ||
         cache.cellY0 > visMinY + 0.01 ||
@@ -1332,13 +2771,42 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         cache.cellY1 < visMaxY - 0.01;
       if (needsOverviewBackdrop) {
         if (isWorld) {
-          const ovCanvas = getCachedWorldOverviewCanvas();
-          if (ovCanvas) {
-            drawCanvasCroppedToScreen(ctx, ovCanvas, cam.x, cam.y, mapW, mapH, cw, ch);
+          const wOv = worldOverviewCompositeRef.current;
+          const sameWorldOverviewDoc =
+            wOv !== null &&
+            wOv.doc !== null &&
+            (wOv.doc === doc ||
+              (wOv.doc.id === doc.id &&
+                wOv.doc.mode === doc.mode &&
+                wOv.doc.canvas === doc.canvas &&
+                wOv.doc.levels === doc.levels &&
+                wOv.doc.activeLevelId === doc.activeLevelId &&
+                wOv.doc.layers === doc.layers &&
+                wOv.doc.lighting === doc.lighting &&
+                wOv.doc.world === doc.world));
+          if (wOv && sameWorldOverviewDoc && wOv.docId === doc.id && wOv.contentKey === contentKey) {
+            drawCanvasCroppedToScreen(ctx, wOv.canvas, cam.x, cam.y, mapW, mapH, cw, ch);
+          } else {
+            const ovCanvas = getCachedWorldOverviewCanvas();
+            if (ovCanvas) {
+              drawCanvasCroppedToScreen(ctx, ovCanvas, cam.x, cam.y, mapW, mapH, cw, ch);
+            }
           }
         } else {
           const ov = battlemapOverviewRef.current;
-          if (ov && ov.docId === doc.id) {
+          const sameOverviewDoc =
+            ov !== null &&
+            ov.doc !== null &&
+            (ov.doc === doc ||
+              (ov.doc.id === doc.id &&
+                ov.doc.mode === doc.mode &&
+                ov.doc.canvas === doc.canvas &&
+                ov.doc.levels === doc.levels &&
+                ov.doc.activeLevelId === doc.activeLevelId &&
+                ov.doc.layers === doc.layers &&
+                ov.doc.lighting === doc.lighting &&
+                ov.doc.world === doc.world));
+          if (ov && sameOverviewDoc && ov.docId === doc.id && ov.contentKey === contentKey) {
             drawCanvasCroppedToScreen(ctx, ov.canvas, cam.x, cam.y, mapW, mapH, cw, ch);
           }
         }
@@ -1348,29 +2816,311 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       const destW = (cache.cellX1 - cache.cellX0) * cam.cellPx;
       const destH = (cache.cellY1 - cache.cellY0) * cam.cellPx;
       drawCanvasCroppedToScreen(ctx, cache.canvas, destX, destY, destW, destH, cw, ch);
+      if (dimMapForUnderlay) {
+        ctx.restore();
+      }
     }
 
-    // Live 60 FPS fluid terrain brush or crimson erase-brush preview while dragging
+    // Zero-Lag 60 FPS Transient Drag Composite (draws dragged prop(s), World Label, or World Pin directly over frozen backdrop!)
+    if (livePreview) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(cam.x, cam.y, mapW, mapH);
+      ctx.clip();
+      ctx.translate(cam.x, cam.y);
+      if (livePreview.kind === "object") {
+        const srcLayer = doc.layers.find((l) => l.id === livePreview.layerId);
+        const srcObj = srcLayer?.objects?.find((o) => o.id === livePreview.id);
+        if (srcLayer && srcObj) {
+          const previewObj = {
+            ...srcObj,
+            x: livePreview.x,
+            y: livePreview.y,
+            widthCells: livePreview.widthCells,
+            heightCells: livePreview.heightCells,
+            rotationRad: livePreview.rotationRad,
+            ...("morph" in livePreview ? { morph: livePreview.morph } : {}),
+          };
+          if (isWorld) {
+            drawWorldSymbol(
+              ctx,
+              previewObj,
+              srcLayer.opacity,
+              srcLayer.blendMode || "normal",
+              cam.cellPx,
+              assetLookup,
+              false,
+              true,
+            );
+          } else {
+            drawObjectStamp(
+              ctx,
+              previewObj,
+              cam.cellPx,
+              srcLayer.opacity,
+              assetLookup,
+              true,
+              false,
+              true,
+            );
+          }
+        }
+      } else if (livePreview.kind === "multi_objects") {
+        const byLayer = new Map<string, Set<string>>();
+        for (const it of livePreview.items) {
+          let set = byLayer.get(it.layerId);
+          if (!set) {
+            set = new Set();
+            byLayer.set(it.layerId, set);
+          }
+          set.add(it.id);
+        }
+        for (const lyr of doc.layers) {
+          const ids = byLayer.get(lyr.id);
+          if (!ids || !lyr.visible || !lyr.objects?.length) continue;
+          for (const o of lyr.objects) {
+            if (!ids.has(o.id)) continue;
+            const shifted = { ...o, ...applyGroupTransformToObject(o, livePreview) };
+            if (isWorld) {
+              drawWorldSymbol(
+                ctx,
+                shifted,
+                lyr.opacity,
+                lyr.blendMode || "normal",
+                cam.cellPx,
+                assetLookup,
+                false,
+                true,
+              );
+            } else {
+              drawObjectStamp(
+                ctx,
+                shifted,
+                cam.cellPx,
+                lyr.opacity,
+                assetLookup,
+                true,
+                false,
+                true,
+              );
+            }
+          }
+        }
+      } else if (livePreview.kind === "wall") {
+        const srcLayer = doc.layers.find((l) => l.id === livePreview.layerId);
+        const srcWall = srcLayer?.walls?.find((w) => w.id === livePreview.id);
+        if (srcLayer && srcWall) {
+          const previewWall = {
+            ...srcWall,
+            points: livePreview.points,
+            ...(livePreview.segmentCurves !== undefined ? { segmentCurves: livePreview.segmentCurves } : {}),
+            ...(livePreview.curved !== undefined ? { curved: livePreview.curved } : {}),
+          };
+          const liveClip = {
+            x0: Math.max(0, -cam.x),
+            y0: Math.max(0, -cam.y),
+            x1: Math.min(mapW, cw - cam.x),
+            y1: Math.min(mapH, ch - cam.y),
+          };
+          // If this wall owns a linked floor fill, draw a subtle gold footprint cue showing where the floor will auto-sync on drop
+          const hasLinkedFloor = doc.layers.some(
+            (l) =>
+              l.kind === "terrain" &&
+              l.levelId === srcLayer.levelId &&
+              l.terrainStrokes?.some((s) => s.sourceWallId === srcWall.id && !s.erase),
+          );
+          if (hasLinkedFloor && previewWall.closed && previewWall.points.length >= 3) {
+            const fPts = sampleWallPoints(previewWall, 10);
+            if (fPts.length >= 3) {
+              ctx.save();
+              ctx.fillStyle = "rgba(229, 169, 60, 0.14)";
+              ctx.beginPath();
+              ctx.moveTo(fPts[0].x * cam.cellPx, fPts[0].y * cam.cellPx);
+              for (let fi = 1; fi < fPts.length; fi++) {
+                ctx.lineTo(fPts[fi].x * cam.cellPx, fPts[fi].y * cam.cellPx);
+              }
+              ctx.closePath();
+              ctx.fill();
+              ctx.restore();
+            }
+          }
+          // Compute live synced portals riding along this moving/curving wall so BOTH the
+          // masonry cutout AND the doors/windows glide together smoothly at 60 FPS!
+          const allFloorWalls = doc.layers.flatMap((l) =>
+            l.kind === "walls" && l.levelId === srcLayer.levelId ? (l.walls ?? []) : [],
+          );
+          const insertedIdx = livePreview.insertedVertex
+            ? livePreview.activeVertexIndex
+            : undefined;
+          const liveWallPortalsForCutout: PortalNode[] = [];
+          const liveMovingPortalsToDraw: Array<{ portal: PortalNode; opacity: number }> = [];
+          for (const lyr of doc.layers) {
+            if (lyr.kind !== "walls" || lyr.levelId !== srcLayer.levelId || !lyr.portals?.length) {
+              continue;
+            }
+            if (lyr.locked) {
+              if (lyr.id === srcLayer.id) liveWallPortalsForCutout.push(...lyr.portals);
+              continue;
+            }
+            const hosted = findAttachedWallPortals(srcWall, lyr.portals, allFloorWalls);
+            const hostedIdSet = new Set(hosted.map((hp) => hp.id));
+            const synced =
+              hosted.length > 0
+                ? syncPortalsForWallEdit(srcWall, previewWall, lyr.portals, {
+                    allWalls: allFloorWalls,
+                    insertedVertexIndex: insertedIdx,
+                  })
+                : null;
+            const effectiveList = synced ? synced.portals : lyr.portals;
+            for (const ep of effectiveList) {
+              if (hostedIdSet.has(ep.id)) {
+                liveWallPortalsForCutout.push(ep);
+                liveMovingPortalsToDraw.push({ portal: ep, opacity: lyr.opacity });
+              } else if (lyr.id === srcLayer.id) {
+                liveWallPortalsForCutout.push(ep);
+              }
+            }
+          }
+          drawSingleWall(
+            ctx,
+            previewWall,
+            liveWallPortalsForCutout,
+            cam.cellPx,
+            srcLayer.opacity,
+            assetLookup,
+            liveClip,
+          );
+          for (const { portal, opacity } of liveMovingPortalsToDraw) {
+            drawSinglePortal(ctx, portal, cam.cellPx, opacity, assetLookup, false);
+          }
+        }
+      } else if (livePreview.kind === "path") {
+        const srcLayer = doc.layers.find((l) => l.id === livePreview.layerId);
+        const srcPath = srcLayer?.paths?.find((p) => p.id === livePreview.id);
+        if (srcLayer && srcPath) {
+          const previewPath = {
+            ...srcPath,
+            points: livePreview.points,
+            ...(livePreview.segmentCurves !== undefined ? { segmentCurves: livePreview.segmentCurves } : {}),
+            ...(livePreview.curved !== undefined ? { curved: livePreview.curved } : {}),
+          };
+          const liveClip = {
+            x0: Math.max(0, -cam.x),
+            y0: Math.max(0, -cam.y),
+            x1: Math.min(mapW, cw - cam.x),
+            y1: Math.min(mapH, ch - cam.y),
+          };
+          drawSinglePath(
+            ctx,
+            previewPath,
+            cam.cellPx,
+            srcLayer.opacity,
+            assetLookup,
+            liveClip,
+            true,
+          );
+        }
+      } else if (livePreview.kind === "roof") {
+        const srcLayer = doc.layers.find((l) => l.id === livePreview.layerId);
+        const srcRoof = srcLayer?.roofs?.find((r) => r.id === livePreview.id);
+        if (srcLayer && srcRoof) {
+          const previewRoof = {
+            ...srcRoof,
+            points: livePreview.points,
+            ...(livePreview.segmentCurves !== undefined ? { segmentCurves: livePreview.segmentCurves } : {}),
+            ...(livePreview.curved !== undefined ? { curved: livePreview.curved } : {}),
+            ...(livePreview.widthCells !== undefined ? { widthCells: livePreview.widthCells } : {}),
+          };
+          drawRoofStructure(
+            ctx,
+            previewRoof,
+            cam.cellPx,
+            srcLayer.opacity,
+            assetLookup,
+            { minX: visMinX, minY: visMinY, maxX: visMaxX, maxY: visMaxY, dpr: 1 },
+            true,
+          );
+        }
+      } else if (livePreview.kind === "world_label" && doc.world) {
+        const srcLbl = doc.world.labels.find((l) => l.id === livePreview.id);
+        if (srcLbl) {
+          const ownerId = resolveWorldLabelLayerId(doc, srcLbl, doc.activeLevelId);
+          const ownerLayer = ownerId ? doc.layers.find((l) => l.id === ownerId) : null;
+          drawWorldLabel(
+            ctx,
+            {
+              ...srcLbl,
+              x: livePreview.x,
+              y: livePreview.y,
+              rotationDeg: livePreview.rotationDeg ?? srcLbl.rotationDeg,
+            },
+            doc.world,
+            cam.cellPx,
+            false,
+            false,
+            ownerLayer?.opacity ?? 1,
+            ownerLayer?.blendMode ?? "normal",
+          );
+        }
+      } else if (livePreview.kind === "world_pin" && doc.world) {
+        const srcPin = doc.world.subMapPins.find((p) => p.id === livePreview.id);
+        if (srcPin) {
+          drawSingleWorldSubMapPin(
+            ctx,
+            { ...srcPin, x: livePreview.x, y: livePreview.y },
+            cam.cellPx,
+            true,
+          );
+        }
+      }
+      ctx.restore();
+    }
+
+    // Above-Map Reference Overlay Pass (Overlay Above · Split-Curtain Wipe · Diff Glow · Hold Peek · Align Target Spotlight)
+    if (activeReferenceOverlay && refSurface?.status === "ready") {
+      drawReferenceOverlayCanvas(ctx, refSurface, activeReferenceOverlay, {
+        cam,
+        viewportPx: { w: cw, h: ch },
+        dpr,
+        interactive: isRefInteracting,
+        peekHeld: referencePeekHeld,
+        forceOverlayMode: Boolean(referenceAlignState),
+        opacityOverride: isAlignPickingRef ? 0.78 : isAlignPickingMap ? 0.16 : undefined,
+        pass: "over",
+        curtainHovered: hoveredCurtain,
+        curtainDragging: dragRef.current.mode === "ref_curtain",
+      });
+    }
+
+    // Live 60 FPS O(1) incremental Battlemap terrain brush or crimson erase-brush preview!
     if (dragRef.current.mode === "terrain" && dragRef.current.terrainPoints.length > 0) {
       const st = useDocumentStore.getState();
+      const pts = dragRef.current.terrainPoints;
+      const rPx = Math.max(4, st.brushRadiusCells * cam.cellPx);
+      const toTerrainScr = (pt: Point2D): Point2D => ({
+        x: cam.x + pt.x * cam.cellPx,
+        y: cam.y + pt.y * cam.cellPx,
+      });
+      const tip = toTerrainScr(pts[pts.length - 1]);
+
       if (st.terrainMode === "erase") {
         ctx.save();
         ctx.beginPath();
         ctx.rect(cam.x, cam.y, mapW, mapH);
         ctx.clip();
         ctx.strokeStyle = "rgba(248, 113, 113, 0.42)";
-        ctx.lineWidth = Math.max(4, st.brushRadiusCells * cam.cellPx * 2);
+        ctx.lineWidth = rPx * 2;
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
         ctx.beginPath();
-        dragRef.current.terrainPoints.forEach((pt, idx) => {
+        pts.forEach((pt, idx) => {
           const sx = cam.x + pt.x * cam.cellPx;
           const sy = cam.y + pt.y * cam.cellPx;
           if (idx === 0) ctx.moveTo(sx, sy);
           else ctx.lineTo(sx, sy);
         });
-        if (dragRef.current.terrainPoints.length === 1) {
-          const p0 = dragRef.current.terrainPoints[0];
+        if (pts.length === 1) {
+          const p0 = pts[0];
           ctx.lineTo(cam.x + p0.x * cam.cellPx + 0.5, cam.y + p0.y * cam.cellPx);
         }
         ctx.stroke();
@@ -1381,47 +3131,104 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         if (liveTileCacheRef.current.cellPx !== roundedCellPx) {
           liveTileCacheRef.current = { cellPx: roundedCellPx, cache: new Map() };
         }
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(cam.x, cam.y, mapW, mapH);
-        ctx.clip();
-        ctx.translate(cam.x, cam.y);
-        drawUnifiedTerrainGroup(
-          ctx,
-          [
+        const bufW = Math.max(1, Math.round(cw));
+        const bufH = Math.max(1, Math.round(ch));
+        if (!liveTerrainMaskRef.current) liveTerrainMaskRef.current = document.createElement("canvas");
+        if (!liveTerrainFillRef.current) liveTerrainFillRef.current = document.createElement("canvas");
+        const maskCan = liveTerrainMaskRef.current;
+        const fillCan = liveTerrainFillRef.current;
+        let resized = false;
+        if (maskCan.width !== bufW || maskCan.height !== bufH) {
+          maskCan.width = bufW;
+          maskCan.height = bufH;
+          resized = true;
+        }
+        if (fillCan.width !== bufW || fillCan.height !== bufH) {
+          fillCan.width = bufW;
+          fillCan.height = bufH;
+        }
+        const mctx = maskCan.getContext("2d");
+        const fctx = fillCan.getContext("2d");
+        if (mctx && fctx) {
+          let startIdx = dragRef.current.lastTerrainPreviewIdx ?? 0;
+          if (resized || startIdx <= 0 || startIdx > pts.length) {
+            mctx.setTransform(1, 0, 0, 1, 0, 0);
+            mctx.clearRect(0, 0, bufW, bufH);
+            startIdx = 0;
+          }
+          if (startIdx === 0) {
+            stampTerrainLiveMaskSegment(mctx, pts[0], pts[0], toTerrainScr, rPx, st.brushSoftness);
+            startIdx = 1;
+          }
+          for (let i = startIdx; i < pts.length; i++) {
+            stampTerrainLiveMaskSegment(mctx, pts[i - 1], pts[i], toTerrainScr, rPx, st.brushSoftness);
+          }
+          dragRef.current.lastTerrainPreviewIdx = pts.length;
+
+          const patRes = getTerrainPreviewPattern(
+            fctx,
+            terrainAsset,
+            cam.cellPx,
+            assetLookup,
+            liveTileCacheRef.current.cache,
             {
-              id: "live-preview",
-              assetId: terrainAsset,
-              points: dragRef.current.terrainPoints,
-              radiusCells: st.brushRadiusCells,
-              opacity: st.brushOpacity,
-              softness: st.brushSoftness,
-              continuous: true,
-              rotationDeg: st.terrainRotationDeg || undefined,
-              slopeShade: st.terrainSlopeShade > 0.02 ? st.terrainSlopeShade : undefined,
               textureScale:
                 Math.abs(st.terrainTextureScale - 1) > 0.01 ? st.terrainTextureScale : undefined,
+              rotationDeg: st.terrainRotationDeg || undefined,
               recolor: st.toolRecolors.terrain.enabled
                 ? { ...st.toolRecolors.terrain }
                 : undefined,
             },
-          ],
-          cam.cellPx,
-          0.84,
-          assetLookup,
-          liveTileCacheRef.current.cache,
-          mapW,
-          mapH,
-          {
-            x0: Math.max(0, -cam.x),
-            y0: Math.max(0, -cam.y),
-            x1: Math.min(mapW, cw - cam.x),
-            y1: Math.min(mapH, ch - cam.y),
-          },
-          true,
-        );
-        ctx.restore();
+          );
+          if (patRes) {
+            fctx.setTransform(1, 0, 0, 1, 0, 0);
+            fctx.globalCompositeOperation = "source-over";
+            fctx.clearRect(0, 0, bufW, bufH);
+            if (typeof DOMMatrix !== "undefined" && typeof patRes.pattern.setTransform === "function") {
+              let m = new DOMMatrix().translate(cam.x, cam.y);
+              if (st.terrainRotationDeg) m = m.rotate(st.terrainRotationDeg);
+              if (Math.abs(patRes.patRatio - 1) > 0.004) m = m.scale(patRes.patRatio, patRes.patRatio);
+              patRes.pattern.setTransform(m);
+            }
+            fctx.fillStyle = patRes.pattern;
+            fctx.fillRect(0, 0, bufW, bufH);
+            fctx.globalCompositeOperation = "destination-in";
+            fctx.drawImage(maskCan, 0, 0);
+            fctx.globalCompositeOperation = "source-over";
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(cam.x, cam.y, mapW, mapH);
+            ctx.clip();
+            ctx.globalAlpha = Math.max(0.1, Math.min(0.96, st.brushOpacity * 0.92));
+            ctx.drawImage(fillCan, 0, 0);
+            ctx.restore();
+          }
+        }
       }
+
+      // Compact floating live terrain paint telemetry pill
+      const matName =
+        st.terrainMode === "erase"
+          ? "Erasing Terrain"
+          : `Painting ${assetLookup.get(st.activeTerrainAssetId || "terrain/berlin_wet_cobble.png")?.displayName ?? "Terrain"} · ${Math.round(st.brushOpacity * 100)}%`;
+      ctx.save();
+      ctx.font = "600 10.5px JetBrains Mono, monospace";
+      const tw = ctx.measureText(matName).width + 14;
+      const bx = tip.x - tw / 2;
+      const by = Math.max(12, tip.y - rPx - 26);
+      ctx.fillStyle = "rgba(15, 18, 26, 0.88)";
+      ctx.strokeStyle = st.terrainMode === "erase" ? "#FB7185" : "rgba(242, 197, 106, 0.85)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, tw, 18, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = st.terrainMode === "erase" ? "#FFE4E6" : "#F8FAFC";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(matName, tip.x, by + 9);
+      ctx.restore();
     }
 
     // Crisp outer studio border (skip when zoomed inside the map interior!)
@@ -1436,20 +3243,60 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       y: cam.y + pt.y * cam.cellPx,
     });
 
+    const drawDragHudPill = (tag: string, anchorX: number, anchorY: number) => {
+      ctx.save();
+      ctx.font = "600 11px JetBrains Mono, monospace";
+      const tw = ctx.measureText(tag).width + 16;
+      const clampedX = Math.max(8, Math.min(cw - tw - 8, anchorX - tw / 2));
+      const clampedY = Math.max(8, Math.min(ch - 30, anchorY));
+      ctx.fillStyle = "rgba(18, 20, 26, 0.94)";
+      ctx.strokeStyle = "#E5A93C";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(clampedX, clampedY, tw, 22, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#FDE68A";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(tag, clampedX + tw / 2, clampedY + 11);
+      ctx.restore();
+    };
+
+    const fmtSignedSq = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}`;
+
     // Draw crisp screen-space interactive Rotation & 4-Corner Scale Handles for selected Object!
     if (selection && selection.kind === "object") {
       const selLayer = doc.layers.find((l) => l.id === selection.layerId);
       const selObj = selLayer?.objects?.find((o) => o.id === selection.id);
       if (selObj) {
-        const center = toScreen({ x: selObj.x, y: selObj.y });
-        const hw = (selObj.widthCells * cam.cellPx) / 2;
-        const hh = (selObj.heightCells * cam.cellPx) / 2;
+        const liveObj =
+          livePreview?.kind === "object" &&
+          livePreview.layerId === selection.layerId &&
+          livePreview.id === selection.id
+            ? livePreview
+            : null;
+        const effX = liveObj ? liveObj.x : selObj.x;
+        const effY = liveObj ? liveObj.y : selObj.y;
+        const effW = liveObj ? liveObj.widthCells : selObj.widthCells;
+        const effH = liveObj ? liveObj.heightCells : selObj.heightCells;
+        const effRot = liveObj ? liveObj.rotationRad : selObj.rotationRad;
+        const effMorph = liveObj && "morph" in liveObj ? liveObj.morph : selObj.morph;
+        const effMorphShape = { widthCells: effW, heightCells: effH, morph: effMorph };
+        const showMorphHandle =
+          !selObj.locked &&
+          (hasActiveObjectMorph(effMorphShape) ||
+            activeMorphObjectId === selObj.id ||
+            dragRef.current.mode === "obj_morph");
+        const center = toScreen({ x: effX, y: effY });
+        const hw = (effW * cam.cellPx) / 2;
+        const hh = (effH * cam.cellPx) / 2;
         const pad = 5;
         const stalkLen = 24;
 
         ctx.save();
         ctx.translate(center.x, center.y);
-        ctx.rotate(selObj.rotationRad);
+        ctx.rotate(effRot);
 
         // Crisp gold dashed selection frame
         ctx.strokeStyle = "#E5A93C";
@@ -1493,35 +3340,95 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           ctx.fillRect(cx - hs, cy - hs, hs * 2, hs * 2);
           ctx.strokeRect(cx - hs, cy - hs, hs * 2, hs * 2);
         }
+
+        // Movable Purple Center Morph Point + Spine / Pull Vector Guide!
+        if (showMorphHandle) {
+          const sx = selObj.flipX ? -1 : 1;
+          const sy = selObj.flipY ? -1 : 1;
+          const guide = getObjectMorphGuideLocal(effMorphShape, 18);
+          const hx = guide.handle.x * sx * cam.cellPx;
+          const hy = guide.handle.y * sy * cam.cellPx;
+          const isMorphDrag = dragRef.current.mode === "obj_morph";
+
+          // Subtle curved spine (Bend) or displacement vector (Pull) guide
+          if (guide.spine.length >= 2) {
+            ctx.save();
+            ctx.strokeStyle = isMorphDrag
+              ? "rgba(216, 180, 254, 0.92)"
+              : "rgba(192, 132, 252, 0.72)";
+            ctx.lineWidth = isMorphDrag ? 2 : 1.5;
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            guide.spine.forEach((pt, idx) => {
+              const px = pt.x * sx * cam.cellPx;
+              const py = pt.y * sy * cam.cellPx;
+              if (idx === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            });
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.restore();
+          }
+
+          // Anchor center reference dot when morphed away from origin
+          if (Math.hypot(hx, hy) > 3) {
+            ctx.fillStyle = "rgba(192, 132, 252, 0.42)";
+            ctx.strokeStyle = "rgba(18, 20, 26, 0.75)";
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+
+          // Glowing Purple Center Morph Handle (matches Wall/Path curve handle language!)
+          const mr = isMorphDrag ? 8.5 : 7;
+          ctx.fillStyle = isMorphDrag ? "#E9D5FF" : "#C084FC";
+          ctx.strokeStyle = "#12141A";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(hx, hy, mr, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#FFFFFF";
+          ctx.beginPath();
+          ctx.arc(hx, hy, isMorphDrag ? 2.8 : 2.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.restore();
 
-        // Live Angle / Dimension HUD pill while rotating or scaling!
-        if (dragRef.current.mode === "obj_rotate" || dragRef.current.mode === "obj_scale") {
-          const deg = Math.round((((selObj.rotationRad * 180) / Math.PI) % 360 + 360) % 360);
+        // Live Move / Angle / Dimension / Morph HUD pill while transforming!
+        if (dragRef.current.mode === "move" && liveObj) {
+          const ddx = liveObj.x - liveObj.origX;
+          const ddy = liveObj.y - liveObj.origY;
+          const tag = `X ${liveObj.x.toFixed(1)}, Y ${liveObj.y.toFixed(1)} · Δ ${fmtSignedSq(ddx)}, ${fmtSignedSq(ddy)} sq · Alt Free · Esc Cancel`;
+          drawDragHudPill(tag, center.x, center.y - Math.max(hw, hh) - 44);
+        } else if (dragRef.current.mode === "obj_morph" && liveObj) {
+          const modeLabel =
+            (effMorph?.mode ?? dragRef.current.origMorph?.mode ?? "bend") === "pull"
+              ? "Elastic Pull"
+              : `Bend Arch (${resolveObjectMorphAxis(effMorphShape).toUpperCase()})`;
+          const pct = effMorph ? Math.round(Math.hypot(effMorph.dx, effMorph.dy) * 100) : 0;
+          const extra = liveObj.morphClamped
+            ? "Max clean morph"
+            : (effMorph?.mode ?? "bend") === "bend"
+              ? "Shift symmetric · Alt+Click reset"
+              : "Alt+Click reset";
+          const tag =
+            pct === 0
+              ? `${modeLabel} · Flat (0%) · Esc Cancel`
+              : `${modeLabel} · ${pct}% · ${extra} · Esc Cancel`;
+          drawDragHudPill(tag, center.x, center.y - Math.max(hw, hh) - 46);
+        } else if (dragRef.current.mode === "obj_rotate" || dragRef.current.mode === "obj_scale") {
+          const deg = Math.round((((effRot * 180) / Math.PI) % 360 + 360) % 360);
           const isStretching = Boolean(dragRef.current.isStretching);
           const tag =
             dragRef.current.mode === "obj_rotate"
-              ? `${deg}° · Hold Shift for 15° snap`
+              ? `${deg}° · Shift 15° Snap · Esc Cancel`
               : isStretching
-                ? `${selObj.widthCells.toFixed(1)} × ${selObj.heightCells.toFixed(1)} sq · FREE STRETCH (Shift)`
-                : `${selObj.widthCells.toFixed(1)} × ${selObj.heightCells.toFixed(1)} sq · Ratio Locked (Hold Shift to stretch)`;
-          ctx.save();
-          ctx.font = "600 11px JetBrains Mono, monospace";
-          const tw = ctx.measureText(tag).width + 16;
-          const bx = center.x - tw / 2;
-          const by = center.y - Math.max(hw, hh) - 46;
-          ctx.fillStyle = "rgba(18, 20, 26, 0.94)";
-          ctx.strokeStyle = "#E5A93C";
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.roundRect(bx, by, tw, 22, 5);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = "#FDE68A";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(tag, center.x, by + 11);
-          ctx.restore();
+                ? `${effW.toFixed(1)} × ${effH.toFixed(1)} sq · FREE STRETCH (Shift) · Esc Cancel`
+                : `${effW.toFixed(1)} × ${effH.toFixed(1)} sq · Ratio Locked (Shift stretches) · Esc Cancel`;
+          drawDragHudPill(tag, center.x, center.y - Math.max(hw, hh) - 46);
         }
       }
     }
@@ -1538,8 +3445,41 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         selection.kind === "world_region")
     ) {
       const selLayer = doc.layers.find((l) => l.id === selection.layerId);
-      const selRoof = selection.kind === "roof" ? selLayer?.roofs?.find((r) => r.id === selection.id) : null;
-      const curveEnt = resolveCurveEditableEntity(doc, selection);
+      const liveVec =
+        livePreview &&
+        (livePreview.kind === "wall" ||
+          livePreview.kind === "path" ||
+          livePreview.kind === "roof") &&
+        livePreview.layerId === selection.layerId &&
+        livePreview.id === selection.id
+          ? livePreview
+          : null;
+      const baseSelRoof =
+        selection.kind === "roof" ? selLayer?.roofs?.find((r) => r.id === selection.id) : null;
+      const selRoof =
+        baseSelRoof && liveVec && liveVec.kind === "roof"
+          ? {
+              ...baseSelRoof,
+              points: liveVec.points,
+              ...(liveVec.segmentCurves !== undefined
+                ? { segmentCurves: liveVec.segmentCurves }
+                : {}),
+              ...(liveVec.curved !== undefined ? { curved: liveVec.curved } : {}),
+              ...(liveVec.widthCells !== undefined ? { widthCells: liveVec.widthCells } : {}),
+            }
+          : baseSelRoof;
+      const baseCurveEnt = resolveCurveEditableEntity(doc, selection);
+      const curveEnt =
+        baseCurveEnt && liveVec
+          ? {
+              ...baseCurveEnt,
+              points: liveVec.points,
+              ...(liveVec.segmentCurves !== undefined
+                ? { segmentCurves: liveVec.segmentCurves }
+                : {}),
+              ...(liveVec.curved !== undefined ? { curved: liveVec.curved } : {}),
+            }
+          : baseCurveEnt;
       const pts = curveEnt ? curveEnt.points : selRoof ? selRoof.points : null;
       const closed = curveEnt ? curveEnt.closed : false;
 
@@ -1566,22 +3506,36 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           }
         }
 
+        const isWorldTrailSel = selection.kind === "world_trail";
+        const hideChromeForScrub =
+          uiScrubbing &&
+          (isWorldTrailSel ||
+            selection.kind === "world_river" ||
+            selection.kind === "world_region" ||
+            selection.kind === "path");
+
         // Crisp gold selection outline along the wall, line, roof ridge, water, or world shape
-        ctx.strokeStyle = "#E5A93C";
-        ctx.lineWidth = 2.6;
-        ctx.setLineDash([7, 4]);
-        ctx.beginPath();
-        tracePts.forEach((p, idx) => {
-          const s = toScreen(p);
-          if (idx === 0) ctx.moveTo(s.x, s.y);
-          else ctx.lineTo(s.x, s.y);
-        });
-        if (closed && tracePts.length > 2) ctx.closePath();
-        ctx.stroke();
-        ctx.setLineDash([]);
+        // Hidden while actively scrubbing style sliders so true trail width/dots/dashes remain 100% unobstructed!
+        if (!hideChromeForScrub) {
+          ctx.save();
+          if (isWorldTrailSel) ctx.globalAlpha = 0.52;
+          ctx.strokeStyle = "#E5A93C";
+          ctx.lineWidth = isWorldTrailSel ? 1.5 : 2.6;
+          ctx.setLineDash([7, 4]);
+          ctx.beginPath();
+          tracePts.forEach((p, idx) => {
+            const s = toScreen(p);
+            if (idx === 0) ctx.moveTo(s.x, s.y);
+            else ctx.lineTo(s.x, s.y);
+          });
+          if (closed && tracePts.length > 2) ctx.closePath();
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
 
         // Unified Per-Section Curve/Midpoint handles across Walls, Lines, Roofs (non-cone), Water & World shapes!
-        if (curveEnt) {
+        if (curveEnt && !hideChromeForScrub) {
           const segCount = getWallSegmentCount(curveEnt.points, curveEnt.closed);
           const effectiveCurves = convertLegacyWallCurveToSegments(curveEnt);
           const activeFocusIdx =
@@ -1596,8 +3550,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
             const fb = curveEnt.points[(activeFocusIdx + 1) % curveEnt.points.length];
             const focusPts = sampleWallSegmentArc(fa, fb, effectiveCurves[activeFocusIdx], 12);
             ctx.save();
-            ctx.strokeStyle = "rgba(34, 211, 238, 0.36)";
-            ctx.lineWidth = 7.5;
+            ctx.strokeStyle = isWorldTrailSel ? "rgba(34, 211, 238, 0.24)" : "rgba(34, 211, 238, 0.36)";
+            ctx.lineWidth = isWorldTrailSel ? 4.5 : 7.5;
             ctx.lineCap = "round";
             ctx.beginPath();
             focusPts.forEach((p, idx) => {
@@ -1606,8 +3560,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
               else ctx.lineTo(s.x, s.y);
             });
             ctx.stroke();
-            ctx.strokeStyle = "#22D3EE";
-            ctx.lineWidth = 2.6;
+            ctx.strokeStyle = isWorldTrailSel ? "rgba(34, 211, 238, 0.65)" : "#22D3EE";
+            ctx.lineWidth = isWorldTrailSel ? 1.5 : 2.6;
             ctx.stroke();
             ctx.restore();
           }
@@ -1687,9 +3641,13 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
             const db = curveEnt.points[(di + 1) % curveEnt.points.length];
             const dInfo = getWallSegmentArcInfo(da, db, effectiveCurves[di]);
             const dScr = toScreen(dInfo.apex);
+            const syncTag =
+              liveSyncedWallPortalCount > 0
+                ? ` · ${liveSyncedWallPortalCount} door${liveSyncedWallPortalCount === 1 ? "" : "s"} synced`
+                : "";
             const tag = dInfo.curved
-              ? `${curveEnt.noun} ${di + 1} · ${dInfo.sweepDeg}° Arc · R ${dInfo.radius.toFixed(1)} sq${shiftDown ? " (Snap)" : " · Shift = 90°/180°"}`
-              : `${curveEnt.noun} ${di + 1} · Straight (Flat)`;
+              ? `${curveEnt.noun} ${di + 1} · ${dInfo.sweepDeg}° Arc · R ${dInfo.radius.toFixed(1)} sq${syncTag}${shiftDown ? " (Snap)" : " · Shift = 90°/180°"} · Esc Cancel`
+              : `${curveEnt.noun} ${di + 1} · Straight (Flat)${syncTag} · Esc Cancel`;
             ctx.save();
             ctx.font = "600 11px JetBrains Mono, monospace";
             const tw = ctx.measureText(tag).width + 16;
@@ -1710,19 +3668,68 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         }
 
         // Draggable gold vertex handles at every control point
-        for (const p of pts) {
+        for (let vi = 0; vi < pts.length; vi++) {
+          const p = pts[vi];
           const s = toScreen(p);
-          ctx.fillStyle = "#12141A";
-          ctx.strokeStyle = "#E5A93C";
-          ctx.lineWidth = 2.5;
+          const isActiveVtx =
+            dragRef.current.mode === "vertex" &&
+            liveVec?.activeVertexIndex === vi;
+          ctx.fillStyle = isActiveVtx ? "#E5A93C" : "#12141A";
+          ctx.strokeStyle = isActiveVtx ? "#FEF08A" : "#E5A93C";
+          ctx.lineWidth = isActiveVtx ? 2.8 : 2.5;
           ctx.beginPath();
-          ctx.arc(s.x, s.y, 6.2, 0, Math.PI * 2);
+          ctx.arc(s.x, s.y, isActiveVtx ? 7.2 : 6.2, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
-          ctx.fillStyle = "#FDE68A";
+          ctx.fillStyle = isActiveVtx ? "#12141A" : "#FDE68A";
           ctx.beginPath();
           ctx.arc(s.x, s.y, 2.2, 0, Math.PI * 2);
           ctx.fill();
+        }
+
+        // Live 60 FPS Coordinate / Delta HUD pill for Vertex & Whole-Wall / Path / Roof Moves!
+        if (
+          dragRef.current.mode === "vertex" &&
+          liveVec &&
+          liveVec.activeVertexIndex !== undefined &&
+          liveVec.points[liveVec.activeVertexIndex]
+        ) {
+          const idx = liveVec.activeVertexIndex;
+          const v = liveVec.points[idx];
+          const orig = liveVec.origPoints[idx] ?? v;
+          const vScr = toScreen(v);
+          const ddx = v.x - orig.x;
+          const ddy = v.y - orig.y;
+          const syncTag =
+            liveSyncedWallPortalCount > 0
+              ? ` · ${liveSyncedWallPortalCount} door${liveSyncedWallPortalCount === 1 ? "" : "s"} synced`
+              : "";
+          const tag = liveVec.insertedVertex
+            ? `New Corner #${idx + 1} · X ${v.x.toFixed(1)}, Y ${v.y.toFixed(1)}${syncTag} · Alt Free · Esc Cancel`
+            : `Vertex #${idx + 1} · X ${v.x.toFixed(1)}, Y ${v.y.toFixed(1)} · Δ ${fmtSignedSq(ddx)}, ${fmtSignedSq(ddy)} sq${syncTag} · Alt Free · Esc Cancel`;
+          drawDragHudPill(tag, vScr.x, vScr.y - 34);
+        } else if (
+          dragRef.current.mode === "poly_move" &&
+          liveVec &&
+          liveVec.points.length > 0
+        ) {
+          let minX = Infinity,
+            maxX = -Infinity,
+            minY = Infinity;
+          for (const p of liveVec.points) {
+            if (p.x < minX) minX = p.x;
+            if (p.x > maxX) maxX = p.x;
+            if (p.y < minY) minY = p.y;
+          }
+          const topScr = toScreen({ x: (minX + maxX) * 0.5, y: minY });
+          const noun =
+            liveVec.kind === "wall" ? "Wall" : liveVec.kind === "roof" ? "Roof" : "Path";
+          const syncTag =
+            liveSyncedWallPortalCount > 0
+              ? ` · ${liveSyncedWallPortalCount} door${liveSyncedWallPortalCount === 1 ? "" : "s"} synced`
+              : "";
+          const tag = `Moving ${noun} · Δ ${fmtSignedSq(liveVec.dx ?? 0)}, ${fmtSignedSq(liveVec.dy ?? 0)} sq${syncTag} · Alt Free · Esc Cancel`;
+          drawDragHudPill(tag, topScr.x, topScr.y - 34);
         }
 
         // Draggable Terracotta/Amber Eave-Span Width Handles for selected Roofs
@@ -2133,6 +4140,988 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       }
     }
 
+    // Crisp screen-space DM-Only Secret Note Pins (plus Revealed-to-Players campaign pins!)
+    {
+      const pinScaleMult = isWorld ? (doc.world?.dmPinScale ?? 1) : (doc.canvas.dmPinScale ?? 1);
+      const dmPinScale = Math.max(24, Math.min(76, cam.cellPx * 0.92 * pinScaleMult));
+      const numberMap = buildDmNoteNumberMap(doc);
+      const visibleNotes: Array<{ layerId: string; note: DmNotePin; isSel: boolean; isHov: boolean }> = [];
+      for (const lyr of doc.layers) {
+        if (!lyr.visible || !lyr.dmNotes?.length) continue;
+        if (!isWorld && isolateActiveFloor && lyr.levelId !== doc.activeLevelId) continue;
+        for (const note of lyr.dmNotes) {
+          if (!dmViewMode && !note.revealedToPlayers) continue;
+          const isSel = selection?.kind === "dm_note" && selection.layerId === lyr.id && selection.id === note.id;
+          const isHov = hoveredDmNote?.layerId === lyr.id && hoveredDmNote.id === note.id;
+          visibleNotes.push({ layerId: lyr.id, note, isSel, isHov });
+        }
+      }
+      visibleNotes.sort((a, b) => {
+        const ra = a.isSel ? 2 : a.isHov ? 1 : 0;
+        const rb = b.isSel ? 2 : b.isHov ? 1 : 0;
+        return ra - rb;
+      });
+      for (const entry of visibleNotes) {
+        const isDraggedNote =
+          livePreview?.kind === "dm_note" &&
+          livePreview.layerId === entry.layerId &&
+          livePreview.id === entry.note.id;
+        const sc = toScreen(
+          isDraggedNote ? { x: livePreview.x, y: livePreview.y } : { x: entry.note.x, y: entry.note.y },
+        );
+        if (sc.x < -220 || sc.x > cw + 220 || sc.y < -120 || sc.y > ch + 120) continue;
+        drawDmNotePinCanvas(ctx, entry.note, {
+          x: sc.x,
+          y: sc.y,
+          scalePx: dmPinScale,
+          style: dmPinDisplayStyle,
+          pinNumber: numberMap.get(entry.note.id),
+          selected: entry.isSel,
+          hovered: entry.isHov,
+        });
+        if (isDraggedNote) {
+          const tag = `X ${livePreview.x.toFixed(1)}, Y ${livePreview.y.toFixed(1)} · Δ ${fmtSignedSq(livePreview.x - livePreview.origX)}, ${fmtSignedSq(livePreview.y - livePreview.origY)} sq · Esc Cancel`;
+          drawDragHudPill(tag, sc.x, sc.y - dmPinScale * 0.72 - 28);
+        }
+      }
+
+      // Live ghost pin preview while aiming with the DM Note tool (N) over empty map space
+      if (
+        dmViewMode &&
+        activeTool === "dm_note" &&
+        hoverGrid &&
+        !hoveredDmNote &&
+        dragRef.current.mode === "none"
+      ) {
+        const snappedHover = snapPoint(hoverGrid, altDown ? "free" : snapMode);
+        const sc = toScreen(snappedHover);
+        const defMeta = getDmNoteBadgeMeta(dmNoteDefaultBadge);
+        drawDmNotePinCanvas(
+          ctx,
+          {
+            badge: dmNoteDefaultBadge,
+            title: `New ${defMeta.label}`,
+            body: "",
+            colorHex: dmNoteDefaultColorHex || defMeta.defaultColorHex,
+          },
+          {
+            x: sc.x,
+            y: sc.y,
+            scalePx: dmPinScale,
+            style: dmPinDisplayStyle,
+            pinNumber: numberMap.size + 1,
+            isGhost: true,
+          },
+        );
+      }
+    }
+
+    // Marquee Multi-Select highlights, Unified 60 FPS Group Gizmo & Live Marquee Preview
+    if (multiSelectedObjects.length > 0) {
+      const multiLp = livePreview?.kind === "multi_objects" ? livePreview : null;
+      const resolvedGroup = resolveMultiSelectedObjects(doc, multiSelectedObjects);
+      const transformedGroup = resolvedGroup.map(({ layerId, obj }) => {
+        const t = multiLp ? { ...obj, ...applyGroupTransformToObject(obj, multiLp) } : obj;
+        return { layerId, obj: t };
+      });
+      const isMultiGroup = transformedGroup.length >= 2;
+
+      // 1. Subtle per-member outlines so every selected item in the group stays distinct
+      ctx.save();
+      ctx.strokeStyle = isMultiGroup ? "rgba(245, 158, 11, 0.58)" : "#F59E0B";
+      ctx.fillStyle = isMultiGroup ? "rgba(245, 158, 11, 0.08)" : "rgba(245, 158, 11, 0.12)";
+      ctx.lineWidth = isMultiGroup ? 1.3 : 1.6;
+      ctx.setLineDash([5, 3]);
+      for (const { obj: o } of transformedGroup) {
+        const sc = toScreen({ x: o.x, y: o.y });
+        const rw = Math.max(12, o.widthCells * cam.cellPx);
+        const rh = Math.max(12, o.heightCells * cam.cellPx);
+        ctx.save();
+        ctx.translate(sc.x, sc.y);
+        ctx.rotate(o.rotationRad);
+        ctx.fillRect(-rw / 2, -rh / 2, rw, rh);
+        ctx.strokeRect(-rw / 2, -rh / 2, rw, rh);
+        ctx.restore();
+      }
+      ctx.restore();
+
+      // 2. Unified Group Transform Gizmo (solid gold frame + top rotation stalk/knob + 4 corner scale handles)
+      if (isMultiGroup && activeTool === "select") {
+        const pad = 8;
+        const stalkLen = 26;
+        const hs = 5.5;
+        const isRotDrag = dragRef.current.mode === "multi_rotate" && multiLp?.origBounds;
+        const isScaleDrag = dragRef.current.mode === "multi_scale" && Boolean(multiLp);
+        const isMoveDrag = dragRef.current.mode === "multi_move" && Boolean(multiLp);
+
+        const drawFrameAndHandles = (
+          hwPx: number,
+          hhPx: number,
+          centerScrX: number,
+          centerScrY: number,
+          frameRotRad: number,
+        ) => {
+          ctx.save();
+          ctx.translate(centerScrX, centerScrY);
+          if (frameRotRad !== 0) ctx.rotate(frameRotRad);
+
+          // Crisp solid gold outer bounding frame
+          ctx.strokeStyle = "#E5A93C";
+          ctx.lineWidth = 1.85;
+          ctx.setLineDash([]);
+          ctx.strokeRect(-hwPx - pad, -hhPx - pad, (hwPx + pad) * 2, (hhPx + pad) * 2);
+
+          // Subtle center pivot crosshair while rotating or scaling
+          if (isRotDrag || isScaleDrag) {
+            ctx.strokeStyle = "rgba(229, 169, 60, 0.85)";
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(-6, 0);
+            ctx.lineTo(6, 0);
+            ctx.moveTo(0, -6);
+            ctx.lineTo(0, 6);
+            ctx.stroke();
+          }
+
+          // Top Rotation Stalk + Interactive Gold Knob
+          ctx.strokeStyle = "#E5A93C";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(0, -hhPx - pad);
+          ctx.lineTo(0, -hhPx - pad - stalkLen);
+          ctx.stroke();
+
+          ctx.fillStyle = isRotDrag ? "#FDE68A" : "#E5A93C";
+          ctx.strokeStyle = "#12141A";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, -hhPx - pad - stalkLen, isRotDrag ? 8.5 : 7, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#12141A";
+          ctx.beginPath();
+          ctx.arc(0, -hhPx - pad - stalkLen, 2.3, 0, Math.PI * 2);
+          ctx.fill();
+
+          // 4 Draggable Corner Scale Handles
+          for (const [cx, cy] of [
+            [-hwPx - pad, -hhPx - pad],
+            [hwPx + pad, -hhPx - pad],
+            [hwPx + pad, hhPx + pad],
+            [-hwPx - pad, hhPx + pad],
+          ]) {
+            ctx.fillStyle = isScaleDrag ? "#E5A93C" : "#12141A";
+            ctx.strokeStyle = "#E5A93C";
+            ctx.lineWidth = 2;
+            ctx.fillRect(cx - hs, cy - hs, hs * 2, hs * 2);
+            ctx.strokeRect(cx - hs, cy - hs, hs * 2, hs * 2);
+          }
+          ctx.restore();
+        };
+
+        const activeBounds = isRotDrag
+          ? multiLp!.origBounds!
+          : getGroupBounds(transformedGroup.map((t) => t.obj));
+
+        if (activeBounds) {
+          const cScr = toScreen({ x: activeBounds.cx, y: activeBounds.cy });
+          const hwPx = Math.max(14, (activeBounds.width * cam.cellPx) / 2);
+          const hhPx = Math.max(14, (activeBounds.height * cam.cellPx) / 2);
+          drawFrameAndHandles(hwPx, hhPx, cScr.x, cScr.y, isRotDrag ? multiLp!.deltaRad : 0);
+
+          // Show scale anchor crosshair during corner scale (opposite corner vs Alt center)
+          if (isScaleDrag && multiLp) {
+            const pScr = toScreen({ x: multiLp.pivotX, y: multiLp.pivotY });
+            ctx.save();
+            ctx.strokeStyle = "#38BDF8";
+            ctx.fillStyle = "#12141A";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(pScr.x, pScr.y, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // Live 60 FPS Transform HUD Pill
+          const noun = isWorld ? "symbol" : "prop";
+          const count = transformedGroup.length;
+          if (isMoveDrag && multiLp) {
+            const tag = `Moving ${count} ${noun}s · Δ ${fmtSignedSq(multiLp.dx)}, ${fmtSignedSq(multiLp.dy)} sq · Alt Free · Esc Cancel`;
+            drawDragHudPill(tag, cScr.x, cScr.y - hhPx - pad - stalkLen - 18);
+          } else if (isRotDrag && multiLp) {
+            const deg = Math.round((multiLp.deltaRad * 180) / Math.PI);
+            const sign = deg > 0 ? "+" : "";
+            const tag = `Rotate ${count} ${noun}s · ${sign}${deg}° · Shift 15° Snap · Esc Cancel`;
+            drawDragHudPill(tag, cScr.x, cScr.y - Math.max(hwPx, hhPx) - pad - stalkLen - 18);
+          } else if (isScaleDrag && multiLp) {
+            const pct = Math.round(multiLp.scale * 100);
+            const modeTag = multiLp.scaleProps
+              ? `${activeBounds.width.toFixed(1)} × ${activeBounds.height.toFixed(1)} sq · Alt Center · Shift Spacing`
+              : `Spacing Only (Sizes Locked) · Alt Center`;
+            const tag = `Scale ${count} ${noun}s · ${pct}% · ${modeTag} · Esc Cancel`;
+            drawDragHudPill(tag, cScr.x, cScr.y - hhPx - pad - stalkLen - 18);
+          }
+        }
+      } else if (multiLp && transformedGroup.length > 0) {
+        const o0 = transformedGroup[0].obj;
+        const sc = toScreen({ x: o0.x, y: o0.y });
+        const noun = isWorld ? "symbol" : "prop";
+        const tag = `Moving 1 ${noun} · Δ ${fmtSignedSq(multiLp.dx)}, ${fmtSignedSq(multiLp.dy)} sq · Alt Free · Esc Cancel`;
+        drawDragHudPill(tag, sc.x, sc.y - 36);
+      }
+    }
+    // Committed Multi-Selected World Entities (Rivers, Labels, Trails, Regions, Pins) highlights & Group Frame
+    if (isWorld && doc.world && multiSelectedWorldEntities.length > 0) {
+      ctx.save();
+      for (const ref of multiSelectedWorldEntities) {
+        if (ref.kind === "world_river") {
+          const r = doc.world.rivers.find((x) => x.id === ref.id);
+          if (!r || r.points.length < 2) continue;
+          const avgW = (r.startWidthCells + r.endWidthCells) * 0.5;
+          ctx.beginPath();
+          const p0 = toScreen(r.points[0]);
+          ctx.moveTo(p0.x, p0.y);
+          for (let i = 1; i < r.points.length; i++) {
+            const p = toScreen(r.points[i]);
+            ctx.lineTo(p.x, p.y);
+          }
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+          ctx.setLineDash([]);
+          ctx.strokeStyle = "rgba(12, 16, 24, 0.72)";
+          ctx.lineWidth = Math.max(7, avgW * cam.cellPx + 6);
+          ctx.stroke();
+          ctx.strokeStyle = "rgba(245, 158, 11, 0.92)";
+          ctx.lineWidth = Math.max(3.6, avgW * cam.cellPx + 2.4);
+          ctx.stroke();
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.95)";
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          const pEnd = toScreen(r.points[r.points.length - 1]);
+          for (const ep of [p0, pEnd]) {
+            ctx.fillStyle = "#FDE68A";
+            ctx.strokeStyle = "#0F121A";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(ep.x, ep.y, 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+        } else if (ref.kind === "world_trail") {
+          const t = doc.world.trails.find((x) => x.id === ref.id);
+          if (!t || t.points.length < 2) continue;
+          ctx.beginPath();
+          const p0 = toScreen(t.points[0]);
+          ctx.moveTo(p0.x, p0.y);
+          for (let i = 1; i < t.points.length; i++) {
+            const p = toScreen(t.points[i]);
+            ctx.lineTo(p.x, p.y);
+          }
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+          ctx.setLineDash([]);
+          ctx.strokeStyle = "rgba(12, 16, 24, 0.72)";
+          ctx.lineWidth = Math.max(6, t.widthCells * cam.cellPx + 5);
+          ctx.stroke();
+          ctx.strokeStyle = "#F59E0B";
+          ctx.lineWidth = Math.max(2.6, t.widthCells * cam.cellPx + 1.8);
+          ctx.setLineDash([7, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const pEnd = toScreen(t.points[t.points.length - 1]);
+          for (const ep of [p0, pEnd]) {
+            ctx.fillStyle = "#FDE68A";
+            ctx.strokeStyle = "#0F121A";
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.arc(ep.x, ep.y, 3.8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+        } else if (ref.kind === "world_region") {
+          const reg = doc.world.regions.find((x) => x.id === ref.id);
+          if (!reg || reg.polygon.length < 3) continue;
+          ctx.beginPath();
+          const p0 = toScreen(reg.polygon[0]);
+          ctx.moveTo(p0.x, p0.y);
+          for (let i = 1; i < reg.polygon.length; i++) {
+            const p = toScreen(reg.polygon[i]);
+            ctx.lineTo(p.x, p.y);
+          }
+          ctx.closePath();
+          ctx.fillStyle = "rgba(245, 158, 11, 0.14)";
+          ctx.fill();
+          ctx.strokeStyle = "rgba(12, 16, 24, 0.72)";
+          ctx.lineWidth = 4;
+          ctx.setLineDash([]);
+          ctx.stroke();
+          ctx.strokeStyle = "#F59E0B";
+          ctx.lineWidth = 1.9;
+          ctx.setLineDash([6, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else if (ref.kind === "world_label") {
+          const lbl = doc.world.labels.find((x) => x.id === ref.id);
+          if (!lbl) continue;
+          const gz = getWorldLabelGizmoScreen(lbl, cam);
+          ctx.save();
+          ctx.translate(gz.cx, gz.cy);
+          ctx.rotate(gz.rotRad);
+          ctx.fillStyle = "rgba(245, 158, 11, 0.15)";
+          ctx.fillRect(-gz.halfWPx, -gz.halfHPx, gz.halfWPx * 2, gz.halfHPx * 2);
+          ctx.strokeStyle = "rgba(12, 16, 24, 0.78)";
+          ctx.lineWidth = 3.2;
+          ctx.setLineDash([]);
+          ctx.strokeRect(-gz.halfWPx, -gz.halfHPx, gz.halfWPx * 2, gz.halfHPx * 2);
+          ctx.strokeStyle = "#F59E0B";
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([5, 3]);
+          ctx.strokeRect(-gz.halfWPx, -gz.halfHPx, gz.halfWPx * 2, gz.halfHPx * 2);
+          ctx.setLineDash([]);
+          ctx.restore();
+        } else if (ref.kind === "world_pin") {
+          const pin = doc.world.subMapPins.find((x) => x.id === ref.id);
+          if (!pin) continue;
+          const sp = toScreen({ x: pin.x, y: pin.y });
+          ctx.strokeStyle = "rgba(12, 16, 24, 0.8)";
+          ctx.lineWidth = 4.5;
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, 16, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = "#F59E0B";
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, 16, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      if (multiSelectedWorldEntities.length >= 2) {
+        const grpBounds = getWorldEntitiesBounds(doc, multiSelectedWorldEntities);
+        if (grpBounds) {
+          const tl = toScreen({ x: grpBounds.minX, y: grpBounds.minY });
+          const br = toScreen({ x: grpBounds.maxX, y: grpBounds.maxY });
+          const pad = 10;
+          const bx = tl.x - pad;
+          const by = tl.y - pad;
+          const bw = Math.max(24, br.x - tl.x + pad * 2);
+          const bh = Math.max(24, br.y - tl.y + pad * 2);
+          ctx.fillStyle = "rgba(245, 158, 11, 0.04)";
+          ctx.fillRect(bx, by, bw, bh);
+          ctx.strokeStyle = "rgba(12, 16, 24, 0.72)";
+          ctx.lineWidth = 3.2;
+          ctx.setLineDash([]);
+          ctx.strokeRect(bx, by, bw, bh);
+          ctx.strokeStyle = "#F59E0B";
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([7, 4]);
+          ctx.strokeRect(bx, by, bw, bh);
+          ctx.setLineDash([]);
+          // Corner accent dots
+          ctx.fillStyle = "#FDE68A";
+          ctx.strokeStyle = "#0F121A";
+          ctx.lineWidth = 1.2;
+          for (const [cx, cy] of [
+            [bx, by],
+            [bx + bw, by],
+            [bx + bw, by + bh],
+            [bx, by + bh],
+          ]) {
+            ctx.beginPath();
+            ctx.arc(cx, cy, 3.6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+          // Compact top badge
+          const desc = describeMultiWorldEntities(multiSelectedWorldEntities);
+          const pill = `${desc.label} · Drag to Move`;
+          drawDragHudPill(pill, bx + bw / 2, Math.max(20, by - 14));
+        }
+      }
+      ctx.restore();
+    }
+    // Crisp 0ms screen-space World Label Hover & Selection Gizmos (dashed frame + Rotate knob + Edit pill)
+    if (isWorld && doc.world && doc.world.labelsVisible !== false) {
+      const activeSelLblId = selection?.kind === "world_label" ? selection.id : null;
+      // 1. Hover highlight when hovering an unselected unlocked label (in Select or Labels tool)
+      if (
+        hoveredWorldLabel &&
+        hoveredWorldLabel.id !== activeSelLblId &&
+        hoveredWorldLabel.id !== inlineLabelEdit?.id &&
+        dragRef.current.mode === "none"
+      ) {
+        const hovLbl = doc.world.labels.find((l) => l.id === hoveredWorldLabel.id);
+        if (hovLbl) {
+          const gz = getWorldLabelGizmoScreen(hovLbl, cam);
+          ctx.save();
+          ctx.translate(gz.cx, gz.cy);
+          ctx.rotate(gz.rotRad);
+          ctx.fillStyle = "rgba(229, 169, 60, 0.09)";
+          ctx.fillRect(-gz.halfWPx, -gz.halfHPx, gz.halfWPx * 2, gz.halfHPx * 2);
+          ctx.strokeStyle = "rgba(15, 18, 26, 0.72)";
+          ctx.lineWidth = 3.2;
+          ctx.setLineDash([4, 3]);
+          ctx.strokeRect(-gz.halfWPx, -gz.halfHPx, gz.halfWPx * 2, gz.halfHPx * 2);
+          ctx.strokeStyle = "rgba(253, 224, 71, 0.88)";
+          ctx.lineWidth = 1.4;
+          ctx.strokeRect(-gz.halfWPx, -gz.halfHPx, gz.halfWPx * 2, gz.halfHPx * 2);
+          ctx.setLineDash([]);
+          ctx.restore();
+
+          if (activeTool === "world_label" && !altDown && !worldLabelStampOnly) {
+            const pillTxt = "Click/Drag · Dbl-click Edit · Right-click Menu";
+            ctx.save();
+            ctx.font = "600 10px JetBrains Mono, monospace";
+            const tw = ctx.measureText(pillTxt).width + 12;
+            const px = Math.max(tw / 2 + 8, Math.min(cw - tw / 2 - 8, gz.editPill.cx));
+            const py = Math.min(ch - 14, gz.editPill.cy);
+            ctx.fillStyle = "rgba(15, 18, 26, 0.90)";
+            ctx.strokeStyle = "rgba(229, 169, 60, 0.65)";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(px - tw / 2, py - 9, tw, 18, 5);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#FDE68A";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(pillTxt, px, py);
+            ctx.restore();
+          }
+        }
+      }
+
+      // 2. Selected Label Gizmo (tracks live drag & rotation at 60 FPS!)
+      if (activeSelLblId && inlineLabelEdit?.id !== activeSelLblId) {
+        const selLbl = doc.world.labels.find((l) => l.id === activeSelLblId);
+        if (selLbl) {
+          const ownerId = resolveWorldLabelLayerId(doc, selLbl, doc.activeLevelId);
+          const ownerLyr = ownerId ? doc.layers.find((l) => l.id === ownerId) : null;
+          if (!ownerLyr || ownerLyr.visible) {
+            const liveLblOv =
+              livePreview?.kind === "world_label" && livePreview.id === selLbl.id
+                ? {
+                    x: livePreview.x,
+                    y: livePreview.y,
+                    rotationDeg: livePreview.rotationDeg ?? selLbl.rotationDeg,
+                  }
+                : undefined;
+            const gz = getWorldLabelGizmoScreen(selLbl, cam, liveLblOv);
+            const isInteractingLbl =
+              dragRef.current.mode === "move" || dragRef.current.mode === "world_label_rotate";
+            const canEditHandles =
+              (!ownerLyr || !ownerLyr.locked) &&
+              (activeTool === "select" || activeTool === "world_label");
+
+            ctx.save();
+            ctx.translate(gz.cx, gz.cy);
+            ctx.rotate(gz.rotRad);
+            // High-contrast double-stroke gold dashed frame (crisp over dark sea & bright parchment)
+            ctx.strokeStyle = "rgba(12, 15, 22, 0.80)";
+            ctx.lineWidth = 3.6;
+            ctx.setLineDash([5, 3]);
+            ctx.strokeRect(-gz.halfWPx, -gz.halfHPx, gz.halfWPx * 2, gz.halfHPx * 2);
+            ctx.strokeStyle = "#E5A93C";
+            ctx.lineWidth = 1.8;
+            ctx.strokeRect(-gz.halfWPx, -gz.halfHPx, gz.halfWPx * 2, gz.halfHPx * 2);
+            ctx.setLineDash([]);
+
+            // 4 subtle gold corner dots
+            const corners: Array<[number, number]> = [
+              [-gz.halfWPx, -gz.halfHPx],
+              [gz.halfWPx, -gz.halfHPx],
+              [gz.halfWPx, gz.halfHPx],
+              [-gz.halfWPx, gz.halfHPx],
+            ];
+            for (const [kx, ky] of corners) {
+              ctx.fillStyle = "#FDE68A";
+              ctx.strokeStyle = "#111827";
+              ctx.lineWidth = 1.2;
+              ctx.fillRect(kx - 2.5, ky - 2.5, 5, 5);
+              ctx.strokeRect(kx - 2.5, ky - 2.5, 5, 5);
+            }
+            ctx.restore();
+
+            if (canEditHandles) {
+              // Top Rotate Stalk & Knob
+              const rotActive =
+                hoveredLabelHandle === "rotate" || dragRef.current.mode === "world_label_rotate";
+              ctx.save();
+              ctx.strokeStyle = "rgba(12, 15, 22, 0.78)";
+              ctx.lineWidth = 3;
+              ctx.beginPath();
+              ctx.moveTo(gz.topEdgeX, gz.topEdgeY);
+              ctx.lineTo(gz.rotateX, gz.rotateY);
+              ctx.stroke();
+              ctx.strokeStyle = rotActive ? "#38BDF8" : "#E5A93C";
+              ctx.lineWidth = 1.5;
+              ctx.beginPath();
+              ctx.moveTo(gz.topEdgeX, gz.topEdgeY);
+              ctx.lineTo(gz.rotateX, gz.rotateY);
+              ctx.stroke();
+
+              ctx.beginPath();
+              ctx.arc(gz.rotateX, gz.rotateY, rotActive ? 7.2 : 6, 0, Math.PI * 2);
+              ctx.fillStyle = rotActive ? "#38BDF8" : "#181C26";
+              ctx.fill();
+              ctx.lineWidth = 2;
+              ctx.strokeStyle = rotActive ? "#E0F2FE" : "#E5A93C";
+              ctx.stroke();
+              ctx.beginPath();
+              ctx.arc(gz.rotateX, gz.rotateY, 2, 0, Math.PI * 2);
+              ctx.fillStyle = rotActive ? "#0F172A" : "#FDE68A";
+              ctx.fill();
+              ctx.restore();
+
+              // Compact clickable "✎ Edit" mini-pill (hidden mid-drag so canvas stays clean)
+              if (!isInteractingLbl) {
+                const ep = gz.editPill;
+                const editHot = hoveredLabelHandle === "edit";
+                const clampedX = Math.max(ep.w / 2 + 8, Math.min(cw - ep.w / 2 - 8, ep.cx));
+                const clampedY = Math.max(ep.h / 2 + 8, Math.min(ch - ep.h / 2 - 8, ep.cy));
+                ctx.save();
+                ctx.fillStyle = editHot
+                  ? "rgba(229, 169, 60, 0.94)"
+                  : "rgba(15, 18, 26, 0.92)";
+                ctx.strokeStyle = editHot ? "#FEF08A" : "rgba(229, 169, 60, 0.85)";
+                ctx.lineWidth = 1.1;
+                ctx.beginPath();
+                ctx.roundRect(clampedX - ep.w / 2, clampedY - ep.h / 2, ep.w, ep.h, 6);
+                ctx.fill();
+                ctx.stroke();
+                ctx.font = "700 10.5px Inter, system-ui, sans-serif";
+                ctx.fillStyle = editHot ? "#111827" : "#FDE68A";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText("✎ Edit", clampedX, clampedY + 0.5);
+                ctx.restore();
+              }
+            }
+          }
+        }
+      }
+
+      // 3. Crisp screen-space selection ring for Sub-Map Pins (since world_pin is excluded from sceneSelectedId)
+      if (selection?.kind === "world_pin" && dmViewMode) {
+        const selPin = doc.world.subMapPins.find((p) => p.id === selection.id);
+        if (selPin) {
+          const px =
+            livePreview?.kind === "world_pin" && livePreview.id === selPin.id
+              ? livePreview.x
+              : selPin.x;
+          const py =
+            livePreview?.kind === "world_pin" && livePreview.id === selPin.id
+              ? livePreview.y
+              : selPin.y;
+          const sc = toScreen({ x: px, y: py });
+          const rPx = Math.max(14, cam.cellPx * 0.58);
+          ctx.save();
+          ctx.strokeStyle = "rgba(12, 15, 22, 0.8)";
+          ctx.lineWidth = 3.8;
+          ctx.beginPath();
+          ctx.arc(sc.x, sc.y, rPx, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = "#E5A93C";
+          ctx.lineWidth = 2;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.arc(sc.x, sc.y, rPx, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+      }
+    }
+
+    if (livePreview?.kind === "world_label" || livePreview?.kind === "world_pin") {
+      const sc = toScreen({ x: livePreview.x, y: livePreview.y });
+      const tag =
+        livePreview.kind === "world_label" &&
+        livePreview.rotationDeg !== undefined &&
+        livePreview.rotationDeg !== livePreview.origRotationDeg
+          ? `Rotate ${Math.round(livePreview.rotationDeg)}° · Shift 15° Snap · Esc Cancel`
+          : `X ${livePreview.x.toFixed(1)}, Y ${livePreview.y.toFixed(1)} · Δ ${fmtSignedSq(livePreview.x - livePreview.origX)}, ${fmtSignedSq(livePreview.y - livePreview.origY)} sq · Esc Cancel`;
+      drawDragHudPill(tag, sc.x, sc.y - 38);
+    }
+    if (dragRef.current.mode === "marquee_select" && dragRef.current.rectStart && dragRef.current.rectEnd) {
+      const a = toScreen(dragRef.current.rectStart);
+      const b = toScreen(dragRef.current.rectEnd);
+      const rx = Math.min(a.x, b.x);
+      const ry = Math.min(a.y, b.y);
+      const rw = Math.abs(b.x - a.x);
+      const rh = Math.abs(b.y - a.y);
+
+      const stMarq = useDocumentStore.getState();
+      const activeFlt = isWorld ? stMarq.worldSelectFilter : stMarq.battlemapSelectFilter;
+      const isWorldEntityFilter = isWorld && isMultiWorldEntityKind(activeFlt);
+      const allowsObjects = activeFlt === "all" || activeFlt === "object";
+      const allowsMarquee = allowsObjects || isWorldEntityFilter;
+      const hitMode: MarqueeHitMode = altDown ? "contain" : "touch";
+      const restrictFloor = !isWorld && (isolateActiveFloor || lockLowerFloors);
+
+      let liveHits: Array<{ layerId: string; id: string }> = [];
+      let liveWorldHits: MultiWorldEntityRef[] = [];
+      let blockedCount = 0;
+      if (rw >= 4 || rh >= 4) {
+        const rawRect = {
+          x0: dragRef.current.rectStart.x,
+          y0: dragRef.current.rectStart.y,
+          x1: dragRef.current.rectEnd.x,
+          y1: dragRef.current.rectEnd.y,
+        };
+        if (isWorldEntityFilter) {
+          liveWorldHits = collectMarqueeWorldEntities(doc, rawRect, {
+            filter: activeFlt,
+            dmViewMode,
+            mode: hitMode,
+            baseSelection: dragRef.current.marqueeWorldBaseSelection,
+            additive: dragRef.current.marqueeAdditive,
+          });
+        } else if (allowsObjects) {
+          const additiveWorld =
+            isWorld &&
+            Boolean(dragRef.current.marqueeAdditive) &&
+            (dragRef.current.marqueeWorldBaseSelection?.length ?? 0) > 0;
+          if (additiveWorld) {
+            liveWorldHits = collectMarqueeWorldEntities(doc, rawRect, {
+              filter: "all",
+              dmViewMode,
+              mode: hitMode,
+              baseSelection: dragRef.current.marqueeWorldBaseSelection,
+              additive: true,
+            });
+          } else {
+            liveHits = collectMarqueeObjects(doc, rawRect, {
+              dmViewMode,
+              restrictFloor,
+              mode: hitMode,
+              baseSelection: dragRef.current.marqueeBaseSelection,
+              additive: dragRef.current.marqueeAdditive,
+            });
+            if (isWorld && activeFlt === "all" && liveHits.length === 0) {
+              liveWorldHits = collectMarqueeWorldEntities(doc, rawRect, {
+                filter: "all",
+                dmViewMode,
+                mode: hitMode,
+                baseSelection: dragRef.current.marqueeWorldBaseSelection,
+                additive: dragRef.current.marqueeAdditive,
+              });
+            }
+          }
+        } else {
+          const matched = collectMarqueeObjects(doc, rawRect, {
+            dmViewMode,
+            restrictFloor,
+            mode: hitMode,
+            baseSelection: dragRef.current.marqueeBaseSelection,
+            additive: dragRef.current.marqueeAdditive,
+          });
+          blockedCount = matched.length;
+        }
+      }
+
+      // Live cyan highlight on every prop currently caught by the marquee BEFORE mouse-up!
+      if (liveHits.length > 0) {
+        const baseSet = new Set(
+          (dragRef.current.marqueeAdditive ? dragRef.current.marqueeBaseSelection ?? [] : []).map(
+            (m) => `${m.layerId}:${m.id}`,
+          ),
+        );
+        const liveResolved = resolveMultiSelectedObjects(doc, liveHits);
+        ctx.save();
+        for (const { layerId, obj: o } of liveResolved) {
+          const isExisting = baseSet.has(`${layerId}:${o.id}`);
+          const sc = toScreen({ x: o.x, y: o.y });
+          const ow = Math.max(12, o.widthCells * cam.cellPx);
+          const oh = Math.max(12, o.heightCells * cam.cellPx);
+          ctx.save();
+          ctx.translate(sc.x, sc.y);
+          ctx.rotate(o.rotationRad);
+          ctx.fillStyle = isExisting ? "rgba(245, 158, 11, 0.16)" : "rgba(56, 189, 248, 0.22)";
+          ctx.strokeStyle = isExisting ? "#F59E0B" : "#38BDF8";
+          ctx.lineWidth = isExisting ? 1.6 : 2.1;
+          ctx.setLineDash([]);
+          ctx.fillRect(-ow / 2 - 2, -oh / 2 - 2, ow + 4, oh + 4);
+          ctx.strokeRect(-ow / 2 - 2, -oh / 2 - 2, ow + 4, oh + 4);
+          // Crisp corner accent dots so small items like goblets pop unmistakably
+          const dotR = 2.6;
+          ctx.fillStyle = isExisting ? "#FDE68A" : "#E0F2FE";
+          for (const [cx, cy] of [
+            [-ow / 2 - 2, -oh / 2 - 2],
+            [ow / 2 + 2, -oh / 2 - 2],
+            [ow / 2 + 2, oh / 2 + 2],
+            [-ow / 2 - 2, oh / 2 + 2],
+          ]) {
+            ctx.beginPath();
+            ctx.arc(cx, cy, dotR, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      // Live cyan highlight on every World Entity (River, Label, Trail, Region, Pin) caught BEFORE mouse-up!
+      if (isWorld && doc.world && liveWorldHits.length > 0) {
+        const baseWorldSet = new Set(
+          (dragRef.current.marqueeAdditive
+            ? dragRef.current.marqueeWorldBaseSelection ?? []
+            : []
+          ).map((m) => `${m.kind}:${m.id}`),
+        );
+        ctx.save();
+        for (const ref of liveWorldHits) {
+          const isExisting = baseWorldSet.has(`${ref.kind}:${ref.id}`);
+          const strokeHex = isExisting ? "#F59E0B" : "#38BDF8";
+          const fillRgba = isExisting ? "rgba(245, 158, 11, 0.16)" : "rgba(56, 189, 248, 0.22)";
+          if (ref.kind === "world_river") {
+            const r = doc.world.rivers.find((x) => x.id === ref.id);
+            if (!r || r.points.length < 2) continue;
+            const avgW = (r.startWidthCells + r.endWidthCells) * 0.5;
+            ctx.beginPath();
+            const p0 = toScreen(r.points[0]);
+            ctx.moveTo(p0.x, p0.y);
+            for (let i = 1; i < r.points.length; i++) {
+              const p = toScreen(r.points[i]);
+              ctx.lineTo(p.x, p.y);
+            }
+            ctx.lineCap = "round";
+            ctx.lineJoin = "round";
+            ctx.setLineDash([]);
+            ctx.strokeStyle = "rgba(12, 16, 24, 0.65)";
+            ctx.lineWidth = Math.max(7, avgW * cam.cellPx + 6);
+            ctx.stroke();
+            ctx.strokeStyle = strokeHex;
+            ctx.lineWidth = Math.max(3.6, avgW * cam.cellPx + 2.4);
+            ctx.stroke();
+          } else if (ref.kind === "world_trail") {
+            const t = doc.world.trails.find((x) => x.id === ref.id);
+            if (!t || t.points.length < 2) continue;
+            ctx.beginPath();
+            const p0 = toScreen(t.points[0]);
+            ctx.moveTo(p0.x, p0.y);
+            for (let i = 1; i < t.points.length; i++) {
+              const p = toScreen(t.points[i]);
+              ctx.lineTo(p.x, p.y);
+            }
+            ctx.lineCap = "round";
+            ctx.lineJoin = "round";
+            ctx.setLineDash([]);
+            ctx.strokeStyle = "rgba(12, 16, 24, 0.65)";
+            ctx.lineWidth = Math.max(6, t.widthCells * cam.cellPx + 5);
+            ctx.stroke();
+            ctx.strokeStyle = strokeHex;
+            ctx.lineWidth = Math.max(2.8, t.widthCells * cam.cellPx + 2);
+            ctx.stroke();
+          } else if (ref.kind === "world_region") {
+            const reg = doc.world.regions.find((x) => x.id === ref.id);
+            if (!reg || reg.polygon.length < 3) continue;
+            ctx.beginPath();
+            const p0 = toScreen(reg.polygon[0]);
+            ctx.moveTo(p0.x, p0.y);
+            for (let i = 1; i < reg.polygon.length; i++) {
+              const p = toScreen(reg.polygon[i]);
+              ctx.lineTo(p.x, p.y);
+            }
+            ctx.closePath();
+            ctx.fillStyle = fillRgba;
+            ctx.fill();
+            ctx.strokeStyle = strokeHex;
+            ctx.lineWidth = 2.1;
+            ctx.setLineDash([]);
+            ctx.stroke();
+          } else if (ref.kind === "world_label") {
+            const lbl = doc.world.labels.find((x) => x.id === ref.id);
+            if (!lbl) continue;
+            const gz = getWorldLabelGizmoScreen(lbl, cam);
+            ctx.save();
+            ctx.translate(gz.cx, gz.cy);
+            ctx.rotate(gz.rotRad);
+            ctx.fillStyle = fillRgba;
+            ctx.strokeStyle = strokeHex;
+            ctx.lineWidth = 2;
+            ctx.setLineDash([]);
+            ctx.fillRect(-gz.halfWPx - 2, -gz.halfHPx - 2, gz.halfWPx * 2 + 4, gz.halfHPx * 2 + 4);
+            ctx.strokeRect(-gz.halfWPx - 2, -gz.halfHPx - 2, gz.halfWPx * 2 + 4, gz.halfHPx * 2 + 4);
+            ctx.restore();
+          } else if (ref.kind === "world_pin") {
+            const pin = doc.world.subMapPins.find((x) => x.id === ref.id);
+            if (!pin) continue;
+            const sp = toScreen({ x: pin.x, y: pin.y });
+            ctx.fillStyle = fillRgba;
+            ctx.strokeStyle = strokeHex;
+            ctx.lineWidth = 2.2;
+            ctx.setLineDash([]);
+            ctx.beginPath();
+            ctx.arc(sp.x, sp.y, 16, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+
+      // Draw marquee selection box (Gold Dashed = Touch · Cyan Solid = Alt Strict Inside · Red = Blocked by Filter)
+      ctx.save();
+      if (!allowsMarquee) {
+        ctx.fillStyle = "rgba(248, 113, 113, 0.08)";
+        ctx.strokeStyle = "#F87171";
+        ctx.setLineDash([6, 4]);
+      } else if (hitMode === "contain") {
+        ctx.fillStyle = "rgba(56, 189, 248, 0.11)";
+        ctx.strokeStyle = "#38BDF8";
+        ctx.setLineDash([]);
+      } else {
+        ctx.fillStyle = "rgba(229, 169, 60, 0.12)";
+        ctx.strokeStyle = "#E5A93C";
+        ctx.setLineDash([6, 4]);
+      }
+      ctx.lineWidth = 1.7;
+      ctx.fillRect(rx, ry, rw, rh);
+      ctx.strokeRect(rx, ry, rw, rh);
+      ctx.restore();
+
+      // Live Marquee Count & Modifier Hint Pill near active drag corner
+      if (rw >= 10 || rh >= 10) {
+        const worldFilterNouns: Record<string, string> = {
+          world_river: "river",
+          world_label: "label",
+          world_trail: "trail",
+          world_region: "region",
+          world_pin: "pin",
+        };
+        const usingWorldEntities = isWorldEntityFilter || liveWorldHits.length > 0;
+        const noun = usingWorldEntities
+          ? isWorldEntityFilter
+            ? worldFilterNouns[activeFlt] ?? "item"
+            : describeMultiWorldEntities(liveWorldHits).noun.toLowerCase()
+          : isWorld
+            ? "symbol"
+            : "prop";
+        const count = usingWorldEntities ? liveWorldHits.length : liveHits.length;
+        const countStr =
+          usingWorldEntities && !isWorldEntityFilter && liveWorldHits.length > 0
+            ? describeMultiWorldEntities(liveWorldHits).label.toLowerCase()
+            : `${count} ${noun}${count === 1 ? "" : "s"}`;
+        const pillText = !allowsMarquee
+          ? blockedCount > 0
+            ? `Filter active (${blockedCount} ${noun}${blockedCount === 1 ? "" : "s"} excluded) · Click Filter × to reset`
+            : `Selection Filter active · Click Filter × to reset`
+          : dragRef.current.marqueeAdditive
+            ? `${countStr} (Shift Add) · ${hitMode === "contain" ? "STRICT INSIDE (Alt)" : "Alt Strict Inside"}`
+            : `${countStr} · ${hitMode === "contain" ? "STRICT INSIDE (Alt)" : "Alt Strict Inside · Shift Add"}`;
+        drawDragHudPill(pillText, b.x, Math.min(ch - 26, ry + rh + 18));
+      }
+    }
+
+    if (dmViewMode) {
+
+      // Unlocked Reference Overlay Transform Handles (Drag / Scale / Rotate on canvas)
+      if (activeReferenceOverlay && !activeReferenceOverlay.locked && !referenceAlignState) {
+        drawReferenceTransformHandles(ctx, activeReferenceOverlay, cam, hoveredRefHandle);
+      } else if (activeReferenceOverlay && activeReferenceOverlay.locked && !referenceAlignState) {
+        // Subtle dashed amber-cyan overhang outline whenever aligned reference extends past the live canvas!
+        const expCheck = computeCanvasExpansionForOverlay(activeReferenceOverlay, wCells, hCells);
+        if (expCheck.needsExpand) {
+          const g = getOverlayScreenGeometry(activeReferenceOverlay, cam);
+          ctx.save();
+          ctx.strokeStyle = "rgba(229, 169, 60, 0.55)";
+          ctx.lineWidth = 1.25;
+          ctx.setLineDash([8, 6]);
+          ctx.beginPath();
+          ctx.moveTo(g.nw.x, g.nw.y);
+          ctx.lineTo(g.ne.x, g.ne.y);
+          ctx.lineTo(g.se.x, g.se.y);
+          ctx.lineTo(g.sw.x, g.sw.y);
+          ctx.closePath();
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Guided 2-Point Landmark Auto-Align target crosshairs, vectors & live cursor target badge
+      if (referenceAlignState) {
+        const drawAlignMarker = (pt: Point2D, label: string, color: string) => {
+          const s = toScreen(pt);
+          ctx.save();
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, 10, 0, Math.PI * 2);
+          ctx.moveTo(s.x - 16, s.y);
+          ctx.lineTo(s.x + 16, s.y);
+          ctx.moveTo(s.x, s.y - 16);
+          ctx.lineTo(s.x, s.y + 16);
+          ctx.stroke();
+
+          ctx.font = "700 10.5px Inter, system-ui, sans-serif";
+          const tw = ctx.measureText(label).width + 12;
+          ctx.fillStyle = "rgba(11, 14, 20, 0.92)";
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.roundRect(s.x + 12, s.y - 11, tw, 20, 5);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = color;
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillText(label, s.x + 18, s.y - 1);
+          ctx.restore();
+        };
+
+        if (referenceAlignState.refA && referenceAlignState.mapA) {
+          const sa = toScreen(referenceAlignState.refA);
+          const sb = toScreen(referenceAlignState.mapA);
+          ctx.save();
+          ctx.strokeStyle = "rgba(52, 211, 153, 0.85)";
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.moveTo(sa.x, sa.y);
+          ctx.lineTo(sb.x, sb.y);
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (referenceAlignState.refA) drawAlignMarker(referenceAlignState.refA, "A · Ref", "#38BDF8");
+        if (referenceAlignState.mapA) drawAlignMarker(referenceAlignState.mapA, "A · Map", "#E5A93C");
+        if (referenceAlignState.refB) drawAlignMarker(referenceAlignState.refB, "B · Ref", "#38BDF8");
+
+        // Live cursor pill showing unmistakably whether you're picking REFERENCE (cyan) or LIVE MAP (gold)!
+        if (hoverGrid && dragRef.current.mode === "none") {
+          const curSc = toScreen(hoverGrid);
+          const isRefStep =
+            referenceAlignState.step === "refA" || referenceAlignState.step === "refB";
+          const pillColor = isRefStep ? "#38BDF8" : "#FBBF24";
+          const pillText =
+            referenceAlignState.step === "refA"
+              ? "CLICK REF · A"
+              : referenceAlignState.step === "mapA"
+                ? "CLICK LIVE MAP · A"
+                : referenceAlignState.step === "refB"
+                  ? "CLICK REF · B"
+                  : "CLICK LIVE MAP · B";
+          ctx.save();
+          ctx.font = "700 10.5px Inter, system-ui, sans-serif";
+          const tw = ctx.measureText(pillText).width + 14;
+          ctx.fillStyle = "rgba(11, 14, 22, 0.94)";
+          ctx.strokeStyle = pillColor;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.roundRect(curSc.x + 14, curSc.y - 26, tw, 20, 5);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = pillColor;
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillText(pillText, curSc.x + 21, curSc.y - 16);
+          ctx.restore();
+        }
+      }
+    }
+
     // Draw in-progress Wall / Path / Roof / Water / Scatter / Terrain Polygon draft (live smooth curve when Curved mode is ON!)
     if (draftPoints.length > 0) {
       ctx.save();
@@ -2209,15 +5198,94 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           ? sampleCatmullRom(allDraft, 10, false)
           : allDraft;
 
-      // Live WYSIWYG World River / Trail / Political Region preview!
-      if (isWorldRiver && doc.world && allDraft.length >= 2) {
-        const stNow = useDocumentStore.getState();
+      // Live WYSIWYG World Coastline Livewire & Magic Trace River / Trail / Political Region preview!
+      const stLiveNow = useDocumentStore.getState();
+      if (
+        activeTool === "world_land" &&
+        stLiveNow.worldLandTraceMode === "livewire" &&
+        doc.world &&
+        draftPoints.length >= 1
+      ) {
+        const stitched: Point2D[] = [];
+        for (const seg of magicCoastSegsRef.current) {
+          if (stitched.length === 0) stitched.push(...seg);
+          else stitched.push(...seg.slice(1));
+        }
+        if (stitched.length === 0) stitched.push(draftPoints[0]);
+        const hoverSeg =
+          magicHoverPreviewRef.current?.kind === "livewire"
+            ? magicHoverPreviewRef.current.pts
+            : hoverDraftPt
+              ? [draftPoints[draftPoints.length - 1], hoverDraftPt]
+              : [];
+        const fullChain = hoverSeg.length > 1 ? [...stitched, ...hoverSeg.slice(1)] : stitched;
+        if (fullChain.length >= 2) {
+          ctx.save();
+          ctx.beginPath();
+          fullChain.forEach((p, idx) => {
+            const s = toScreen(p);
+            if (idx === 0) ctx.moveTo(s.x, s.y);
+            else ctx.lineTo(s.x, s.y);
+          });
+          if (draftPoints.length >= 3) {
+            ctx.closePath();
+            ctx.fillStyle =
+              stLiveNow.worldLandMagicAction === "carve_ocean"
+                ? "rgba(56, 189, 248, 0.22)"
+                : stLiveNow.worldLandMagicAction === "stamp_lake"
+                  ? "rgba(34, 211, 238, 0.28)"
+                  : "rgba(251, 191, 36, 0.22)";
+            ctx.fill();
+          }
+          ctx.strokeStyle = "#FBBF24";
+          ctx.lineWidth = 2.4;
+          ctx.shadowColor = "rgba(251, 191, 36, 0.65)";
+          ctx.shadowBlur = 6;
+          ctx.stroke();
+          ctx.restore();
+        }
+        // Highlight anchor nodes & closing ring on first anchor
+        draftPoints.forEach((p, idx) => {
+          const s = toScreen(p);
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, idx === 0 ? 5.5 : 3.8, 0, Math.PI * 2);
+          ctx.fillStyle = idx === 0 ? "#22D3EE" : "#FBBF24";
+          ctx.fill();
+          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = "#0F172A";
+          ctx.stroke();
+          ctx.restore();
+        });
+      } else if (isWorldRiver && doc.world && allDraft.length >= 2) {
+        const stNow = stLiveNow;
+        let riverPreviewPts = allDraft;
+        let previewRoughness = stNow.worldRiverMeander;
+        if (stNow.worldRiverTraceMode === "magic_2click") {
+          const stitched: Point2D[] = [];
+          for (const seg of magicRiverSegsRef.current) {
+            if (stitched.length === 0) stitched.push(...seg.pts);
+            else stitched.push(...seg.pts.slice(1));
+          }
+          const hoverSeg =
+            magicHoverPreviewRef.current?.kind === "magic_river"
+              ? magicHoverPreviewRef.current.pts
+              : [];
+          if (stitched.length > 0 && hoverSeg.length > 1) {
+            riverPreviewPts = [...stitched, ...hoverSeg.slice(1)];
+          } else if (hoverSeg.length >= 2) {
+            riverPreviewPts = hoverSeg;
+          } else if (stitched.length >= 2) {
+            riverPreviewPts = stitched;
+          }
+          previewRoughness = 0;
+        }
         const { polygon } = buildMeanderingRiverGeometry({
           id: "__preview__",
-          points: allDraft,
+          points: riverPreviewPts,
           startWidthCells: stNow.worldRiverStartWidth,
           endWidthCells: stNow.worldRiverEndWidth,
-          meanderRoughness: stNow.worldRiverMeander,
+          meanderRoughness: previewRoughness,
           meanderScale: stNow.worldRiverMeanderScale,
           curved: stNow.worldRiverCurved,
           seed: 777,
@@ -2233,25 +5301,89 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           ctx.fillStyle = `${doc.world.theme.freshwaterColorHex}BB`;
           ctx.fill();
         }
+        if (stNow.worldRiverTraceMode === "magic_2click" && riverPreviewPts.length >= 2) {
+          ctx.save();
+          ctx.beginPath();
+          riverPreviewPts.forEach((p, idx) => {
+            const s = toScreen(p);
+            if (idx === 0) ctx.moveTo(s.x, s.y);
+            else ctx.lineTo(s.x, s.y);
+          });
+          ctx.strokeStyle = "#22D3EE";
+          ctx.lineWidth = 2;
+          ctx.setLineDash([5, 3]);
+          ctx.stroke();
+          ctx.restore();
+        }
       } else if (isWorldTrail && allDraft.length >= 2) {
         const stNow = useDocumentStore.getState();
-        ctx.save();
-        ctx.translate(cam.x, cam.y);
-        drawWorldTrail(
-          ctx,
-          {
-            id: "__preview__",
-            points: allDraft,
-            style: stNow.worldTrailStyle,
-            widthCells: stNow.worldTrailWidth,
-            colorHex: stNow.worldTrailColorHex,
-            dashScale: stNow.worldTrailDashScale,
-            curved: stNow.worldTrailCurved,
-            opacity: 0.85,
-          },
-          cam.cellPx,
-        );
-        ctx.restore();
+        const draftTrail: WorldTrail = {
+          id: "__preview__",
+          points: allDraft,
+          style: stNow.worldTrailStyle,
+          widthCells: stNow.worldTrailWidth,
+          colorHex: stNow.worldTrailColorHex,
+          outlineColorHex:
+            stNow.worldTrailStyle === "double_road"
+              ? stNow.worldTrailOutlineColorHex || "#F1E4C8"
+              : undefined,
+          dashScale: stNow.worldTrailDashScale,
+          curved: stNow.worldTrailCurved,
+          opacity: 0.85,
+          corridorHighlight: stNow.worldTrailCorridorHighlight,
+          corridorHighlightColorHex: stNow.worldTrailCorridorHighlightColorHex,
+          corridorHighlightOpacity: stNow.worldTrailCorridorHighlightOpacity,
+          corridorHighlightWidth: stNow.worldTrailCorridorHighlightWidth,
+          corridorHighlightSoftness: stNow.worldTrailCorridorHighlightSoftness,
+          corridorHighlightClipToLand:
+            stNow.worldTrailStyle === "sea_lane" ? false : stNow.worldTrailCorridorHighlightClipToLand,
+        };
+        const clipDraftGlow =
+          Boolean(draftTrail.corridorHighlight) && draftTrail.corridorHighlightClipToLand !== false;
+        const activeMask = clipDraftGlow ? getActiveWorldLandMask(doc.id) : null;
+        if (clipDraftGlow && activeMask && typeof document !== "undefined") {
+          const vw = ctx.canvas.width;
+          const vh = ctx.canvas.height;
+          if (!liveBiomeBufRef.current) {
+            liveBiomeBufRef.current = document.createElement("canvas");
+          }
+          const buf = liveBiomeBufRef.current;
+          if (buf.width !== vw || buf.height !== vh) {
+            buf.width = vw;
+            buf.height = vh;
+          }
+          const bctx = buf.getContext("2d");
+          if (bctx) {
+            bctx.save();
+            bctx.setTransform(1, 0, 0, 1, 0, 0);
+            bctx.clearRect(0, 0, vw, vh);
+            bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            bctx.translate(cam.x, cam.y);
+            drawWorldTrail(bctx, draftTrail, cam.cellPx, undefined, "corridor");
+            bctx.globalCompositeOperation = "destination-in";
+            bctx.drawImage(
+              activeMask.landMaskCanvas,
+              activeMask.x0 * cam.cellPx,
+              activeMask.y0 * cam.cellPx,
+              (activeMask.x1 - activeMask.x0) * cam.cellPx,
+              (activeMask.y1 - activeMask.y0) * cam.cellPx,
+            );
+            bctx.restore();
+            ctx.save();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.drawImage(buf, 0, 0);
+            ctx.restore();
+          }
+          ctx.save();
+          ctx.translate(cam.x, cam.y);
+          drawWorldTrail(ctx, draftTrail, cam.cellPx, undefined, "ink");
+          ctx.restore();
+        } else {
+          ctx.save();
+          ctx.translate(cam.x, cam.y);
+          drawWorldTrail(ctx, draftTrail, cam.cellPx);
+          ctx.restore();
+        }
       } else if (isWorldRegion && allDraft.length >= 3) {
         const stNow = useDocumentStore.getState();
         const rPts = sampleCatmullRom(allDraft, 8, true);
@@ -2582,7 +5714,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     ) {
       const isCaveRect = dragRef.current.mode === "cave_rect";
       const isTerrainEraseRect =
-        dragRef.current.mode === "terrain_rect" && terrainMode === "erase";
+        dragRef.current.mode === "terrain_rect" &&
+        (dragRef.current.terrainRectErase ?? terrainMode === "erase");
       const isCaveEraseRect = dragRef.current.mode === "cave_erase_rect" || isTerrainEraseRect;
       const a = dragRef.current.rectStart;
       const b = dragRef.current.rectEnd;
@@ -2998,9 +6131,36 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       const hs = toScreen(snapped);
       const st = useDocumentStore.getState();
 
-      if (activeTool === "stamp" && selectedAssetId) {
-        const asset = assetLookup.get(selectedAssetId);
-        const url = resolveAssetUrl(selectedAssetId, assetLookup);
+      if (activeTool === "stamp" && st.stampEraseMode) {
+        const rPx = Math.max(8, st.stampEraseRadiusCells * cam.cellPx);
+        ctx.save();
+        ctx.strokeStyle = "#F43F5E";
+        ctx.fillStyle = "rgba(244, 63, 94, 0.16)";
+        ctx.lineWidth = 1.9;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.arc(hs.x, hs.y, rPx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const tag = `Sweep-Erase · ${st.stampEraseFilter.replace("_", " ")}`;
+        ctx.font = "600 10.5px JetBrains Mono, monospace";
+        const tw = ctx.measureText(tag).width + 12;
+        ctx.fillStyle = "rgba(18, 20, 26, 0.92)";
+        ctx.strokeStyle = "#F43F5E";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(hs.x - tw / 2, hs.y - rPx - 24, tw, 18, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#FDA4AF";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(tag, hs.x, hs.y - rPx - 15);
+        ctx.restore();
+      } else if (activeTool === "stamp" && resolvedStampAssetId) {
+        const asset = assetLookup.get(resolvedStampAssetId);
+        const url = resolveAssetUrl(resolvedStampAssetId, assetLookup);
         const rawImg = texturePool.get(url);
         const img = rawImg ? getProcessedTexture(rawImg, url, st.activeRecolor, asset) : null;
         if (asset && img) {
@@ -3009,8 +6169,10 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           ctx.save();
           ctx.translate(hs.x, hs.y);
           ctx.rotate(st.stampRotationRad);
-          ctx.scale(st.stampFlipX ? -1 : 1, 1);
-          ctx.globalAlpha = 0.78;
+          ctx.scale(st.stampFlipX ? -1 : 1, st.stampFlipY ? -1 : 1);
+          ctx.globalAlpha = Math.max(0.2, st.stampOpacity * 0.8);
+          if (st.stampBlendMode === "multiply") ctx.globalCompositeOperation = "multiply";
+          else if (st.stampBlendMode === "overlay") ctx.globalCompositeOperation = "overlay";
           ctx.drawImage(
             img,
             (-wCells * cam.cellPx) / 2,
@@ -3018,6 +6180,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
             wCells * cam.cellPx,
             hCells * cam.cellPx,
           );
+          ctx.globalCompositeOperation = "source-over";
           ctx.strokeStyle = "#E5A93C";
           ctx.lineWidth = 1.5;
           ctx.strokeRect(
@@ -3058,7 +6221,9 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
             templateRotationRad,
             templateScale,
             "preview",
-          ).sort((a, b) => a.zOrder - b.zOrder);
+            templateFlipX,
+            templateFlipY,
+          ).sort((a, b) => (a.zOrder ?? 0) - (b.zOrder ?? 0));
           let minSx = Infinity;
           let maxSx = -Infinity;
           let minSy = Infinity;
@@ -3753,6 +6918,50 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           ctx.restore();
         }
       } else if (
+        activeTool === "scatter" &&
+        scatterDrawMode === "room_fill" &&
+        floodPreview &&
+        dragRef.current.mode === "none"
+      ) {
+        ctx.save();
+        ctx.beginPath();
+        floodPreview.outer.forEach((p, i) => {
+          const sp = toScreen(p);
+          if (i === 0) ctx.moveTo(sp.x, sp.y);
+          else ctx.lineTo(sp.x, sp.y);
+        });
+        ctx.closePath();
+        ctx.fillStyle = floodPreview.boundedByWalls
+          ? "rgba(139, 92, 246, 0.22)"
+          : "rgba(245, 158, 11, 0.14)";
+        ctx.fill();
+        ctx.strokeStyle = floodPreview.boundedByWalls ? "#A78BFA" : "#F59E0B";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const badge = floodPreview.boundedByWalls
+          ? `Click to Furnish Room (${scatterPresetName || "Smart Room"}) · ${floodPreview.areaSq.toFixed(0)} sq`
+          : "Move inside a closed walled room (or switch to Draw Polygon)";
+        const curPx = toScreen(hoverGrid);
+        ctx.font = "600 10px JetBrains Mono, monospace";
+        const tw = ctx.measureText(badge).width + 16;
+        ctx.fillStyle = "rgba(15, 18, 26, 0.94)";
+        ctx.strokeStyle = floodPreview.boundedByWalls
+          ? "rgba(167, 139, 250, 0.85)"
+          : "rgba(245, 158, 11, 0.75)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(curPx.x - tw / 2, curPx.y - 28, tw, 19, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = floodPreview.boundedByWalls ? "#DDD6FE" : "#FDE68A";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(badge, curPx.x, curPx.y - 18.5);
+        ctx.restore();
+      } else if (
         activeTool === "light" &&
         !hoveredLightId &&
         !hoveredLightHandle &&
@@ -3776,6 +6985,43 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         ctx.fill();
         ctx.restore();
       } else if (activeTool === "world_land") {
+        const stLandCur = useDocumentStore.getState();
+        if (stLandCur.worldLandTraceMode !== "brush") {
+          const isLivewire = stLandCur.worldLandTraceMode === "livewire";
+          const col = isLivewire ? "#22D3EE" : "#F59E0B";
+          ctx.save();
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(hs.x, hs.y, 7, 0, Math.PI * 2);
+          ctx.moveTo(hs.x - 12, hs.y);
+          ctx.lineTo(hs.x + 12, hs.y);
+          ctx.moveTo(hs.x, hs.y - 12);
+          ctx.lineTo(hs.x, hs.y + 12);
+          ctx.stroke();
+          const actTxt =
+            stLandCur.worldLandMagicAction === "carve_ocean"
+              ? "Carve Ocean"
+              : stLandCur.worldLandMagicAction === "stamp_lake"
+                ? "Stamp Lake"
+                : stLandCur.worldLandMagicAction === "erase_lake"
+                  ? "Erase Lake"
+                  : "Raise Land";
+          const tag = isLivewire
+            ? `✂ Livewire Coast · ${actTxt}`
+            : `✨ 1-Click Fill · ${actTxt}`;
+          ctx.font = "600 10.5px JetBrains Mono, monospace";
+          const tw = ctx.measureText(tag).width + 12;
+          ctx.fillStyle = "rgba(15, 18, 26, 0.92)";
+          ctx.fillRect(hs.x + 12, hs.y - 11, tw, 20);
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(hs.x + 12, hs.y - 11, tw, 20);
+          ctx.fillStyle = "#F8FAFC";
+          ctx.textBaseline = "middle";
+          ctx.fillText(tag, hs.x + 18, hs.y - 1);
+          ctx.restore();
+        } else {
         const effectiveMode =
           altDown && worldLandMode === "raise"
             ? "lower"
@@ -3789,16 +7035,28 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
             : effectiveMode === "smooth"
               ? "#34D399"
               : "#38BDF8";
+        const isDraggingLand = dragRef.current.mode === "world_land";
         ctx.save();
+        // Outer fractal-feather boundary ring
         ctx.strokeStyle = col;
-        ctx.fillStyle = `${col}1F`;
-        ctx.lineWidth = 1.8;
+        ctx.fillStyle = isDraggingLand ? `${col}2B` : `${col}1F`;
+        ctx.lineWidth = isDraggingLand ? 2.2 : 1.8;
         ctx.setLineDash([6, 4]);
         ctx.beginPath();
         ctx.arc(hs.x, hs.y, rPx, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.setLineDash([]);
+        // Inner active core ring (shows immediate threshold-crossing sculpting core!)
+        const coreRatio = Math.max(0.28, Math.min(0.82, 0.36 + useDocumentStore.getState().worldLandStrength * 0.44));
+        const coreR = rPx * coreRatio;
+        if (coreR >= 5) {
+          ctx.strokeStyle = `${col}AA`;
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.arc(hs.x, hs.y, coreR, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         const tag =
           effectiveMode === "raise"
             ? "+ Raise Land"
@@ -3823,20 +7081,145 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         ctx.textBaseline = "middle";
         ctx.fillText(tag, hs.x, hs.y - rPx - 15);
         ctx.restore();
+        }
       } else if (activeTool === "world_biome") {
-        const rPx = Math.max(8, worldBiomeRadiusCells * cam.cellPx);
-        ctx.save();
-        ctx.strokeStyle = worldBiomeColorHex;
-        ctx.fillStyle = `${worldBiomeColorHex}33`;
-        ctx.lineWidth = 1.8;
-        ctx.setLineDash([5, 4]);
-        ctx.beginPath();
-        ctx.arc(hs.x, hs.y, rPx, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
-      } else if (activeTool === "world_label" && doc.world) {
+        const stNow = useDocumentStore.getState();
+        const isAltSample = altDown && !stNow.worldBiomeEraseMode;
+        if (stNow.worldBiomeEyedropper || isAltSample) {
+          ctx.save();
+          ctx.strokeStyle = "#38BDF8";
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(hs.x, hs.y, 10, 0, Math.PI * 2);
+          ctx.moveTo(hs.x - 15, hs.y);
+          ctx.lineTo(hs.x + 15, hs.y);
+          ctx.moveTo(hs.x, hs.y - 15);
+          ctx.lineTo(hs.x, hs.y + 15);
+          ctx.stroke();
+          const tag = isAltSample ? "Alt+Click: Sample Biome Color" : "Click to Sample Biome Color";
+          ctx.font = "600 10.5px JetBrains Mono, monospace";
+          const tw = ctx.measureText(tag).width + 12;
+          ctx.fillStyle = "rgba(15, 18, 26, 0.92)";
+          ctx.strokeStyle = "#38BDF8";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.roundRect(hs.x - tw / 2, hs.y - 34, tw, 18, 5);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#BAE6FD";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(tag, hs.x, hs.y - 25);
+          ctx.restore();
+        } else {
+          const rPx = Math.max(8, worldBiomeRadiusCells * cam.cellPx);
+          const isErase = stNow.worldBiomeEraseMode;
+          const isBlend = !isErase && stNow.worldBiomeBlendSmudge;
+          const isDraggingBiome =
+            dragRef.current.mode === "world_biome" ||
+            dragRef.current.mode === "world_biome_erase";
+          const innerR = Math.max(
+            3,
+            rPx * (1 - (isBlend ? 0.96 : stNow.worldBiomeSoftness) * 0.72),
+          );
+          ctx.save();
+          // Outer feather ring (skip solid circle fill while actively dragging so land-clipped strokes never tint ocean!)
+          ctx.strokeStyle = isErase
+            ? "#F43F5E"
+            : isBlend
+              ? "#34D399"
+              : worldBiomeColorHex;
+          ctx.fillStyle = isErase
+            ? "rgba(244, 63, 94, 0.14)"
+            : isBlend
+              ? "rgba(52, 211, 153, 0.14)"
+              : `${worldBiomeColorHex}24`;
+          ctx.lineWidth = 1.7;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.arc(hs.x, hs.y, rPx, 0, Math.PI * 2);
+          if (!isDraggingBiome) {
+            ctx.fill();
+          }
+          ctx.stroke();
+          // Inner pigment core ring reflecting softness
+          if (!isErase && innerR < rPx - 3) {
+            ctx.setLineDash([2, 3]);
+            ctx.globalAlpha = 0.85;
+            ctx.lineWidth = 1.1;
+            ctx.beginPath();
+            ctx.arc(hs.x, hs.y, innerR, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+          }
+          ctx.setLineDash([]);
+
+          if (!isDraggingBiome) {
+            const tgtLbl =
+              stNow.worldBiomeTarget === "ocean"
+                ? "Ocean"
+                : stNow.worldBiomeTarget === "atmosphere"
+                  ? "Fog / Mist"
+                  : stNow.worldBiomeTarget === "both"
+                    ? "Both"
+                    : "Land";
+            const patLbl =
+              stNow.worldBiomePattern === "vellum_mottle"
+                ? "Vellum Mottle"
+                : stNow.worldBiomePattern === "watercolor_cloud"
+                  ? "Cloud Wash"
+                  : stNow.worldBiomePattern === "dry_brush"
+                    ? "Dry Brush"
+                    : stNow.worldBiomePattern === "stipple"
+                      ? "Stipple"
+                      : stNow.worldBiomePattern === "cracked_earth"
+                        ? "Cracked"
+                        : "Watercolor";
+            const blendLbl =
+              stNow.worldBiomeBlendMode === "multiply"
+                ? "Multiply"
+                : stNow.worldBiomeBlendMode === "soft_light"
+                  ? "Glaze"
+                  : stNow.worldBiomeBlendMode === "opaque"
+                    ? "Opaque"
+                    : stNow.worldBiomeBlendMode === "color_tint"
+                      ? "Color Tint"
+                      : stNow.worldBiomeBlendMode === "darken"
+                        ? "Darken"
+                        : stNow.worldBiomeBlendMode === "lighten"
+                          ? "Lighten"
+                          : "Pigment";
+            const tag = isErase
+              ? `Erase ${tgtLbl} paint`
+              : isBlend
+                ? `Blend ${tgtLbl} seams`
+                : `${tgtLbl} · ${patLbl} · ${blendLbl}`;
+            ctx.font = "600 10.5px JetBrains Mono, monospace";
+            const tw = ctx.measureText(tag).width + 12;
+            ctx.fillStyle = "rgba(15, 18, 26, 0.90)";
+            ctx.strokeStyle = isErase
+              ? "#F43F5E"
+              : isBlend
+                ? "#34D399"
+                : "rgba(229, 169, 60, 0.65)";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(hs.x - tw / 2, hs.y - rPx - 24, tw, 18, 5);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = isErase ? "#FDA4AF" : isBlend ? "#A7F3D0" : "#F8FAFC";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(tag, hs.x, hs.y - rPx - 15);
+          }
+          ctx.restore();
+        }
+      } else if (
+        activeTool === "world_label" &&
+        doc.world &&
+        (!hoveredWorldLabel || altDown || worldLabelStampOnly) &&
+        !hoveredLabelHandle
+      ) {
         const stNow = useDocumentStore.getState();
         ctx.save();
         ctx.translate(cam.x, cam.y);
@@ -3850,48 +7233,453 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
             y: hoverGrid.y,
             category: stNow.worldLabelCategory,
             fontFamily:
-              stNow.worldLabelCategory === "continent" || stNow.worldLabelCategory === "banner"
+              stNow.worldLabelFontFamily ||
+              (stNow.worldLabelCategory === "continent" || stNow.worldLabelCategory === "banner"
                 ? doc.world.theme.fontFamilyDisplay
-                : doc.world.theme.fontFamilyBody,
+                : doc.world.theme.fontFamilyBody),
             fontSizePx: stNow.worldLabelFontSize,
-            colorHex: doc.world.theme.labelColorHex,
-            outlineColorHex: doc.world.theme.labelOutlineHex,
-            outlineWidth: stNow.worldLabelBoxStyle === "none" ? 2.2 : 0,
+            colorHex:
+              stNow.worldLabelColorHex ||
+              (stNow.worldLabelCategory === "ocean"
+                ? doc.world.theme.coastalEffectColorHex
+                : doc.world.theme.labelColorHex),
+            outlineColorHex: stNow.worldLabelOutlineColorHex || doc.world.theme.labelOutlineHex,
+            outlineWidth: stNow.worldLabelBoxStyle === "none" ? stNow.worldLabelOutlineWidth : 0,
             letterSpacing: stNow.worldLabelLetterSpacing,
+            lineHeight: stNow.worldLabelLineHeight,
             italic: stNow.worldLabelItalic,
             bold: stNow.worldLabelBold,
             uppercase: stNow.worldLabelUppercase,
             rotationDeg: stNow.worldLabelRotationDeg,
             curveBend: stNow.worldLabelCurveBend,
             boxStyle: stNow.worldLabelBoxStyle,
-            opacity: 0.85,
+            opacity: Math.max(0.25, stNow.worldLabelOpacity * 0.85),
+            shadowColorHex: stNow.worldLabelShadowEnabled ? stNow.worldLabelShadowColorHex : undefined,
           },
           doc.world,
           cam.cellPx,
           false,
         );
         ctx.restore();
+      } else if (activeTool === "world_crop" && doc.world && useDocumentStore.getState().worldPinPlaceMode) {
+        ctx.save();
+        ctx.strokeStyle = "#E5A93C";
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(hs.x, hs.y, 9, 0, Math.PI * 2);
+        ctx.moveTo(hs.x - 14, hs.y);
+        ctx.lineTo(hs.x + 14, hs.y);
+        ctx.moveTo(hs.x, hs.y - 14);
+        ctx.lineTo(hs.x, hs.y + 14);
+        ctx.stroke();
+        const tag = "Click to Drop Linked Battlemap Pin";
+        ctx.font = "600 10.5px JetBrains Mono, monospace";
+        const tw = ctx.measureText(tag).width + 12;
+        ctx.fillStyle = "rgba(15, 18, 26, 0.92)";
+        ctx.strokeStyle = "#E5A93C";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(hs.x - tw / 2, hs.y - 34, tw, 18, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#FDE68A";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(tag, hs.x, hs.y - 25);
+        ctx.restore();
       }
     }
 
-    // Live World Biome Stroke preview while dragging
-    if (dragRef.current.mode === "world_biome" && dragRef.current.terrainPoints.length > 0) {
-      const rPx = Math.max(6, worldBiomeRadiusCells * cam.cellPx);
+    // Live 60 FPS World Landmass Sculpt Reticle (crisp ring + subtle centerline trail so emerging coastlines shine unobstructed!)
+    if (dragRef.current.mode === "world_land" && dragRef.current.terrainPoints.length > 0) {
+      const rPx = Math.max(8, worldLandRadiusCells * cam.cellPx);
+      const pts = dragRef.current.terrainPoints;
+      const effMode: WorldLandBrushMode =
+        dragRef.current.liveWorldSculptMode ??
+        (dragRef.current.caveEraseHold
+          ? worldLandMode === "raise"
+            ? "lower"
+            : "raise"
+          : worldLandMode);
+      const modeStyleMap: Record<
+        WorldLandBrushMode,
+        { fill: string; stroke: string; label: string }
+      > = {
+        raise: { fill: "rgba(232, 184, 92, 0.14)", stroke: "#F2C56A", label: "Raising Land" },
+        lower: { fill: "rgba(56, 189, 248, 0.14)", stroke: "#38BDF8", label: "Carving Ocean" },
+        smooth: { fill: "rgba(52, 211, 153, 0.13)", stroke: "#34D399", label: "Smoothing Coast" },
+        lake_carve: { fill: "rgba(34, 211, 238, 0.15)", stroke: "#22D3EE", label: "Carving Lake" },
+        lake_erase: { fill: "rgba(251, 191, 36, 0.15)", stroke: "#FBBF24", label: "Filling Lake" },
+      };
+      const ms = modeStyleMap[effMode] ?? modeStyleMap.raise;
+      const coreRatio = 0.26 + Math.max(0.1, Math.min(1, worldLandStrength)) * 0.44;
+      const tip = toScreen(pts[pts.length - 1]);
       ctx.save();
-      ctx.fillStyle = `${worldBiomeColorHex}44`;
-      for (const p of dragRef.current.terrainPoints) {
-        const sp = toScreen(p);
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      // Subtle dashed centerline trail showing brush path without obscuring freshly sculpted shoreline!
+      if (pts.length >= 2) {
         ctx.beginPath();
-        ctx.arc(sp.x, sp.y, rPx, 0, Math.PI * 2);
+        const p0 = toScreen(pts[0]);
+        ctx.moveTo(p0.x, p0.y);
+        for (let i = 1; i < pts.length; i++) {
+          const sp = toScreen(pts[i]);
+          ctx.lineTo(sp.x, sp.y);
+        }
+        ctx.strokeStyle = "rgba(15, 18, 26, 0.45)";
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([5, 5]);
+        ctx.stroke();
+        ctx.strokeStyle = ms.stroke;
+        ctx.globalAlpha = 0.62;
+        ctx.lineWidth = 1.35;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+      }
+
+      // Precision circular brush reticle at live cursor tip (faint tint fill only at gentle < 32% nudge strengths)
+      if (worldLandStrength < 0.32) {
+        ctx.fillStyle = ms.fill;
+        ctx.beginPath();
+        ctx.arc(tip.x, tip.y, rPx, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.strokeStyle = "rgba(12, 15, 22, 0.72)";
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      ctx.arc(tip.x, tip.y, rPx, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = ms.stroke;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(tip.x, tip.y, rPx, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Inner strength core indicator ring
+      ctx.strokeStyle = ms.stroke;
+      ctx.globalAlpha = 0.65;
+      ctx.lineWidth = 1.1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(tip.x, tip.y, Math.max(3, rPx * coreRatio), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+
+      // Floating live sculpt indicator above current tip
+      const badge = `${ms.label}${dragRef.current.caveEraseHold ? " (Alt)" : ""} · ${Math.round(worldLandStrength * 100)}%`;
+      ctx.font = "600 10.5px JetBrains Mono, monospace";
+      const tw = ctx.measureText(badge).width + 14;
+      const bx = tip.x - tw / 2;
+      const by = Math.max(12, tip.y - rPx - 26);
+      ctx.fillStyle = "rgba(15, 18, 26, 0.90)";
+      ctx.strokeStyle = ms.stroke;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, tw, 18, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#F8FAFC";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(badge, tip.x, by + 9);
       ctx.restore();
     }
 
-    // Live World Detail / Sub-Region Crop Marquee Box
-    if (dragRef.current.mode === "world_crop" && dragRef.current.rectStart && dragRef.current.rectEnd) {
-      const a = toScreen(dragRef.current.rectStart);
-      const b = toScreen(dragRef.current.rectEnd);
+    // Live 60 FPS Land/Ocean-Clipped, Pattern- & Blend-Accurate World Biome Stroke preview!
+    if (dragRef.current.mode === "world_biome" && dragRef.current.terrainPoints.length > 0) {
+      const stNow = useDocumentStore.getState();
+      const pts = dragRef.current.terrainPoints;
+      const isBlend = Boolean(stNow.worldBiomeBlendSmudge && dragRef.current.worldBiomeSampledHex);
+      const strokeHex = isBlend ? dragRef.current.worldBiomeSampledHex! : worldBiomeColorHex;
+      const effOpacity = isBlend ? Math.min(0.28, stNow.worldBiomeOpacity * 0.45) : stNow.worldBiomeOpacity;
+      const effSoftness = isBlend ? 0.96 : stNow.worldBiomeSoftness;
+      const effRoughness = isBlend ? 0.45 : stNow.worldBiomeRoughness;
+      const effPattern = isBlend ? "watercolor_cloud" : stNow.worldBiomePattern;
+      const effBlend = isBlend ? "watercolor" : stNow.worldBiomeBlendMode;
+      const effEdgeNoise = isBlend ? 0.82 : stNow.worldBiomeEdgeNoise;
+      const effSeed = dragRef.current.worldBiomeSeed ?? 42;
+      const rPx = Math.max(6, worldBiomeRadiusCells * cam.cellPx);
+
+      const bufW = Math.max(1, Math.round(cw));
+      const bufH = Math.max(1, Math.round(ch));
+      if (!liveBiomeBufRef.current) liveBiomeBufRef.current = document.createElement("canvas");
+      if (!liveBiomeClipRef.current) liveBiomeClipRef.current = document.createElement("canvas");
+      const rawBuf = liveBiomeBufRef.current;
+      const clipBuf = liveBiomeClipRef.current;
+      let resized = false;
+      if (rawBuf.width !== bufW || rawBuf.height !== bufH) {
+        rawBuf.width = bufW;
+        rawBuf.height = bufH;
+        resized = true;
+      }
+      if (clipBuf.width !== bufW || clipBuf.height !== bufH) {
+        clipBuf.width = bufW;
+        clipBuf.height = bufH;
+      }
+
+      const bctx = rawBuf.getContext("2d");
+      const cctx = clipBuf.getContext("2d");
+      if (bctx && cctx) {
+        let startIdx = dragRef.current.worldBiomeLastPreviewIdx ?? 0;
+        if (resized || startIdx <= 0 || startIdx > pts.length) {
+          bctx.setTransform(1, 0, 0, 1, 0, 0);
+          bctx.clearRect(0, 0, bufW, bufH);
+          startIdx = 0;
+        }
+        const stampParams = {
+          colorHex: strokeHex,
+          radiusCells: worldBiomeRadiusCells,
+          opacity: effOpacity,
+          softness: effSoftness,
+          roughness: effRoughness,
+          pattern: effPattern,
+          patternScale: stNow.worldBiomePatternScale,
+          edgeNoise: effEdgeNoise,
+          seed: effSeed,
+        };
+        if (startIdx === 0) {
+          stampWorldBiomeLiveSegment(bctx, pts[0], pts[0], toScreen, cam.cellPx, stampParams, 0);
+          startIdx = 1;
+        }
+        for (let i = startIdx; i < pts.length; i++) {
+          stampWorldBiomeLiveSegment(bctx, pts[i - 1], pts[i], toScreen, cam.cellPx, stampParams, i);
+        }
+        dragRef.current.worldBiomeLastPreviewIdx = pts.length;
+
+        // Clip live stroke strictly to cached landmass alpha mask so land brushes NEVER spill into sea!
+        cctx.setTransform(1, 0, 0, 1, 0, 0);
+        cctx.globalCompositeOperation = "source-over";
+        cctx.clearRect(0, 0, bufW, bufH);
+        cctx.drawImage(rawBuf, 0, 0);
+
+        const activeMask = getActiveWorldLandMask(doc.id);
+        if (activeMask && stNow.worldBiomeTarget !== "both" && stNow.worldBiomeTarget !== "atmosphere") {
+          const m0 = toScreen({ x: activeMask.x0, y: activeMask.y0 });
+          const m1 = toScreen({ x: activeMask.x1, y: activeMask.y1 });
+          const mw = m1.x - m0.x;
+          const mh = m1.y - m0.y;
+          if (mw > 1 && mh > 1) {
+            cctx.globalCompositeOperation =
+              stNow.worldBiomeTarget === "ocean" ? "destination-out" : "destination-in";
+            cctx.drawImage(activeMask.landMaskCanvas, m0.x, m0.y, mw, mh);
+            cctx.globalCompositeOperation = "source-over";
+          }
+        }
+
+        // Composite clipped live paint buffer onto viewport using the real Blend Mode!
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(cam.x, cam.y, mapW, mapH);
+        ctx.clip();
+        if (effBlend === "multiply") {
+          ctx.globalAlpha = 0.94;
+          ctx.globalCompositeOperation = "multiply";
+          ctx.drawImage(clipBuf, 0, 0);
+        } else if (effBlend === "soft_light") {
+          ctx.globalAlpha = 0.88;
+          ctx.globalCompositeOperation = "soft-light";
+          ctx.drawImage(clipBuf, 0, 0);
+          ctx.globalAlpha = 0.16;
+          ctx.globalCompositeOperation = "source-over";
+          ctx.drawImage(clipBuf, 0, 0);
+        } else if (effBlend === "opaque") {
+          ctx.globalAlpha = 0.98;
+          ctx.globalCompositeOperation = "source-over";
+          ctx.drawImage(clipBuf, 0, 0);
+        } else if (effBlend === "color_tint") {
+          ctx.globalAlpha = 0.82;
+          ctx.globalCompositeOperation = "color";
+          ctx.drawImage(clipBuf, 0, 0);
+          ctx.globalAlpha = 0.24;
+          ctx.globalCompositeOperation = "soft-light";
+          ctx.drawImage(clipBuf, 0, 0);
+        } else if (effBlend === "darken") {
+          ctx.globalAlpha = 0.74;
+          ctx.globalCompositeOperation = "darken";
+          ctx.drawImage(clipBuf, 0, 0);
+          ctx.globalAlpha = 0.34;
+          ctx.globalCompositeOperation = "multiply";
+          ctx.drawImage(clipBuf, 0, 0);
+        } else if (effBlend === "lighten") {
+          ctx.globalAlpha = 0.62;
+          ctx.globalCompositeOperation = "screen";
+          ctx.drawImage(clipBuf, 0, 0);
+          ctx.globalAlpha = 0.36;
+          ctx.globalCompositeOperation = "soft-light";
+          ctx.drawImage(clipBuf, 0, 0);
+        } else {
+          ctx.globalAlpha = 0.78;
+          ctx.globalCompositeOperation = "source-over";
+          ctx.drawImage(clipBuf, 0, 0);
+          ctx.globalAlpha = 0.22;
+          ctx.globalCompositeOperation = "multiply";
+          ctx.drawImage(clipBuf, 0, 0);
+        }
+        ctx.restore();
+      }
+
+      // Live floating brush telemetry pill above active stroke tip
+      const tip = toScreen(pts[pts.length - 1]);
+      const targetTag =
+        stNow.worldBiomeTarget === "ocean"
+          ? "Ocean"
+          : stNow.worldBiomeTarget === "atmosphere"
+            ? "Fog / Mist"
+            : stNow.worldBiomeTarget === "both"
+              ? "All"
+              : "Land";
+      const patLabel =
+        effPattern === "vellum_mottle"
+          ? "Vellum Mottle"
+          : effPattern === "watercolor_cloud"
+            ? "Watercolor Cloud"
+            : effPattern === "dry_brush"
+              ? "Dry Brush"
+              : effPattern === "stipple"
+                ? "Stipple"
+                : effPattern === "cracked_earth"
+                  ? "Cracked Earth"
+                  : "Wash";
+      const badge = isBlend
+        ? `Blending ${strokeHex} · ${Math.round(effOpacity * 100)}%`
+        : `${targetTag} · ${patLabel} · ${Math.round(effOpacity * 100)}%`;
+      ctx.save();
+      ctx.font = "600 10.5px JetBrains Mono, monospace";
+      const tw = ctx.measureText(badge).width + 24;
+      const bx = tip.x - tw / 2;
+      const by = Math.max(12, tip.y - rPx - 26);
+      ctx.fillStyle = "rgba(15, 18, 26, 0.90)";
+      ctx.strokeStyle = isBlend ? "#34D399" : "rgba(242, 197, 106, 0.85)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, tw, 18, 5);
+      ctx.fill();
+      ctx.stroke();
+      // Color swatch dot inside pill
+      ctx.fillStyle = strokeHex;
+      ctx.beginPath();
+      ctx.arc(bx + 9, by + 9, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#F8FAFC";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(badge, bx + 17, by + 9);
+      ctx.restore();
+    }
+
+    // Live 60 FPS Clipped Crimson Biome Eraser Ribbon preview + telemetry pill!
+    if (dragRef.current.mode === "world_biome_erase" && dragRef.current.terrainPoints.length > 0) {
+      const stNow = useDocumentStore.getState();
+      const pts = dragRef.current.terrainPoints;
+      const rPx = Math.max(6, worldBiomeRadiusCells * cam.cellPx);
+      const bufW = Math.max(1, Math.round(cw));
+      const bufH = Math.max(1, Math.round(ch));
+      if (!liveBiomeClipRef.current) liveBiomeClipRef.current = document.createElement("canvas");
+      const clipBuf = liveBiomeClipRef.current;
+      if (clipBuf.width !== bufW || clipBuf.height !== bufH) {
+        clipBuf.width = bufW;
+        clipBuf.height = bufH;
+      }
+      const cctx = clipBuf.getContext("2d");
+      if (cctx) {
+        cctx.setTransform(1, 0, 0, 1, 0, 0);
+        cctx.globalCompositeOperation = "source-over";
+        cctx.clearRect(0, 0, bufW, bufH);
+        cctx.lineCap = "round";
+        cctx.lineJoin = "round";
+        cctx.strokeStyle = "rgba(244, 63, 94, 0.28)";
+        cctx.fillStyle = "rgba(244, 63, 94, 0.28)";
+        if (pts.length === 1) {
+          const sp = toScreen(pts[0]);
+          cctx.beginPath();
+          cctx.arc(sp.x, sp.y, rPx, 0, Math.PI * 2);
+          cctx.fill();
+        } else {
+          cctx.lineWidth = rPx * 2;
+          cctx.beginPath();
+          const p0 = toScreen(pts[0]);
+          cctx.moveTo(p0.x, p0.y);
+          for (let i = 1; i < pts.length; i++) {
+            const sp = toScreen(pts[i]);
+            cctx.lineTo(sp.x, sp.y);
+          }
+          cctx.stroke();
+        }
+        const activeMask = getActiveWorldLandMask(doc.id);
+        if (activeMask && stNow.worldBiomeTarget !== "both" && stNow.worldBiomeTarget !== "atmosphere") {
+          const m0 = toScreen({ x: activeMask.x0, y: activeMask.y0 });
+          const m1 = toScreen({ x: activeMask.x1, y: activeMask.y1 });
+          const mw = m1.x - m0.x;
+          const mh = m1.y - m0.y;
+          if (mw > 1 && mh > 1) {
+            cctx.globalCompositeOperation =
+              stNow.worldBiomeTarget === "ocean" ? "destination-out" : "destination-in";
+            cctx.drawImage(activeMask.landMaskCanvas, m0.x, m0.y, mw, mh);
+            cctx.globalCompositeOperation = "source-over";
+          }
+        }
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(cam.x, cam.y, mapW, mapH);
+        ctx.clip();
+        ctx.drawImage(clipBuf, 0, 0);
+        ctx.restore();
+      }
+      const tip = toScreen(pts[pts.length - 1]);
+      const targetTag =
+        stNow.worldBiomeTarget === "ocean"
+          ? "Ocean"
+          : stNow.worldBiomeTarget === "atmosphere"
+            ? "Fog / Mist"
+            : stNow.worldBiomeTarget === "both"
+              ? "All"
+              : "Land";
+      const badge = `Erasing ${targetTag} Paint`;
+      ctx.save();
+      ctx.strokeStyle = "#FB7185";
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.arc(tip.x, tip.y, rPx, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = "600 10.5px JetBrains Mono, monospace";
+      const tw = ctx.measureText(badge).width + 14;
+      const bx = tip.x - tw / 2;
+      const by = Math.max(12, tip.y - rPx - 26);
+      ctx.fillStyle = "rgba(15, 18, 26, 0.90)";
+      ctx.strokeStyle = "#FB7185";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, tw, 18, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#FFE4E6";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(badge, tip.x, by + 9);
+      ctx.restore();
+    }
+
+    // Live World Detail / Sub-Region Crop Marquee Box (while dragging OR awaiting Popover confirmation)
+    const activeCropBounds =
+      dragRef.current.mode === "world_crop" && dragRef.current.rectStart && dragRef.current.rectEnd
+        ? {
+            x0: dragRef.current.rectStart.x,
+            y0: dragRef.current.rectStart.y,
+            x1: dragRef.current.rectEnd.x,
+            y1: dragRef.current.rectEnd.y,
+            liveDragging: true,
+          }
+        : pendingWorldCropRectRef.current
+          ? { ...pendingWorldCropRectRef.current, liveDragging: false }
+          : null;
+    if (activeCropBounds) {
+      const a = toScreen({ x: activeCropBounds.x0, y: activeCropBounds.y0 });
+      const b = toScreen({ x: activeCropBounds.x1, y: activeCropBounds.y1 });
       const rx = Math.min(a.x, b.x);
       const ry = Math.min(a.y, b.y);
       const rw = Math.abs(b.x - a.x);
@@ -3904,32 +7692,249 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       ctx.fillRect(rx, ry, rw, rh);
       ctx.strokeRect(rx, ry, rw, rh);
       ctx.setLineDash([]);
-      const tip = "Release to Spawn Regional Detail Atlas";
-      ctx.font = "600 11px JetBrains Mono, monospace";
-      const tw = ctx.measureText(tip).width + 16;
-      ctx.fillStyle = "rgba(15, 18, 26, 0.94)";
-      ctx.strokeStyle = "#38BDF8";
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.roundRect(rx + rw / 2 - tw / 2, Math.max(12, ry - 26), tw, 20, 5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = "#BAE6FD";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(tip, rx + rw / 2, Math.max(22, ry - 16));
+      if (activeCropBounds.liveDragging) {
+        const tip = "Release to Choose: Region · City · Battlemap · Link · Crop";
+        ctx.font = "600 11px JetBrains Mono, monospace";
+        const tw = ctx.measureText(tip).width + 16;
+        ctx.fillStyle = "rgba(15, 18, 26, 0.94)";
+        ctx.strokeStyle = "#38BDF8";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(rx + rw / 2 - tw / 2, Math.max(12, ry - 26), tw, 20, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#BAE6FD";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(tip, rx + rw / 2, Math.max(22, ry - 16));
+      }
       ctx.restore();
     }
 
-    // Live Tactical Measurement Ruler (Squares, Feet, AND 55" 4K TV Physical Inches!)
-    if (measurePts) {
+    // Multi-Waypoint World Overland Travel Route Ruler (Wave 3)
+    if (doc.mode === "world" && doc.world && worldMeasureWaypoints.length >= 1) {
+      const pts =
+        activeTool === "measure" && hoverGrid && dragRef.current.mode !== "measure"
+          ? [...worldMeasureWaypoints, hoverGrid]
+          : worldMeasureWaypoints;
+      if (pts.length >= 2) {
+        let totalCells = 0;
+        ctx.save();
+        ctx.strokeStyle = "#38BDF8";
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([8, 5]);
+        ctx.beginPath();
+        pts.forEach((p, idx) => {
+          const sp = toScreen(p);
+          if (idx === 0) ctx.moveTo(sp.x, sp.y);
+          else {
+            ctx.lineTo(sp.x, sp.y);
+            totalCells += Math.hypot(p.x - pts[idx - 1].x, p.y - pts[idx - 1].y);
+          }
+        });
+        ctx.stroke();
+        ctx.setLineDash([]);
+        for (let i = 0; i < worldMeasureWaypoints.length; i++) {
+          const sp = toScreen(worldMeasureWaypoints[i]);
+          ctx.fillStyle = "#0F172A";
+          ctx.strokeStyle = "#38BDF8";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, 5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        const tipPt = toScreen(pts[pts.length - 1]);
+        const label = formatOverlandTravelMeasure(totalCells, doc.world.overlays);
+        ctx.font = "600 12px JetBrains Mono, monospace";
+        const tw = ctx.measureText(label).width + 18;
+        ctx.fillStyle = "rgba(15, 18, 26, 0.94)";
+        ctx.strokeStyle = "#38BDF8";
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.roundRect(tipPt.x - tw / 2, Math.max(12, tipPt.y - 34), tw, 24, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#BAE6FD";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, tipPt.x, Math.max(24, tipPt.y - 22));
+        ctx.restore();
+      }
+    }
+
+    // Tactical Multi-Waypoint Path & Spell AoE Templates (Battlemap Measure Studio)
+    if (doc.mode !== "world") {
+      const scaleUnits =
+        doc.canvas.targetProfile?.cellScaleValue ??
+        preferences.defaultCellScaleValue ??
+        5;
+      const scaleLabel =
+        doc.canvas.targetProfile?.cellScaleUnit ??
+        preferences.defaultCellScaleUnit ??
+        "ft";
+
+      if (tacticalMeasureShape === "line" && tacticalMeasureWaypoints.length >= 1) {
+        const snappedHover = hoverGrid ? snapPoint(hoverGrid, snapMode) : null;
+        const pts =
+          activeTool === "measure" && snappedHover && dragRef.current.mode !== "measure"
+            ? [...tacticalMeasureWaypoints, snappedHover]
+            : tacticalMeasureWaypoints;
+        if (pts.length >= 2) {
+          const metrics = computeTacticalPathMetrics(
+            pts,
+            tacticalDiagonalRule,
+            scaleUnits,
+            scaleLabel,
+            tacticalMoveSpeedUnits,
+          );
+          ctx.save();
+          ctx.strokeStyle = "#E5A93C";
+          ctx.lineWidth = 2.6;
+          ctx.setLineDash([8, 5]);
+          ctx.beginPath();
+          pts.forEach((p, idx) => {
+            const sp = toScreen(p);
+            if (idx === 0) ctx.moveTo(sp.x, sp.y);
+            else ctx.lineTo(sp.x, sp.y);
+          });
+          ctx.stroke();
+          ctx.setLineDash([]);
+          for (let i = 0; i < tacticalMeasureWaypoints.length; i++) {
+            const sp = toScreen(tacticalMeasureWaypoints[i]);
+            ctx.fillStyle = "#0F172A";
+            ctx.strokeStyle = "#E5A93C";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(sp.x, sp.y, 4.8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+          const tipPt = toScreen(pts[pts.length - 1]);
+          const uText = metrics.totalUnits.toFixed(metrics.totalUnits % 1 === 0 ? 0 : 1);
+          const label = `${metrics.totalCells.toFixed(1)} sq · ${uText} ${scaleLabel} · ${metrics.moveBudgetLabel} · ${metrics.physicalInches.toFixed(2)}" TV`;
+          ctx.font = "600 11.5px JetBrains Mono, monospace";
+          const tw = ctx.measureText(label).width + 18;
+          ctx.fillStyle = "rgba(15, 18, 26, 0.94)";
+          ctx.strokeStyle = "#E5A93C";
+          ctx.lineWidth = 1.25;
+          ctx.beginPath();
+          ctx.roundRect(tipPt.x - tw / 2, Math.max(12, tipPt.y - 34), tw, 24, 6);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#FDE68A";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(label, tipPt.x, Math.max(24, tipPt.y - 22));
+          ctx.restore();
+        }
+      } else if (tacticalMeasureShape !== "line" && tacticalAoEOrigin && tacticalAoETarget) {
+        const aoe = computeTacticalAoEMetrics(
+          tacticalAoEOrigin,
+          tacticalAoETarget,
+          tacticalMeasureShape,
+          scaleUnits,
+          doc.canvas.widthCells,
+          doc.canvas.heightCells,
+        );
+        ctx.save();
+        // Highlight every affected grid square!
+        ctx.fillStyle = "rgba(249, 115, 22, 0.24)";
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.55)";
+        ctx.lineWidth = 1;
+        for (const sq of aoe.affectedCenters) {
+          const tl = toScreen({ x: sq.x - 0.5, y: sq.y - 0.5 });
+          ctx.fillRect(tl.x, tl.y, cam.cellPx, cam.cellPx);
+          ctx.strokeRect(tl.x, tl.y, cam.cellPx, cam.cellPx);
+        }
+
+        const so = toScreen(tacticalAoEOrigin);
+        const stPt = toScreen(tacticalAoETarget);
+        const rPx = Math.hypot(stPt.x - so.x, stPt.y - so.y);
+        ctx.fillStyle = "rgba(239, 68, 68, 0.12)";
+        ctx.strokeStyle = "#F97316";
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([7, 4]);
+        ctx.beginPath();
+        if (tacticalMeasureShape === "sphere") {
+          ctx.arc(so.x, so.y, Math.max(4, rPx), 0, Math.PI * 2);
+        } else if (tacticalMeasureShape === "cone") {
+          const ang = Math.atan2(stPt.y - so.y, stPt.x - so.x);
+          const half = Math.atan(0.5);
+          ctx.moveTo(so.x, so.y);
+          ctx.arc(so.x, so.y, Math.max(4, rPx), ang - half, ang + half);
+          ctx.closePath();
+        } else {
+          const sidePx = Math.max(4, rPx);
+          const ang = Math.atan2(stPt.y - so.y, stPt.x - so.x);
+          const ux = Math.cos(ang);
+          const uy = Math.sin(ang);
+          const px = -uy;
+          const py = ux;
+          const p0 = { x: so.x - px * sidePx * 0.5, y: so.y - py * sidePx * 0.5 };
+          const p1 = { x: so.x + px * sidePx * 0.5, y: so.y + py * sidePx * 0.5 };
+          const p2 = { x: p1.x + ux * sidePx, y: p1.y + uy * sidePx };
+          const p3 = { x: p0.x + ux * sidePx, y: p0.y + uy * sidePx };
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.lineTo(p2.x, p2.y);
+          ctx.lineTo(p3.x, p3.y);
+          ctx.closePath();
+        }
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Origin & drag endpoint pins
+        ctx.fillStyle = "#FDE68A";
+        ctx.beginPath();
+        ctx.arc(so.x, so.y, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#F97316";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(so.x, so.y);
+        ctx.lineTo(stPt.x, stPt.y);
+        ctx.stroke();
+
+        // Live AoE Readout Pill
+        const uText = aoe.radiusOrSizeUnits.toFixed(aoe.radiusOrSizeUnits % 1 === 0 ? 0 : 1);
+        const shapeLabel =
+          tacticalMeasureShape === "sphere"
+            ? "Sphere"
+            : tacticalMeasureShape === "cone"
+              ? "Cone"
+              : "Cube";
+        const label = `${uText} ${scaleLabel} ${shapeLabel} · ${aoe.affectedSquares} sq affected`;
+        ctx.font = "600 11.5px JetBrains Mono, monospace";
+        const tw = ctx.measureText(label).width + 18;
+        ctx.fillStyle = "rgba(15, 18, 26, 0.94)";
+        ctx.strokeStyle = "#F97316";
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.roundRect(stPt.x - tw / 2, Math.max(12, stPt.y - 34), tw, 24, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#FED7AA";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, stPt.x, Math.max(24, stPt.y - 22));
+        ctx.restore();
+      }
+    }
+
+    // Live Tactical Measurement Ruler (Squares, Imperial/Metric Scale, & TV/Print Physical Inches)
+    if (
+      measurePts &&
+      !(doc.mode === "world" && worldMeasureWaypoints.length >= 2) &&
+      !(doc.mode !== "world" && (tacticalMeasureShape !== "line" || tacticalMeasureWaypoints.length >= 2))
+    ) {
       const sa = toScreen(measurePts.a);
       const sb = toScreen(measurePts.b);
       const distCells = Math.hypot(
         measurePts.b.x - measurePts.a.x,
         measurePts.b.y - measurePts.a.y,
       );
-      const distFt = distCells * 5;
       ctx.save();
       ctx.strokeStyle = "#E5A93C";
       ctx.lineWidth = 2.5;
@@ -3950,7 +7955,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       const label =
         doc.mode === "world" && doc.world
           ? formatOverlandTravelMeasure(distCells, doc.world.overlays)
-          : `${distCells.toFixed(1)} sq · ${distFt.toFixed(0)} ft · ${distCells.toFixed(1)}" TV`;
+          : formatBattlemapRulerLabel(distCells, doc, preferences);
       ctx.font = "600 12px JetBrains Mono, monospace";
       const tw = ctx.measureText(label).width + 16;
       ctx.fillStyle = "rgba(18, 20, 26, 0.94)";
@@ -3966,17 +7971,167 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       ctx.fillText(label, midX, midY);
       ctx.restore();
     }
+
+    // Direct On-Canvas Perimeter Edge Resize Handles (when Canvas Edge Resize Mode is active!)
+    if (canvasEdgeResizeMode) {
+      const pTL = toScreen({ x: 0, y: 0 });
+      const pBR = toScreen({ x: doc.canvas.widthCells, y: doc.canvas.heightCells });
+      const bw = pBR.x - pTL.x;
+      const bh = pBR.y - pTL.y;
+
+      ctx.save();
+      // Active gold border frame around current map bounds
+      ctx.strokeStyle = "rgba(229, 169, 60, 0.9)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 5]);
+      ctx.strokeRect(pTL.x, pTL.y, bw, bh);
+      ctx.setLineDash([]);
+
+      // Live expansion / crop preview rectangle while dragging an edge handle
+      const dragNow = dragRef.current;
+      if (
+        dragNow.mode === "canvas_edge_resize" &&
+        dragNow.canvasResizeEdge &&
+        dragNow.canvasResizeDelta !== undefined
+      ) {
+        const rawDelta = dragNow.canvasResizeDelta;
+        const rawDeltas = {
+          top: dragNow.canvasResizeEdge === "top" ? rawDelta : 0,
+          right: dragNow.canvasResizeEdge === "right" ? rawDelta : 0,
+          bottom: dragNow.canvasResizeEdge === "bottom" ? rawDelta : 0,
+          left: dragNow.canvasResizeEdge === "left" ? rawDelta : 0,
+        };
+        const clamped = clampResizeDeltas(
+          doc.canvas.widthCells,
+          doc.canvas.heightCells,
+          rawDeltas,
+          doc.mode,
+        );
+        const effDelta = clamped[dragNow.canvasResizeEdge];
+        const nx0 = toScreen({ x: -clamped.left, y: -clamped.top });
+        const nx1 = toScreen({
+          x: doc.canvas.widthCells + clamped.right,
+          y: doc.canvas.heightCells + clamped.bottom,
+        });
+        const isExpanding = effDelta > 0;
+        const accent = isExpanding ? "#34D399" : effDelta < 0 ? "#F87171" : "#E5A93C";
+
+        // Highlight strictly the added or cropped strip
+        ctx.fillStyle = isExpanding
+          ? "rgba(16, 185, 129, 0.18)"
+          : effDelta < 0
+            ? "rgba(239, 68, 68, 0.24)"
+            : "rgba(229, 169, 60, 0.08)";
+        if (dragNow.canvasResizeEdge === "top") {
+          const yA = Math.min(pTL.y, nx0.y);
+          const yB = Math.max(pTL.y, nx0.y);
+          ctx.fillRect(pTL.x, yA, bw, yB - yA);
+        } else if (dragNow.canvasResizeEdge === "bottom") {
+          const yA = Math.min(pBR.y, nx1.y);
+          const yB = Math.max(pBR.y, nx1.y);
+          ctx.fillRect(pTL.x, yA, bw, yB - yA);
+        } else if (dragNow.canvasResizeEdge === "left") {
+          const xA = Math.min(pTL.x, nx0.x);
+          const xB = Math.max(pTL.x, nx0.x);
+          ctx.fillRect(xA, pTL.y, xB - xA, bh);
+        } else if (dragNow.canvasResizeEdge === "right") {
+          const xA = Math.min(pBR.x, nx1.x);
+          const xB = Math.max(pBR.x, nx1.x);
+          ctx.fillRect(xA, pTL.y, xB - xA, bh);
+        }
+
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 2.4;
+        ctx.strokeRect(nx0.x, nx0.y, nx1.x - nx0.x, nx1.y - nx0.y);
+
+        // Live floating dimension badge near the dragged edge
+        const edgeName =
+          dragNow.canvasResizeEdge === "top"
+            ? "North"
+            : dragNow.canvasResizeEdge === "bottom"
+              ? "South"
+              : dragNow.canvasResizeEdge === "left"
+                ? "West"
+                : "East";
+        const signStr = effDelta > 0 ? `+${effDelta}` : `${effDelta}`;
+        const pillText = `${signStr} sq ${edgeName} → ${clamped.newWidth} × ${clamped.newHeight}`;
+        const bx =
+          dragNow.canvasResizeEdge === "left"
+            ? nx0.x
+            : dragNow.canvasResizeEdge === "right"
+              ? nx1.x
+              : (pTL.x + pBR.x) * 0.5;
+        const by =
+          dragNow.canvasResizeEdge === "top"
+            ? nx0.y - 24
+            : dragNow.canvasResizeEdge === "bottom"
+              ? nx1.y + 24
+              : (pTL.y + pBR.y) * 0.5;
+        ctx.font = "700 12px JetBrains Mono, monospace";
+        const ptw = ctx.measureText(pillText).width + 18;
+        ctx.fillStyle = "rgba(15, 18, 26, 0.96)";
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(bx - ptw / 2, by - 13, ptw, 26, 7);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#F8FAFC";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(pillText, bx, by);
+      }
+
+      // Draw 4 draggable perimeter pill handles (North, South, West, East)
+      const handles: Array<{
+        edge: "top" | "bottom" | "left" | "right";
+        cx: number;
+        cy: number;
+        w: number;
+        h: number;
+        glyph: string;
+      }> = [
+        { edge: "top", cx: (pTL.x + pBR.x) * 0.5, cy: pTL.y, w: 54, h: 18, glyph: "↕ N" },
+        { edge: "bottom", cx: (pTL.x + pBR.x) * 0.5, cy: pBR.y, w: 54, h: 18, glyph: "↕ S" },
+        { edge: "left", cx: pTL.x, cy: (pTL.y + pBR.y) * 0.5, w: 22, h: 48, glyph: "↔" },
+        { edge: "right", cx: pBR.x, cy: (pTL.y + pBR.y) * 0.5, w: 22, h: 48, glyph: "↔" },
+      ];
+      ctx.font = "700 10.5px JetBrains Mono, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (const h of handles) {
+        const isActiveEdge =
+          dragNow.mode === "canvas_edge_resize" && dragNow.canvasResizeEdge === h.edge;
+        ctx.fillStyle = isActiveEdge ? "#E5A93C" : "rgba(18, 22, 34, 0.96)";
+        ctx.strokeStyle = "#F5C451";
+        ctx.lineWidth = isActiveEdge ? 2.2 : 1.6;
+        ctx.beginPath();
+        ctx.roundRect(h.cx - h.w / 2, h.cy - h.h / 2, h.w, h.h, 9);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = isActiveEdge ? "#0E1118" : "#FDE68A";
+        ctx.fillText(h.glyph, h.cx, h.cy + 0.5);
+      }
+      ctx.restore();
+    }
+  };
+
+  useEffect(() => {
+    paintCanvasFrameRef.current();
   }, [
-    renderTick,
     textureVersion,
     doc,
+    preferences,
+    canvasEdgeResizeMode,
     dmViewMode,
     showVttOverlay,
     showScatterOutlines,
     showOnionSkin,
+    ghostOptions,
     isolateActiveFloor,
     selection,
     selectedWallSegmentIndex,
+    activeMorphObjectId,
     draftPoints,
     draftSegmentCurves,
     pendingFreeArcEnd,
@@ -4000,10 +8155,33 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     shiftDown,
     ctrlDown,
     floodPreview,
+    scatterDrawMode,
+    scatterPresetName,
     snapMode,
-    selectedAssetId,
+    resolvedStampAssetId,
     assetLookup,
     measurePts,
+    worldMeasureWaypoints,
+    tacticalMeasureShape,
+    tacticalDiagonalRule,
+    tacticalMoveSpeedUnits,
+    tacticalMeasureWaypoints,
+    tacticalAoEOrigin,
+    tacticalAoETarget,
+    multiSelectedObjects,
+    multiSelectedWorldEntities,
+    stampEraseMode,
+    stampBlendMode,
+    stampFlipX,
+    stampFlipY,
+    terrainEyedropper,
+    templateFlipX,
+    templateFlipY,
+    worldBiomePattern,
+    worldBiomeBlendMode,
+    worldBiomeEraseMode,
+    worldBiomeEyedropper,
+    worldBiomeBlendSmudge,
     wallDrawMode,
     wallPolygonShape,
     wallBoxRotationDeg,
@@ -4055,6 +8233,13 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     activePortalHingeFlip,
     activeLightRadiusCells,
     hoveredLightId,
+    hoveredDmNote,
+    hoveredWorldLabel,
+    hoveredLabelHandle,
+    worldLabelStampOnly,
+    dmPinDisplayStyle,
+    dmNoteDefaultBadge,
+    dmNoteDefaultColorHex,
     hoveredLightHandle,
     hoveredEntranceHandle,
     activeRecolor,
@@ -4062,6 +8247,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     eyedropperTarget,
     worldLandMode,
     worldLandRadiusCells,
+    worldLandStrength,
+    uiScrubbing,
     worldBiomeColorHex,
     worldBiomeRadiusCells,
     worldRiverCurved,
@@ -4070,6 +8257,14 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     worldLabelFontSize,
     worldLabelCurveBend,
     worldLabelBoxStyle,
+    activeReferenceOverlay,
+    refSurfaceVersion,
+    fontLibVersion,
+    inlineLabelEdit,
+    referencePeekHeld,
+    referenceAlignState,
+    hoveredRefHandle,
+    hoveredCurtain,
   ]);
 
   const screenToGrid = (clientX: number, clientY: number): Point2D => {
@@ -4082,10 +8277,167 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     };
   };
 
-  const hitTestGrid = (pt: Point2D, prioritizeObjects = false) => {
+  /**
+   * Hit-tests World Labels in the active Realm top-to-bottom ignoring `worldSelectFilter`.
+   * Reports whether the click hit a visible unlocked label OR was blocked by a locked Map Labels layer.
+   */
+  const hitTestWorldLabelForTool = (
+    pt: Point2D,
+  ):
+    | { status: "hit"; layerId: string; id: string; item: WorldLabel }
+    | { status: "locked"; layerId: string; layerName: string }
+    | null => {
+    if (doc.mode !== "world" || !doc.world || doc.world.labelsVisible === false) return null;
+    const realmLabelLayers = doc.layers.filter(
+      (l) => l.levelId === doc.activeLevelId && l.kind === "world_labels",
+    );
+    if (realmLabelLayers.length > 0) {
+      let lockedHit: { status: "locked"; layerId: string; layerName: string } | null = null;
+      for (let li = realmLabelLayers.length - 1; li >= 0; li--) {
+        const lblLayer = realmLabelLayers[li];
+        if (!lblLayer.visible) continue;
+        if (lblLayer.dmOnly && !dmViewMode) continue;
+        const layerLabels = doc.world.labels.filter((l) => {
+          if (l.dmOnly && !dmViewMode) return false;
+          return resolveWorldLabelLayerId(doc, l, doc.activeLevelId) === lblLayer.id;
+        });
+        const hitLbl = hitTestWorldLabel(pt, layerLabels, camRef.current.cellPx);
+        if (hitLbl) {
+          if (lblLayer.locked) {
+            if (!lockedHit) {
+              lockedHit = { status: "locked", layerId: lblLayer.id, layerName: lblLayer.name };
+            }
+            continue;
+          }
+          return { status: "hit", layerId: lblLayer.id, id: hitLbl.id, item: hitLbl };
+        }
+      }
+      return lockedHit;
+    }
+    const visibleLabels = dmViewMode
+      ? doc.world.labels
+      : doc.world.labels.filter((l) => !l.dmOnly);
+    const hitLbl = hitTestWorldLabel(pt, visibleLabels, camRef.current.cellPx);
+    if (hitLbl) {
+      return { status: "hit", layerId: "__world__", id: hitLbl.id, item: hitLbl };
+    }
+    return null;
+  };
+
+  const hasWritableWorldCartographyLayer = (kind: WorldCartographyLayerKind): boolean => {
+    if (doc.mode !== "world" || !doc.world) return false;
+    if (kind === "world_labels" && doc.world.labelsVisible === false) return false;
+    if (kind === "world_fog" && doc.world.atmosphereVisible === false) return false;
+    if (kind === "world_trails" && doc.world.trailsVisible === false) return false;
+    if (kind === "world_rivers" && doc.world.riversVisible === false) return false;
+    if (kind === "world_regions" && doc.world.politicalOverlayVisible === false) return false;
+    if (kind === "world_biomes" && doc.world.groundBiomesVisible === false) return false;
+    const realmLayers = doc.layers.filter(
+      (l) => l.levelId === doc.activeLevelId && l.kind === kind,
+    );
+    if (realmLayers.length === 0) return true;
+    return realmLayers.some(
+      (l) => l.visible && !l.locked && (!l.dmOnly || dmViewMode),
+    );
+  };
+
+  const hasWritableWorldLabelsLayer = (): boolean =>
+    hasWritableWorldCartographyLayer("world_labels");
+
+  const notifyLockedWorldLabelsLayer = (layerName: string) => {
+    const now = Date.now();
+    if (now - lastLockedLabelToastAtRef.current < 1600) return;
+    lastLockedLabelToastAtRef.current = now;
+    useDocumentStore
+      .getState()
+      .pushToast(
+        `"${layerName}" layer is locked — unlock it in Layers to select or edit labels`,
+        "info",
+      );
+  };
+
+  const hitSelectedWorldLabelHandle = (
+    clientX: number,
+    clientY: number,
+  ):
+    | { kind: "rotate"; label: WorldLabel; anchorX: number; anchorY: number }
+    | { kind: "edit"; label: WorldLabel }
+    | null => {
+    if (
+      doc.mode !== "world" ||
+      !doc.world ||
+      doc.world.labelsVisible === false ||
+      selection?.kind !== "world_label" ||
+      inlineLabelEdit ||
+      (activeTool !== "select" && activeTool !== "world_label")
+    ) {
+      return null;
+    }
+    const selLbl = doc.world.labels.find((l) => l.id === selection.id);
+    if (!selLbl) return null;
+    const ownerId = resolveWorldLabelLayerId(doc, selLbl, doc.activeLevelId);
+    const ownerLyr = ownerId ? doc.layers.find((l) => l.id === ownerId) : null;
+    if (ownerLyr && (!ownerLyr.visible || ownerLyr.locked)) return null;
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    const gz = getWorldLabelGizmoScreen(selLbl, camRef.current);
+    if (Math.hypot(sx - gz.rotateX, sy - gz.rotateY) <= 13) {
+      return { kind: "rotate", label: selLbl, anchorX: gz.anchorX, anchorY: gz.anchorY };
+    }
+    const ep = gz.editPill;
+    const clampedX = Math.max(ep.w / 2 + 8, Math.min(rect.width - ep.w / 2 - 8, ep.cx));
+    const clampedY = Math.max(ep.h / 2 + 8, Math.min(rect.height - ep.h / 2 - 8, ep.cy));
+    if (
+      Math.abs(sx - clampedX) <= ep.w * 0.5 + 4 &&
+      Math.abs(sy - clampedY) <= ep.h * 0.5 + 4
+    ) {
+      return { kind: "edit", label: selLbl };
+    }
+    return null;
+  };
+
+  const sampleWorldLabelStyleToTool = (lbl: WorldLabel) => {
+    const stNow = useDocumentStore.getState();
+    stNow.setBrushParams({
+      worldLabelCategory: lbl.category,
+      worldLabelFontFamily: lbl.fontFamily ?? "",
+      worldLabelFontSize: lbl.fontSizePx,
+      worldLabelColorHex: lbl.colorHex,
+      worldLabelOutlineColorHex: lbl.outlineColorHex,
+      worldLabelOutlineWidth: lbl.outlineWidth,
+      worldLabelHaloBlur: lbl.haloBlur ?? 0,
+      worldLabelLetterSpacing: lbl.letterSpacing,
+      worldLabelLineHeight: lbl.lineHeight ?? 1.15,
+      worldLabelBold: lbl.bold,
+      worldLabelItalic: lbl.italic,
+      worldLabelUppercase: lbl.uppercase,
+      worldLabelRotationDeg: lbl.rotationDeg,
+      worldLabelCurveBend: lbl.curveBend,
+      worldLabelBoxStyle: lbl.boxStyle,
+      worldLabelOpacity: lbl.opacity ?? 1,
+      worldLabelShadowEnabled: Boolean(lbl.shadowColorHex),
+      worldLabelShadowColorHex: lbl.shadowColorHex ?? "rgba(0,0,0,0.45)",
+      worldLabelDmOnly: Boolean(lbl.dmOnly),
+    });
+    stNow.pushToast(`Sampled "${lbl.text}" style into Labels tool`, "success");
+  };
+
+  const hitTestGrid = (
+    pt: Point2D,
+    prioritizeObjects = false,
+    ignoreSelectFilter = false,
+  ) => {
+    const curFilterState = useDocumentStore.getState();
+    const worldFilter =
+      !ignoreSelectFilter && doc.mode === "world" ? curFilterState.worldSelectFilter : "all";
+    const bmFilter =
+      !ignoreSelectFilter && doc.mode !== "world" ? curFilterState.battlemapSelectFilter : "all";
     // World Atlas entities (pins & labels sit above symbols, rivers/trails/regions sit below symbols)
     if (doc.mode === "world" && doc.world) {
-      if (dmViewMode) {
+      if (dmViewMode && (worldFilter === "all" || worldFilter === "world_pin")) {
         for (let pi = doc.world.subMapPins.length - 1; pi >= 0; pi--) {
           const pin = doc.world.subMapPins[pi];
           if (Math.hypot(pt.x - pin.x, pt.y - pin.y) <= 1.05) {
@@ -4093,19 +8445,44 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           }
         }
       }
-      const visibleLabels = dmViewMode
-        ? doc.world.labels
-        : doc.world.labels.filter((l) => !l.dmOnly);
-      const hitLbl = hitTestWorldLabel(pt, visibleLabels, camRef.current.cellPx);
-      if (hitLbl) {
-        return { kind: "world_label" as const, layerId: "__world__", id: hitLbl.id, item: hitLbl };
+      if (
+        (worldFilter === "all" || worldFilter === "world_label") &&
+        doc.world.labelsVisible !== false
+      ) {
+        const realmLabelLayers = doc.layers.filter(
+          (l) => l.levelId === doc.activeLevelId && l.kind === "world_labels",
+        );
+        if (realmLabelLayers.length > 0) {
+          // Walk top-to-bottom so topmost visible unlocked Labels layer wins hit-testing (locked layers pass straight through!)
+          for (let li = realmLabelLayers.length - 1; li >= 0; li--) {
+            const lblLayer = realmLabelLayers[li];
+            if (!lblLayer.visible || lblLayer.locked) continue;
+            if (lblLayer.dmOnly && !dmViewMode) continue;
+            const layerLabels = doc.world.labels.filter((l) => {
+              if (l.dmOnly && !dmViewMode) return false;
+              return resolveWorldLabelLayerId(doc, l, doc.activeLevelId) === lblLayer.id;
+            });
+            const hitLbl = hitTestWorldLabel(pt, layerLabels, camRef.current.cellPx);
+            if (hitLbl) {
+              return { kind: "world_label" as const, layerId: lblLayer.id, id: hitLbl.id, item: hitLbl };
+            }
+          }
+        } else {
+          const visibleLabels = dmViewMode
+            ? doc.world.labels
+            : doc.world.labels.filter((l) => !l.dmOnly);
+          const hitLbl = hitTestWorldLabel(pt, visibleLabels, camRef.current.cellPx);
+          if (hitLbl) {
+            return { kind: "world_label" as const, layerId: "__world__", id: hitLbl.id, item: hitLbl };
+          }
+        }
       }
     }
 
     // Check top-to-bottom across visible unlocked layers.
     // Protect lower-elevation floors from accidental clicks when editing upper floors / roofs,
-    // and always prioritize the active floor ahead of any lower-elevation layers.
-    const restrictToActiveFloor = doc.mode !== "world" && (isolateActiveFloor || lockLowerFloors);
+    // and strictly isolate World Atlas hit-testing to the active Realm.
+    const restrictToActiveFloor = doc.mode === "world" || isolateActiveFloor || lockLowerFloors;
     const levelElevRank = new Map<string, number>();
     for (const lv of doc.levels) {
       const k =
@@ -4130,58 +8507,86 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         return b.origIdx - a.origIdx;
       });
 
-    // When prioritizeObjects is true (right-click or Select outside Light tool), Props take priority over invisible Light cores.
-    const passes = prioritizeObjects ? ["objects", "rest"] : ["all"];
+    const lightBadgesVisible = areLightBadgesVisible();
+    // When prioritizeObjects is true (right-click or Select outside Light tool):
+    //   1. "objects": explicit props win first over everything underneath
+    //   2. "entities": interactive point/line/architectural items (DM notes, cave entrances, visible/filtered lights, portals, roofs, walls, paths)
+    //   3. "hidden_lights": invisible light cores (badges hidden & Filter="all") so clicking a path/wall/door isn't hijacked by an unseen light
+    //   4. "regions": giant container polygons (scatterZones & waterRegions) checked LAST so paths, walls, doors & props inside a Scatter Zone stay directly clickable!
+    const passes = prioritizeObjects
+      ? (["objects", "entities", "hidden_lights", "regions"] as const)
+      : (["entities", "regions"] as const);
+    const lightPass =
+      !prioritizeObjects || lightBadgesVisible || bmFilter === "light"
+        ? "entities"
+        : "hidden_lights";
     for (const pass of passes) {
       for (const { layer } of candidateLayers) {
 
-        if ((pass === "all" || pass === "rest") && layer.dmNotes) {
+        if (
+          pass === "entities" &&
+          layer.dmNotes &&
+          (bmFilter === "all" || bmFilter === "dm_note")
+        ) {
           for (const n of layer.dmNotes) {
             if (Math.hypot(pt.x - n.x, pt.y - n.y) < 1.1) {
               return { kind: "dm_note" as const, layerId: layer.id, id: n.id, item: n };
             }
           }
         }
-        if ((pass === "all" || pass === "rest") && layer.kind === "caves" && layer.caveSystem?.entrances?.length) {
+        if (
+          pass === "entities" &&
+          layer.kind === "caves" &&
+          layer.caveSystem?.entrances?.length &&
+          (bmFilter === "all" || bmFilter === "wall")
+        ) {
           for (const ent of layer.caveSystem.entrances) {
             if (Math.hypot(pt.x - ent.x, pt.y - ent.y) < Math.max(1.0, ent.widthCells * 0.55)) {
               return { kind: "cave_entrance" as const, layerId: layer.id, id: ent.id, item: ent };
             }
           }
         }
-        if ((pass === "all" || pass === "objects") && layer.objects) {
-          const sorted = [...layer.objects].sort((a, b) => b.zOrder - a.zOrder);
+        if (
+          (prioritizeObjects ? pass === "objects" : pass === "entities") &&
+          layer.objects &&
+          (worldFilter === "all" || worldFilter === "object") &&
+          (bmFilter === "all" || bmFilter === "object")
+        ) {
+          const sorted = [...layer.objects].sort((a, b) => (b.zOrder ?? 0) - (a.zOrder ?? 0));
           const minObjHit = Math.max(0.1, 8 / Math.max(12, camRef.current.cellPx));
           for (const o of sorted) {
-            const dx = pt.x - o.x;
-            const dy = pt.y - o.y;
-            const cos = Math.cos(-o.rotationRad);
-            const sin = Math.sin(-o.rotationRad);
-            const lx = dx * cos - dy * sin;
-            const ly = dx * sin + dy * cos;
-            if (
-              Math.abs(lx) <= Math.max(minObjHit, o.widthCells * 0.52) &&
-              Math.abs(ly) <= Math.max(minObjHit, o.heightCells * 0.52)
-            ) {
+            if (hitTestMorphedObjectPoint(o, pt, minObjHit)) {
               return { kind: "object" as const, layerId: layer.id, id: o.id, item: o };
             }
           }
         }
-        if ((pass === "all" || pass === "rest") && layer.lights) {
+        if (
+          pass === lightPass &&
+          layer.lights &&
+          (bmFilter === "all" || bmFilter === "light")
+        ) {
           for (const l of layer.lights) {
             if (Math.hypot(pt.x - l.x, pt.y - l.y) < 0.75) {
               return { kind: "light" as const, layerId: layer.id, id: l.id, item: l };
             }
           }
         }
-        if ((pass === "all" || pass === "rest") && layer.portals) {
+        if (
+          pass === "entities" &&
+          layer.portals &&
+          (bmFilter === "all" || bmFilter === "portal")
+        ) {
           for (const p of layer.portals) {
             if (Math.hypot(pt.x - p.x, pt.y - p.y) < Math.max(0.7, p.widthCells * 0.55)) {
               return { kind: "portal" as const, layerId: layer.id, id: p.id, item: p };
             }
           }
         }
-        if ((pass === "all" || pass === "rest") && layer.roofs) {
+        if (
+          pass === "entities" &&
+          layer.roofs &&
+          (bmFilter === "all" || bmFilter === "roof")
+        ) {
           for (let ri = layer.roofs.length - 1; ri >= 0; ri--) {
             const rf = layer.roofs[ri];
             if (pointInRoof(pt, rf)) {
@@ -4189,7 +8594,11 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
             }
           }
         }
-        if ((pass === "all" || pass === "rest") && layer.walls) {
+        if (
+          pass === "entities" &&
+          layer.walls &&
+          (bmFilter === "all" || bmFilter === "wall")
+        ) {
           for (const w of layer.walls) {
             const hit = distanceToWall(pt, w);
             if (hit.dist <= Math.max(0.42, w.thicknessCells * 1.15)) {
@@ -4197,7 +8606,11 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
             }
           }
         }
-        if ((pass === "all" || pass === "rest") && layer.paths) {
+        if (
+          pass === "entities" &&
+          layer.paths &&
+          (bmFilter === "all" || bmFilter === "path")
+        ) {
           for (const p of layer.paths) {
             const hit = distanceToWall(pt, {
               points: p.points,
@@ -4210,14 +8623,70 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
             }
           }
         }
-        if ((pass === "all" || pass === "rest") && layer.scatterZones) {
+        if (
+          pass === "regions" &&
+          layer.scatterZones &&
+          (bmFilter === "all" || bmFilter === "scatter")
+        ) {
           for (const z of layer.scatterZones) {
             if (pointInPolygon(pt, z.polygon)) {
               return { kind: "scatter" as const, layerId: layer.id, id: z.id, item: z };
             }
           }
         }
-        if ((pass === "all" || pass === "rest") && layer.waterRegions) {
+        if (
+          pass === "entities" &&
+          doc.mode === "world" &&
+          doc.world &&
+          layer.kind === "world_trails" &&
+          (worldFilter === "all" || worldFilter === "world_trail") &&
+          doc.world.trailsVisible !== false
+        ) {
+          const layerTrails = doc.world.trails.filter(
+            (t) => resolveWorldEntityLayerId(doc, "world_trails", t, doc.activeLevelId) === layer.id,
+          );
+          const hitTrl = hitTestWorldTrail(pt, layerTrails);
+          if (hitTrl) {
+            return { kind: "world_trail" as const, layerId: layer.id, id: hitTrl.id, item: hitTrl };
+          }
+        }
+        if (
+          pass === "entities" &&
+          doc.mode === "world" &&
+          doc.world &&
+          layer.kind === "world_rivers" &&
+          (worldFilter === "all" || worldFilter === "world_river") &&
+          doc.world.riversVisible !== false
+        ) {
+          const layerRivers = doc.world.rivers.filter(
+            (r) => resolveWorldEntityLayerId(doc, "world_rivers", r, doc.activeLevelId) === layer.id,
+          );
+          const hitRiv = hitTestWorldRiver(pt, layerRivers);
+          if (hitRiv) {
+            return { kind: "world_river" as const, layerId: layer.id, id: hitRiv.id, item: hitRiv };
+          }
+        }
+        if (
+          pass === "regions" &&
+          doc.mode === "world" &&
+          doc.world &&
+          layer.kind === "world_regions" &&
+          (worldFilter === "all" || worldFilter === "world_region") &&
+          doc.world.politicalOverlayVisible !== false
+        ) {
+          const layerRegs = doc.world.regions.filter(
+            (rg) => resolveWorldEntityLayerId(doc, "world_regions", rg, doc.activeLevelId) === layer.id,
+          );
+          const hitReg = hitTestWorldRegion(pt, layerRegs);
+          if (hitReg) {
+            return { kind: "world_region" as const, layerId: layer.id, id: hitReg.id, item: hitReg };
+          }
+        }
+        if (
+          pass === "regions" &&
+          layer.waterRegions &&
+          (bmFilter === "all" || bmFilter === "water")
+        ) {
           for (let wi = layer.waterRegions.length - 1; wi >= 0; wi--) {
             const wr = layer.waterRegions[wi];
             if (pointInWaterRegion(pt, wr)) {
@@ -4228,17 +8697,45 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       }
     }
     if (doc.mode === "world" && doc.world) {
-      const hitRiv = hitTestWorldRiver(pt, doc.world.rivers);
-      if (hitRiv) {
-        return { kind: "world_river" as const, layerId: "__world__", id: hitRiv.id, item: hitRiv };
+      // Legacy fallback only for unmigrated/synthetic World documents that have no layer rows of a given kind
+      const hasRiverLayers = doc.layers.some(
+        (l) => l.levelId === doc.activeLevelId && l.kind === "world_rivers",
+      );
+      if (
+        !hasRiverLayers &&
+        (worldFilter === "all" || worldFilter === "world_river") &&
+        doc.world.riversVisible !== false
+      ) {
+        const hitRiv = hitTestWorldRiver(pt, doc.world.rivers);
+        if (hitRiv) {
+          return { kind: "world_river" as const, layerId: "__world__", id: hitRiv.id, item: hitRiv };
+        }
       }
-      const hitTrl = hitTestWorldTrail(pt, doc.world.trails);
-      if (hitTrl) {
-        return { kind: "world_trail" as const, layerId: "__world__", id: hitTrl.id, item: hitTrl };
+      const hasTrailLayers = doc.layers.some(
+        (l) => l.levelId === doc.activeLevelId && l.kind === "world_trails",
+      );
+      if (
+        !hasTrailLayers &&
+        (worldFilter === "all" || worldFilter === "world_trail") &&
+        doc.world.trailsVisible !== false
+      ) {
+        const hitTrl = hitTestWorldTrail(pt, doc.world.trails);
+        if (hitTrl) {
+          return { kind: "world_trail" as const, layerId: "__world__", id: hitTrl.id, item: hitTrl };
+        }
       }
-      const hitReg = hitTestWorldRegion(pt, doc.world.regions);
-      if (hitReg) {
-        return { kind: "world_region" as const, layerId: "__world__", id: hitReg.id, item: hitReg };
+      const hasRegionLayers = doc.layers.some(
+        (l) => l.levelId === doc.activeLevelId && l.kind === "world_regions",
+      );
+      if (
+        !hasRegionLayers &&
+        (worldFilter === "all" || worldFilter === "world_region") &&
+        doc.world.politicalOverlayVisible !== false
+      ) {
+        const hitReg = hitTestWorldRegion(pt, doc.world.regions);
+        if (hitReg) {
+          return { kind: "world_region" as const, layerId: "__world__", id: hitReg.id, item: hitReg };
+        }
       }
     }
     return null;
@@ -4253,7 +8750,99 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     setPendingFreeArcEnd(null);
     if (pts.length < 2) return;
 
+    if (activeTool === "world_land" && st.worldLandTraceMode === "livewire" && pts.length >= 3) {
+      const segs = [...magicCoastSegsRef.current];
+      magicCoastSegsRef.current = [];
+      magicHoverPreviewRef.current = null;
+      const plate = getReferencePixelPlate();
+      const polyCells: Point2D[] = [];
+      for (const seg of segs) {
+        if (polyCells.length === 0) polyCells.push(...seg);
+        else polyCells.push(...seg.slice(1));
+      }
+      if (polyCells.length < 3) polyCells.push(...pts);
+      // Close smoothly back to starting anchor using livewire edge snap!
+      if (plate) {
+        const lastPx = worldCellToReferencePixel(
+          pts[pts.length - 1],
+          plate.overlay,
+          plate.width,
+          plate.height,
+        );
+        const firstPx = worldCellToReferencePixel(pts[0], plate.overlay, plate.width, plate.height);
+        const closePx = traceCoastlineLivewire(
+          plate.rgba,
+          plate.width,
+          plate.height,
+          lastPx,
+          firstPx,
+          { maxRoiSide: 420 },
+        );
+        const closeCells = closePx.map((p) =>
+          referencePixelToWorldCell(p, plate.overlay, plate.width, plate.height),
+        );
+        if (closeCells.length > 2) {
+          polyCells.push(...closeCells.slice(1, -1));
+        }
+      }
+      const actionLabels: Record<WorldMaskPatchAction, string> = {
+        raise_land: "Raised livewire coastline landmass",
+        carve_ocean: "Carved livewire ocean coastline",
+        stamp_lake: "Stamped livewire lake basin",
+        erase_lake: "Erased livewire lake region",
+      };
+      st.applyWorldMaskRegionPatch(
+        polyCells,
+        st.worldLandMagicAction,
+        st.worldLandMagicFeather,
+        actionLabels[st.worldLandMagicAction],
+      );
+      return;
+    }
+
     if (activeTool === "world_river" && pts.length >= 2) {
+      if (st.worldRiverTraceMode === "magic_2click" && magicRiverSegsRef.current.length > 0) {
+        const segs = [...magicRiverSegsRef.current];
+        magicRiverSegsRef.current = [];
+        magicHoverPreviewRef.current = null;
+        const stitched: Point2D[] = [];
+        for (const seg of segs) {
+          if (stitched.length === 0) stitched.push(...seg.pts);
+          else stitched.push(...seg.pts.slice(1));
+        }
+        const smoothed = smoothPolyline3Pt(stitched, 1, false);
+        let finalPts = simplifyPolylineRdp(smoothed, 0.045);
+        if (finalPts.length === 2) {
+          finalPts = [
+            finalPts[0],
+            { x: (finalPts[0].x + finalPts[1].x) * 0.5, y: (finalPts[0].y + finalPts[1].y) * 0.5 },
+            finalPts[1],
+          ];
+        }
+        const firstSeg = segs[0];
+        const lastSeg = segs[segs.length - 1];
+        st.addWorldRiver({
+          id: `wriv-magic-${Date.now()}`,
+          name: "Magic-Traced River",
+          points: finalPts,
+          startWidthCells: firstSeg.startW,
+          endWidthCells: Math.max(firstSeg.startW * 1.5, lastSeg.endW),
+          meanderRoughness: 0,
+          meanderScale: 0.5,
+          curved: true,
+          fadeMouth: st.worldRiverFadeMouth,
+          fadeSource: st.worldRiverFadeSource,
+          mouthFadeRatio: 0.08,
+          colorHex: st.worldRiverColorHex || firstSeg.waterHex || undefined,
+          bankColorHex: st.worldRiverBankColorHex || "#2B2014",
+          clipToLand: st.worldRiverClipToLand,
+          seed: Math.floor(Math.random() * 99999),
+        });
+        st.pushToast("Magic-traced tapered river from reference overlay", "success");
+        return;
+      }
+      magicRiverSegsRef.current = [];
+      magicHoverPreviewRef.current = null;
       st.addWorldRiver({
         id: `wriv-${Date.now()}`,
         name: "Winding River",
@@ -4264,7 +8853,10 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         meanderScale: st.worldRiverMeanderScale,
         curved: st.worldRiverCurved,
         fadeMouth: st.worldRiverFadeMouth,
-        fadeSource: true,
+        fadeSource: st.worldRiverFadeSource,
+        mouthFadeRatio: st.worldRiverMouthFadeRatio,
+        colorHex: st.worldRiverColorHex || undefined,
+        bankColorHex: st.worldRiverBankColorHex || undefined,
         clipToLand: st.worldRiverClipToLand,
         seed: Math.floor(Math.random() * 99999),
       });
@@ -4279,10 +8871,31 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         style: st.worldTrailStyle,
         widthCells: st.worldTrailWidth,
         colorHex: st.worldTrailColorHex,
-        outlineColorHex: st.worldTrailStyle === "double_road" ? "#F1E4C8" : undefined,
+        outlineColorHex:
+          st.worldTrailStyle === "double_road"
+            ? st.worldTrailOutlineColorHex || "#F1E4C8"
+            : undefined,
         dashScale: st.worldTrailDashScale,
         curved: st.worldTrailCurved,
         opacity: st.worldTrailOpacity,
+        corridorHighlight: st.worldTrailCorridorHighlight || undefined,
+        corridorHighlightColorHex: st.worldTrailCorridorHighlight
+          ? st.worldTrailCorridorHighlightColorHex
+          : undefined,
+        corridorHighlightOpacity: st.worldTrailCorridorHighlight
+          ? st.worldTrailCorridorHighlightOpacity
+          : undefined,
+        corridorHighlightWidth: st.worldTrailCorridorHighlight
+          ? st.worldTrailCorridorHighlightWidth
+          : undefined,
+        corridorHighlightSoftness: st.worldTrailCorridorHighlight
+          ? st.worldTrailCorridorHighlightSoftness
+          : undefined,
+        corridorHighlightClipToLand: st.worldTrailCorridorHighlight
+          ? st.worldTrailStyle === "sea_lane"
+            ? false
+            : st.worldTrailCorridorHighlightClipToLand
+          : undefined,
       });
       st.pushToast(`Added ${st.worldTrailStyle.replace("_", " ")} route`, "success");
       return;
@@ -4292,9 +8905,10 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         id: `wreg-${Date.now()}`,
         name: st.worldRegionName || "New Realm",
         polygon: pts,
-        curved: true,
+        curved: st.worldRegionCurved,
         fillColorHex: st.worldRegionFillHex,
         fillOpacity: st.worldRegionFillOpacity,
+        fillPattern: st.worldRegionFillPattern,
         borderColorHex: st.worldRegionBorderHex,
         borderWidth: st.worldRegionBorderWidth,
         borderStyle: st.worldRegionBorderStyle,
@@ -4360,9 +8974,9 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         segmentCurves: normalizedCurves,
         flipSide: st.pathFlipSide,
         taperEnds: st.pathTaperEnds,
-        fadeEnds: false,
-        opacity: 1,
-        blocksScatter: true,
+        fadeEnds: st.pathFadeEnds,
+        opacity: st.pathOpacity,
+        blocksScatter: st.pathBlocksScatter,
         recolor: st.toolRecolors.path.enabled ? { ...st.toolRecolors.path } : undefined,
       });
       const label = assetLookup.get(pathAsset)?.displayName ?? "Line / Path";
@@ -4493,6 +9107,17 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         maxScale: st.scatterMaxScale,
         avoidWalls: st.scatterAvoidWalls,
         avoidPaths: st.scatterAvoidPaths,
+        avoidWater: st.scatterAvoidWater,
+        avoidObjects: st.scatterAvoidObjects,
+        layoutMode: st.scatterLayoutMode,
+        roomArchetypeId: st.scatterArchetypeId ?? undefined,
+        roomPersonality: st.scatterRoomPersonality || "auto",
+        colorPaletteId: st.scatterColorPaletteId || "auto",
+        orderliness: st.scatterOrderliness,
+        clutterDensity: st.scatterClutterDensity,
+        respectDoorsAndWindows: st.scatterRespectDoorsAndWindows,
+        pairSeating: st.scatterPairSeating,
+        dressSurfaces: st.scatterDressSurfaces,
         placements: [],
       });
       st.pushToast(`Populated ${st.scatterPresetName || "Scatter Zone"} (${chosenIds.length} prop types)`, "success");
@@ -4532,6 +9157,18 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       return { kind: "rotate" as const, obj, cx, cy };
     }
 
+    if (
+      hasActiveObjectMorph(obj) ||
+      useDocumentStore.getState().activeMorphObjectId === obj.id
+    ) {
+      const mLocal = getObjectMorphHandleLocal(obj);
+      const hx = mLocal.x * (obj.flipX ? -1 : 1) * cam.cellPx;
+      const hy = mLocal.y * (obj.flipY ? -1 : 1) * cam.cellPx;
+      if (Math.hypot(lx - hx, ly - hy) <= 14) {
+        return { kind: "morph" as const, obj, cx, cy };
+      }
+    }
+
     const corners: Array<[number, number, string]> = [
       [-hw - pad, -hh - pad, "nwse-resize"],
       [hw + pad, -hh - pad, "nesw-resize"],
@@ -4542,6 +9179,92 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       if (Math.hypot(lx - hx, ly - hy) <= 13) {
         return { kind: "scale" as const, obj, cx, cy, cursor };
       }
+    }
+    return null;
+  };
+
+  // Helper to check if a screen click/hover landed on the Group Rotation Knob, 4 Corner Scale Handles, or interior of the unified Group Frame
+  const hitMultiSelectedGroupHandle = (clientX: number, clientY: number) => {
+    if (activeTool !== "select" || multiSelectedObjects.length < 2) return null;
+    const resolved = resolveMultiSelectedObjects(doc, multiSelectedObjects);
+    if (resolved.length < 2) return null;
+    const bounds = getGroupBounds(resolved.map((r) => r.obj));
+    if (!bounds) return null;
+
+    const rect = canvasRef.current!.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    const cam = camRef.current;
+    const cxScr = cam.x + bounds.cx * cam.cellPx;
+    const cyScr = cam.y + bounds.cy * cam.cellPx;
+    const hwPx = Math.max(14, (bounds.width * cam.cellPx) / 2);
+    const hhPx = Math.max(14, (bounds.height * cam.cellPx) / 2);
+    const pad = 8;
+    const stalkLen = 26;
+
+    const rotX = cxScr;
+    const rotY = cyScr - hhPx - pad - stalkLen;
+    if (Math.hypot(sx - rotX, sy - rotY) <= 16) {
+      return { kind: "rotate" as const, bounds, cxScr, cyScr };
+    }
+
+    const corners: Array<{
+      id: "nw" | "ne" | "se" | "sw";
+      x: number;
+      y: number;
+      anchor: Point2D;
+      cursor: string;
+    }> = [
+      {
+        id: "nw",
+        x: cxScr - hwPx - pad,
+        y: cyScr - hhPx - pad,
+        anchor: { x: bounds.maxX, y: bounds.maxY },
+        cursor: "nwse-resize",
+      },
+      {
+        id: "ne",
+        x: cxScr + hwPx + pad,
+        y: cyScr - hhPx - pad,
+        anchor: { x: bounds.minX, y: bounds.maxY },
+        cursor: "nesw-resize",
+      },
+      {
+        id: "se",
+        x: cxScr + hwPx + pad,
+        y: cyScr + hhPx + pad,
+        anchor: { x: bounds.minX, y: bounds.minY },
+        cursor: "nwse-resize",
+      },
+      {
+        id: "sw",
+        x: cxScr - hwPx - pad,
+        y: cyScr + hhPx + pad,
+        anchor: { x: bounds.maxX, y: bounds.minY },
+        cursor: "nesw-resize",
+      },
+    ];
+    for (const c of corners) {
+      if (Math.hypot(sx - c.x, sy - c.y) <= 14) {
+        return {
+          kind: "scale" as const,
+          corner: c.id,
+          anchor: c.anchor,
+          bounds,
+          cxScr,
+          cyScr,
+          cursor: c.cursor,
+        };
+      }
+    }
+
+    if (
+      sx >= cxScr - hwPx - pad &&
+      sx <= cxScr + hwPx + pad &&
+      sy >= cyScr - hhPx - pad &&
+      sy <= cyScr + hhPx + pad
+    ) {
+      return { kind: "interior" as const, bounds, cxScr, cyScr };
     }
     return null;
   };
@@ -4792,6 +9515,98 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     return best;
   };
 
+  // Exact screen-space hit-test for visible DM-Only Secret Note pins (matches rendered pill/medallion 1:1 & always takes priority over props underneath!)
+  const hitDmNoteScreen = (clientX: number, clientY: number) => {
+    if (!dmViewMode || !canvasRef.current) return null;
+    const rect = canvasRef.current.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    const cam = camRef.current;
+    const pinScaleMult = doc.mode === "world" ? (doc.world?.dmPinScale ?? 1) : (doc.canvas.dmPinScale ?? 1);
+    const dmPinScale = Math.max(24, Math.min(76, cam.cellPx * 0.92 * pinScaleMult));
+    const measureCtx = canvasRef.current.getContext("2d");
+    const numberMap = buildDmNoteNumberMap(doc);
+    const restrictToActiveFloor = doc.mode !== "world" && (isolateActiveFloor || lockLowerFloors);
+
+    let best: {
+      kind: "dm_note";
+      layerId: string;
+      id: string;
+      item: DmNotePin;
+      onActive: boolean;
+      isSel: boolean;
+      dist: number;
+    } | null = null;
+
+    for (let i = doc.layers.length - 1; i >= 0; i--) {
+      const layer = doc.layers[i];
+      if (!layer.visible || layer.locked || !layer.dmOnly || !layer.dmNotes?.length) continue;
+      if (restrictToActiveFloor && layer.levelId !== doc.activeLevelId) continue;
+      const onActive = doc.mode === "world" || layer.levelId === doc.activeLevelId;
+      for (let ni = layer.dmNotes.length - 1; ni >= 0; ni--) {
+        const note = layer.dmNotes[ni];
+        const nx = cam.x + note.x * cam.cellPx;
+        const ny = cam.y + note.y * cam.cellPx;
+        const bounds = computeDmNotePinBounds(
+          note,
+          {
+            x: nx,
+            y: ny,
+            scalePx: dmPinScale,
+            style: dmPinDisplayStyle,
+            pinNumber: numberMap.get(note.id),
+          },
+          measureCtx,
+        );
+        if (sx >= bounds.x0 && sx <= bounds.x1 && sy >= bounds.y0 && sy <= bounds.y1) {
+          const isSel =
+            selection?.kind === "dm_note" &&
+            selection.layerId === layer.id &&
+            selection.id === note.id;
+          const dist = Math.hypot(sx - nx, sy - ny);
+          const beatsBest =
+            !best ||
+            (isSel && !best.isSel) ||
+            (isSel === best.isSel && onActive && !best.onActive) ||
+            (isSel === best.isSel && onActive === best.onActive && dist < best.dist);
+          if (beatsBest) {
+            best = { kind: "dm_note", layerId: layer.id, id: note.id, item: note, onActive, isSel, dist };
+          }
+        }
+      }
+    }
+    return best;
+  };
+
+  // Screen-space hit-test for the 4 direct on-canvas perimeter edge resize handles (North, South, West, East)
+  const hitCanvasResizeEdgeHandle = (
+    clientX: number,
+    clientY: number,
+  ): null | { edge: "top" | "bottom" | "left" | "right"; cursor: "ns-resize" | "ew-resize" } => {
+    if (!canvasEdgeResizeMode || !canvasRef.current) return null;
+    const rect = canvasRef.current.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    const cam = camRef.current;
+    const x0 = cam.x;
+    const y0 = cam.y;
+    const x1 = cam.x + doc.canvas.widthCells * cam.cellPx;
+    const y1 = cam.y + doc.canvas.heightCells * cam.cellPx;
+    const midX = (x0 + x1) * 0.5;
+    const midY = (y0 + y1) * 0.5;
+
+    // Generous hitboxes around each pill handle OR anywhere along the highlighted perimeter line
+    if (Math.abs(sx - midX) <= 36 && Math.abs(sy - y0) <= 16) return { edge: "top", cursor: "ns-resize" };
+    if (Math.abs(sx - midX) <= 36 && Math.abs(sy - y1) <= 16) return { edge: "bottom", cursor: "ns-resize" };
+    if (Math.abs(sx - x0) <= 18 && Math.abs(sy - midY) <= 34) return { edge: "left", cursor: "ew-resize" };
+    if (Math.abs(sx - x1) <= 18 && Math.abs(sy - midY) <= 34) return { edge: "right", cursor: "ew-resize" };
+    if (sx >= x0 - 8 && sx <= x1 + 8 && Math.abs(sy - y0) <= 8) return { edge: "top", cursor: "ns-resize" };
+    if (sx >= x0 - 8 && sx <= x1 + 8 && Math.abs(sy - y1) <= 8) return { edge: "bottom", cursor: "ns-resize" };
+    if (sy >= y0 - 8 && sy <= y1 + 8 && Math.abs(sx - x0) <= 8) return { edge: "left", cursor: "ew-resize" };
+    if (sy >= y0 - 8 && sy <= y1 + 8 && Math.abs(sx - x1) <= 8) return { edge: "right", cursor: "ew-resize" };
+    return null;
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button === 2) return; // Handled by onContextMenu
     // Release focus from sidebar sliders/buttons so Delete, Backspace, Ctrl+Z & hotkeys work immediately!
@@ -4802,6 +9617,32 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     const effectiveSnap = e.altKey ? "free" : snapMode;
     const snapped = snapPoint(gridPt, effectiveSnap);
     const st = useDocumentStore.getState();
+
+    // Direct On-Canvas Perimeter Edge Resize drag!
+    if (st.canvasEdgeResizeMode && e.button === 0 && !spaceDown) {
+      const edgeHit = hitCanvasResizeEdgeHandle(e.clientX, e.clientY);
+      if (edgeHit) {
+        dragRef.current = {
+          mode: "canvas_edge_resize",
+          startScreenX: e.clientX,
+          startScreenY: e.clientY,
+          camStartX: camRef.current.x,
+          camStartY: camRef.current.y,
+          objStartX: 0,
+          objStartY: 0,
+          vertexIndex: -1,
+          origPoints: [],
+          hasMoved: false,
+          terrainPoints: [],
+          canvasResizeEdge: edgeHit.edge,
+          canvasResizeDelta: 0,
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        bumpRender();
+        return;
+      }
+      return;
+    }
 
     // Eyedropper mode: sample exact pixel color directly off the live map canvas!
     if (st.eyedropperTarget && e.button === 0 && !spaceDown) {
@@ -4849,6 +9690,90 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       };
       e.currentTarget.setPointerCapture(e.pointerId);
       return;
+    }
+
+    // Guided 2-Point Landmark Auto-Align clicks (Space+Pan & Wheel-Zoom remain usable!)
+    if (dmViewMode && st.referenceAlignState && e.button === 0) {
+      st.recordReferenceAlignClick(gridPt);
+      bumpRender();
+      return;
+    }
+
+    // Split-Curtain Wipe draggable divider handle (everything else passes straight through to map tools!)
+    if (
+      activeReferenceOverlay &&
+      activeReferenceOverlay.displayMode === "curtain" &&
+      e.button === 0
+    ) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      if (
+        hitTestCurtainDivider({ x: sx, y: sy }, activeReferenceOverlay, {
+          w: rect.width,
+          h: rect.height,
+        })
+      ) {
+        dragRef.current = {
+          mode: "ref_curtain",
+          startScreenX: e.clientX,
+          startScreenY: e.clientY,
+          camStartX: camRef.current.x,
+          camStartY: camRef.current.y,
+          objStartX: 0,
+          objStartY: 0,
+          vertexIndex: -1,
+          origPoints: [],
+          hasMoved: false,
+          terrainPoints: [],
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        bumpRender();
+        return;
+      }
+    }
+
+    // Unlocked Reference Overlay direct on-canvas Drag / Corner Scale / Rotate handles
+    if (activeReferenceOverlay && !activeReferenceOverlay.locked && e.button === 0) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const hit = hitTestReferenceOverlayHandles(
+        { x: sx, y: sy },
+        activeReferenceOverlay,
+        camRef.current,
+      );
+      if (hit) {
+        st.checkpointHistory();
+        const cx = camRef.current.x + activeReferenceOverlay.centerXCells * camRef.current.cellPx;
+        const cy = camRef.current.y + activeReferenceOverlay.centerYCells * camRef.current.cellPx;
+        dragRef.current = {
+          mode: hit === "body" ? "ref_move" : hit === "rotate" ? "ref_rotate" : "ref_scale",
+          startScreenX: e.clientX,
+          startScreenY: e.clientY,
+          camStartX: camRef.current.x,
+          camStartY: camRef.current.y,
+          objStartX: activeReferenceOverlay.centerXCells,
+          objStartY: activeReferenceOverlay.centerYCells,
+          startDistPx: Math.max(8, Math.hypot(sx - cx, sy - cy)),
+          vertexIndex: -1,
+          origPoints: [],
+          hasMoved: false,
+          terrainPoints: [],
+          refHandle: hit,
+          refStartOverlay: {
+            centerXCells: activeReferenceOverlay.centerXCells,
+            centerYCells: activeReferenceOverlay.centerYCells,
+            widthCells: activeReferenceOverlay.widthCells,
+            heightCells: activeReferenceOverlay.heightCells,
+            rotationDeg: activeReferenceOverlay.rotationDeg,
+          },
+          refStartAngleRad: Math.atan2(sy - cy, sx - cx),
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        bumpRender();
+        return;
+      }
     }
 
     if (activeTool === "select") {
@@ -4904,16 +9829,31 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         return;
       }
 
-      // 0b. Check interactive Rotation Knob & 4 Corner Scale Handles on currently selected Object FIRST!
+      // 0b. Check interactive Rotation Knob, Purple Center Morph Point & 4 Corner Scale Handles on currently selected Object FIRST!
       const objHandle = hitSelectedObjectHandle(e.clientX, e.clientY);
       if (objHandle && selection) {
+        if (objHandle.kind === "morph" && e.altKey) {
+          const stNow = useDocumentStore.getState();
+          if (hasActiveObjectMorph(objHandle.obj)) {
+            stNow.updateObjectStamp(selection.layerId, selection.id, { morph: undefined }, true);
+            stNow.pushToast("Reset asset morph to flat");
+          }
+          stNow.setActiveMorphObjectId(null);
+          bumpRender();
+          return;
+        }
         const rect = canvasRef.current!.getBoundingClientRect();
         const startDistPx = Math.max(
           8,
           Math.hypot(e.clientX - rect.left - objHandle.cx, e.clientY - rect.top - objHandle.cy),
         );
         dragRef.current = {
-          mode: objHandle.kind === "rotate" ? "obj_rotate" : "obj_scale",
+          mode:
+            objHandle.kind === "rotate"
+              ? "obj_rotate"
+              : objHandle.kind === "morph"
+                ? "obj_morph"
+                : "obj_scale",
           startScreenX: e.clientX,
           startScreenY: e.clientY,
           camStartX: 0,
@@ -4923,7 +9863,68 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           origWidth: objHandle.obj.widthCells,
           origHeight: objHandle.obj.heightCells,
           origRotation: objHandle.obj.rotationRad,
+          origMorph: objHandle.obj.morph ? { ...objHandle.obj.morph } : undefined,
+          morphFlipX: objHandle.obj.flipX,
+          morphFlipY: objHandle.obj.flipY,
           startDistPx,
+          vertexIndex: -1,
+          origPoints: [],
+          hasMoved: false,
+          terrainPoints: [],
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        bumpRender();
+        return;
+      }
+
+      // 0b-lbl. Check interactive Rotate Knob & Edit Pill on currently selected World Label!
+      const lblHandle = hitSelectedWorldLabelHandle(e.clientX, e.clientY);
+      if (lblHandle) {
+        if (lblHandle.kind === "edit") {
+          setInlineLabelEdit({ id: lblHandle.label.id, text: lblHandle.label.text });
+          return;
+        }
+        const rect = canvasRef.current!.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        dragRef.current = {
+          mode: "world_label_rotate",
+          startScreenX: e.clientX,
+          startScreenY: e.clientY,
+          camStartX: 0,
+          camStartY: 0,
+          objStartX: lblHandle.label.x,
+          objStartY: lblHandle.label.y,
+          origRotation: lblHandle.label.rotationDeg,
+          groupStartAngleRad: Math.atan2(sy - lblHandle.anchorY, sx - lblHandle.anchorX),
+          vertexIndex: -1,
+          origPoints: [],
+          hasMoved: false,
+          terrainPoints: [],
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        bumpRender();
+        return;
+      }
+
+      // 0b-group. Check interactive Rotation Knob & 4 Corner Scale Handles on Unified Group Selection Frame!
+      const groupHandle = hitMultiSelectedGroupHandle(e.clientX, e.clientY);
+      if (groupHandle && (groupHandle.kind === "rotate" || groupHandle.kind === "scale")) {
+        const rect = canvasRef.current!.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        dragRef.current = {
+          mode: groupHandle.kind === "rotate" ? "multi_rotate" : "multi_scale",
+          startScreenX: e.clientX,
+          startScreenY: e.clientY,
+          camStartX: 0,
+          camStartY: 0,
+          objStartX: groupHandle.bounds.cx,
+          objStartY: groupHandle.bounds.cy,
+          groupStartBounds: groupHandle.bounds,
+          groupStartAngleRad: Math.atan2(sy - groupHandle.cyScr, sx - groupHandle.cxScr),
+          groupScaleAnchor: groupHandle.kind === "scale" ? groupHandle.anchor : undefined,
+          groupScaleCorner: groupHandle.kind === "scale" ? groupHandle.corner : undefined,
           vertexIndex: -1,
           origPoints: [],
           hasMoved: false,
@@ -4979,23 +9980,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
             st.pushToast("Removed vertex point");
             return;
           }
-          // Record one undo snapshot before live dragging
+          // Snapshot starting vertices cleanly without mutating Zustand on pointerdown (0 phantom Undo entries & 0 click stutter!)
           const clonedPts = handleHit.points.map((pt) => ({ ...pt }));
-          if (selection.kind === "wall") {
-            st.updateWall(selection.layerId, selection.id, { points: clonedPts }, true);
-          } else if (selection.kind === "water") {
-            st.updateWaterRegion(selection.layerId, selection.id, { points: clonedPts }, true);
-          } else if (selection.kind === "roof") {
-            st.updateRoof(selection.layerId, selection.id, { points: clonedPts }, true);
-          } else if (selection.kind === "world_river") {
-            st.updateWorldRiver(selection.id, { points: clonedPts }, true);
-          } else if (selection.kind === "world_trail") {
-            st.updateWorldTrail(selection.id, { points: clonedPts }, true);
-          } else if (selection.kind === "world_region") {
-            st.updateWorldRegion(selection.id, { polygon: clonedPts }, true);
-          } else {
-            st.updatePath(selection.layerId, selection.id, { points: clonedPts }, true);
-          }
           dragRef.current = {
             mode: "vertex",
             startScreenX: e.clientX,
@@ -5037,14 +10023,124 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         }
       }
 
-      // 2. Hit-test map entities (if Light badges are currently visible, check visible Light badges first so lamps don't steal clicks!)
-      const visibleLightHit = areLightBadgesVisible()
-        ? hitLightNodeScreen(e.clientX, e.clientY)
-        : null;
-      const hit = visibleLightHit ?? hitTestGrid(gridPt, true);
+      // 2. Hit-test map entities (respecting Battlemap Selection Filter when active!)
+      const bmSelectFilter = doc.mode !== "world" ? st.battlemapSelectFilter : "all";
+      const visibleDmNoteHit =
+        bmSelectFilter === "all" || bmSelectFilter === "dm_note"
+          ? hitDmNoteScreen(e.clientX, e.clientY)
+          : null;
+      const visibleLightHit =
+        !visibleDmNoteHit &&
+        areLightBadgesVisible() &&
+        (bmSelectFilter === "all" || bmSelectFilter === "light")
+          ? hitLightNodeScreen(e.clientX, e.clientY)
+          : null;
+      const hit = visibleDmNoteHit ?? visibleLightHit ?? hitTestGrid(gridPt, true);
       if (hit) {
+        if (hit.kind === "object" && e.shiftKey) {
+          const seed =
+            st.multiSelectedObjects.length === 0 && st.selection?.kind === "object"
+              ? [{ layerId: st.selection.layerId, id: st.selection.id }]
+              : st.multiSelectedObjects;
+          const exists = seed.some((m) => m.layerId === hit.layerId && m.id === hit.id);
+          const next = exists
+            ? seed.filter((m) => !(m.layerId === hit.layerId && m.id === hit.id))
+            : [...seed, { layerId: hit.layerId, id: hit.id }];
+          if (next.length === 1) {
+            st.setMultiSelectedObjects([]);
+            st.setSelection({ kind: "object", layerId: next[0].layerId, id: next[0].id });
+          } else {
+            st.setSelection(null);
+            st.setMultiSelectedObjects(next);
+          }
+          return;
+        }
+        if (isMultiWorldEntityKind(hit.kind) && e.shiftKey) {
+          const seed: MultiWorldEntityRef[] =
+            st.multiSelectedWorldEntities.length === 0 &&
+            st.selection &&
+            isMultiWorldEntityKind(st.selection.kind)
+              ? [{ kind: st.selection.kind, layerId: st.selection.layerId, id: st.selection.id }]
+              : st.multiSelectedWorldEntities;
+          const exists = seed.some(
+            (m) => m.kind === hit.kind && m.layerId === hit.layerId && m.id === hit.id,
+          );
+          const next = exists
+            ? seed.filter(
+                (m) => !(m.kind === hit.kind && m.layerId === hit.layerId && m.id === hit.id),
+              )
+            : [...seed, { kind: hit.kind, layerId: hit.layerId, id: hit.id }];
+          if (st.multiSelectedObjects.length > 0) st.setMultiSelectedObjects([]);
+          if (next.length === 1) {
+            st.setMultiSelectedWorldEntities([]);
+            st.setSelection({
+              kind: next[0].kind,
+              layerId: next[0].layerId,
+              id: next[0].id,
+            });
+          } else {
+            st.setSelection(null);
+            st.setMultiSelectedWorldEntities(next);
+          }
+          return;
+        }
+        if (
+          isMultiWorldEntityKind(hit.kind) &&
+          st.multiSelectedWorldEntities.length >= 2 &&
+          st.multiSelectedWorldEntities.some(
+            (m) => m.kind === hit.kind && m.layerId === hit.layerId && m.id === hit.id,
+          )
+        ) {
+          dragRef.current = {
+            mode: "world_multi_move",
+            startScreenX: e.clientX,
+            startScreenY: e.clientY,
+            camStartX: 0,
+            camStartY: 0,
+            objStartX: gridPt.x,
+            objStartY: gridPt.y,
+            vertexIndex: -1,
+            origPoints: [],
+            hasMoved: false,
+            terrainPoints: [],
+            multiLastPt: gridPt,
+          };
+          e.currentTarget.setPointerCapture(e.pointerId);
+          return;
+        }
+        if (
+          hit.kind === "object" &&
+          st.multiSelectedObjects.length >= 1 &&
+          st.multiSelectedObjects.some((m) => m.layerId === hit.layerId && m.id === hit.id)
+        ) {
+          dragRef.current = {
+            mode: "multi_move",
+            startScreenX: e.clientX,
+            startScreenY: e.clientY,
+            camStartX: 0,
+            camStartY: 0,
+            objStartX: hit.item.x,
+            objStartY: hit.item.y,
+            vertexIndex: -1,
+            origPoints: [],
+            hasMoved: false,
+            terrainPoints: [],
+            multiLastPt: gridPt,
+          };
+          e.currentTarget.setPointerCapture(e.pointerId);
+          return;
+        }
+        if (st.multiSelectedObjects.length > 0) {
+          st.setMultiSelectedObjects([]);
+        }
+        if (st.multiSelectedWorldEntities.length > 0) {
+          st.setMultiSelectedWorldEntities([]);
+        }
         const nextSel: SelectionRef = { kind: hit.kind, layerId: hit.layerId, id: hit.id };
         st.setSelection(nextSel);
+        if (hit.kind !== "dm_note" && st.dmNoteEditorTarget) {
+          st.openDmNoteEditor(null);
+        }
         const clickedCurveEnt = resolveCurveEditableEntity(doc, nextSel);
         if (clickedCurveEnt) {
           const edgeHit = distanceToWall(gridPt, clickedCurveEnt);
@@ -5128,21 +10224,318 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           e.currentTarget.setPointerCapture(e.pointerId);
         }
       } else {
-        st.setSelection(null);
+        if (doc.mode === "world" && (st.worldSelectFilter === "all" || st.worldSelectFilter === "world_label")) {
+          const lockedCheck = hitTestWorldLabelForTool(gridPt);
+          if (lockedCheck?.status === "locked") {
+            notifyLockedWorldLabelsLayer(lockedCheck.layerName);
+          }
+        }
+        const activeFilterNow = doc.mode === "world" ? st.worldSelectFilter : st.battlemapSelectFilter;
+        let pendingFilterHint: string | undefined;
+        if (activeFilterNow !== "all") {
+          const blockedHit = hitTestGrid(gridPt, true, true);
+          if (blockedHit) {
+            const filterNames: Record<string, string> = {
+              object: doc.mode === "world" ? "Symbols" : "Props",
+              wall: "Walls",
+              portal: "Doors",
+              path: "Paths",
+              water: "Water",
+              roof: "Roofs",
+              light: "Lights",
+              dm_note: "Notes",
+              scatter: "Scatter",
+              world_label: "Labels",
+              world_pin: "Pins",
+              world_river: "Rivers",
+              world_trail: "Trails",
+              world_region: "Regions",
+            };
+            const hitNames: Record<string, string> = {
+              object: doc.mode === "world" ? "Symbols" : "Props",
+              wall: "Walls",
+              portal: "Doors",
+              path: "Paths",
+              water: "Water",
+              roof: "Roofs",
+              light: "Lights",
+              dm_note: "Notes",
+              scatter: "Scatter",
+              cave_entrance: "Cave Entrances",
+              world_label: "Labels",
+              world_pin: "Pins",
+              world_river: "Rivers",
+              world_trail: "Trails",
+              world_region: "Regions",
+            };
+            const fLabel = filterNames[activeFilterNow] ?? activeFilterNow;
+            const hLabel = hitNames[blockedHit.kind] ?? "items";
+            pendingFilterHint = `Selection Filter is set to "${fLabel}" — click "Filter: ${fLabel} ×" at the top (or press Esc) to select ${hLabel}`;
+          }
+        }
+        // Dragging empty interior of an active unified Group Frame moves the whole group smoothly!
+        if (!e.shiftKey && groupHandle?.kind === "interior" && st.multiSelectedObjects.length >= 2) {
+          dragRef.current = {
+            mode: "multi_move",
+            startScreenX: e.clientX,
+            startScreenY: e.clientY,
+            camStartX: 0,
+            camStartY: 0,
+            objStartX: groupHandle.bounds.cx,
+            objStartY: groupHandle.bounds.cy,
+            vertexIndex: -1,
+            origPoints: [],
+            hasMoved: false,
+            terrainPoints: [],
+            multiLastPt: gridPt,
+          };
+          e.currentTarget.setPointerCapture(e.pointerId);
+          return;
+        }
+        // Dragging empty interior of an active World Entity Group Frame moves the whole group smoothly!
+        if (!e.shiftKey && doc.mode === "world" && st.multiSelectedWorldEntities.length >= 2) {
+          const wBounds = getWorldEntitiesBounds(doc, st.multiSelectedWorldEntities);
+          if (
+            wBounds &&
+            gridPt.x >= wBounds.minX &&
+            gridPt.x <= wBounds.maxX &&
+            gridPt.y >= wBounds.minY &&
+            gridPt.y <= wBounds.maxY
+          ) {
+            dragRef.current = {
+              mode: "world_multi_move",
+              startScreenX: e.clientX,
+              startScreenY: e.clientY,
+              camStartX: 0,
+              camStartY: 0,
+              objStartX: gridPt.x,
+              objStartY: gridPt.y,
+              vertexIndex: -1,
+              origPoints: [],
+              hasMoved: false,
+              terrainPoints: [],
+              multiLastPt: gridPt,
+            };
+            e.currentTarget.setPointerCapture(e.pointerId);
+            return;
+          }
+        }
+        const marqueeBase = e.shiftKey
+          ? st.multiSelectedObjects.length > 0
+            ? [...st.multiSelectedObjects]
+            : st.selection?.kind === "object"
+              ? [{ layerId: st.selection.layerId, id: st.selection.id }]
+              : []
+          : [];
+        const marqueeWorldBase: MultiWorldEntityRef[] = e.shiftKey
+          ? st.multiSelectedWorldEntities.length > 0
+            ? [...st.multiSelectedWorldEntities]
+            : st.selection && isMultiWorldEntityKind(st.selection.kind)
+              ? [{ kind: st.selection.kind, layerId: st.selection.layerId, id: st.selection.id }]
+              : []
+          : [];
+        if (!e.shiftKey) {
+          st.setSelection(null);
+          if (st.multiSelectedObjects.length > 0) {
+            st.setMultiSelectedObjects([]);
+          }
+          if (st.multiSelectedWorldEntities.length > 0) {
+            st.setMultiSelectedWorldEntities([]);
+          }
+        }
+        if (st.dmNoteEditorTarget) st.openDmNoteEditor(null);
+        dragRef.current = {
+          mode: "marquee_select",
+          startScreenX: e.clientX,
+          startScreenY: e.clientY,
+          camStartX: 0,
+          camStartY: 0,
+          objStartX: 0,
+          objStartY: 0,
+          vertexIndex: -1,
+          origPoints: [],
+          hasMoved: false,
+          terrainPoints: [],
+          rectStart: gridPt,
+          rectEnd: gridPt,
+          marqueeAdditive: e.shiftKey,
+          marqueeBaseSelection: marqueeBase,
+          marqueeWorldBaseSelection: marqueeWorldBase,
+          pendingFilterHint,
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
       }
       return;
     }
 
     // ── World Atlas Studio v1.5 Tools ──
     if (activeTool === "world_land" && doc.world) {
+      // Raw Image Reference Magic Coastline & Lake Helper (1-Click Fill / 2-Click Livewire)
+      if (st.worldLandTraceMode === "magic_fill") {
+        const plate = getReferencePixelPlate();
+        if (!plate) {
+          st.pushToast("Load a Reference Overlay image first to use Magic Fill.", "warning");
+          return;
+        }
+        const clickPx = worldCellToReferencePixel(
+          gridPt,
+          plate.overlay,
+          plate.width,
+          plate.height,
+        );
+        const fillRes = magicFillRegionOnRaster(plate.rgba, plate.width, plate.height, clickPx, {
+          mode: st.worldLandMagicAction === "raise_land" ? "enclosure" : "color_flood",
+          toleranceDeltaE: st.worldLandMagicTolerance,
+        });
+        if (!fillRes || fillRes.polygonPx.length < 3) {
+          st.pushToast("No distinct island, bay, or lake found at click — adjust Sensitivity.", "info");
+          return;
+        }
+        const polyCells = fillRes.polygonPx.map((p) =>
+          referencePixelToWorldCell(p, plate.overlay, plate.width, plate.height),
+        );
+        let action: WorldMaskPatchAction = st.worldLandMagicAction;
+        if (e.altKey) {
+          action =
+            action === "raise_land"
+              ? "carve_ocean"
+              : action === "carve_ocean"
+                ? "raise_land"
+                : action === "stamp_lake"
+                  ? "erase_lake"
+                  : "stamp_lake";
+        }
+        const labelByAction: Record<WorldMaskPatchAction, string> = {
+          raise_land: "Magic-filled island / landmass from reference",
+          carve_ocean: "Magic-carved ocean bay from reference",
+          stamp_lake: "Magic-stamped lake basin from reference",
+          erase_lake: "Magic-erased lake region",
+        };
+        st.applyWorldMaskRegionPatch(
+          polyCells,
+          action,
+          st.worldLandMagicFeather,
+          labelByAction[action],
+        );
+        bumpRender();
+        return;
+      }
+
+      if (st.worldLandTraceMode === "livewire") {
+        const plate = getReferencePixelPlate();
+        if (!plate) {
+          st.pushToast("Load a Reference Overlay image first to use Coastline Livewire.", "warning");
+          return;
+        }
+        if (draftPoints.length >= 3) {
+          const firstPt = draftPoints[0];
+          if (Math.hypot(gridPt.x - firstPt.x, gridPt.y - firstPt.y) <= 0.65) {
+            commitDraft(true);
+            return;
+          }
+        }
+        if (draftPoints.length === 0) {
+          magicCoastSegsRef.current = [];
+          magicHoverPreviewRef.current = null;
+          setDraftPoints([gridPt]);
+          bumpRender();
+          return;
+        }
+        const prevAnchor = draftPoints[draftPoints.length - 1];
+        const prevPx = worldCellToReferencePixel(
+          prevAnchor,
+          plate.overlay,
+          plate.width,
+          plate.height,
+        );
+        const nextPx = worldCellToReferencePixel(gridPt, plate.overlay, plate.width, plate.height);
+        const segPx = traceCoastlineLivewire(plate.rgba, plate.width, plate.height, prevPx, nextPx, {
+          maxRoiSide: 420,
+        });
+        const segCells = segPx.map((p) =>
+          referencePixelToWorldCell(p, plate.overlay, plate.width, plate.height),
+        );
+        magicCoastSegsRef.current = [...magicCoastSegsRef.current, segCells];
+        magicHoverPreviewRef.current = null;
+        setDraftPoints((prev) => [...prev, gridPt]);
+        bumpRender();
+        return;
+      }
+
       const effectiveMode: WorldLandBrushMode =
         e.altKey && st.worldLandMode === "raise"
           ? "lower"
           : e.altKey && st.worldLandMode === "lower"
             ? "raise"
             : st.worldLandMode;
-      st.checkpointHistory();
-      st.sculptWorldLand([gridPt], effectiveMode, false);
+      const liveSess = createLiveWorldSculptSession(
+        doc.id,
+        doc.activeLevelId || "default",
+        doc.world,
+        doc.canvas.widthCells,
+        doc.canvas.heightCells,
+      );
+      // Lock live viewport bounds to the existing warm viewport cache (same overscan & Hi-DPI scale)
+      // so `cachedWorldForeground` stays aligned across pointer-down, drag, and pointer-up!
+      const curCache = viewportCacheRef.current;
+      const wrapEl = wrapRef.current;
+      const curCam = camRef.current;
+      const curDpr = Math.min(window.devicePixelRatio || 1, 2);
+      let lockedVp:
+        | {
+            rx0: number;
+            ry0: number;
+            rx1: number;
+            ry1: number;
+            bw: number;
+            bh: number;
+            bufScale: number;
+          }
+        | undefined;
+      if (wrapEl) {
+        const cwNow = wrapEl.clientWidth;
+        const chNow = wrapEl.clientHeight;
+        const visMinXNow = Math.max(0, -curCam.x / curCam.cellPx);
+        const visMinYNow = Math.max(0, -curCam.y / curCam.cellPx);
+        const visMaxXNow = Math.min(doc.canvas.widthCells, (cwNow - curCam.x) / curCam.cellPx);
+        const visMaxYNow = Math.min(doc.canvas.heightCells, (chNow - curCam.y) / curCam.cellPx);
+        if (
+          curCache &&
+          curCache.mode === "world" &&
+          Math.abs(curCache.cellPx - curCam.cellPx) < 0.005 &&
+          Math.abs(curCache.dpr - curDpr) < 0.01 &&
+          curCache.cellX0 <= visMinXNow + 0.01 &&
+          curCache.cellY0 <= visMinYNow + 0.01 &&
+          curCache.cellX1 >= visMaxXNow - 0.01 &&
+          curCache.cellY1 >= visMaxYNow - 0.01 &&
+          curCache.canvas.width > 0 &&
+          curCache.canvas.width <= 2048 &&
+          curCache.canvas.height > 0 &&
+          curCache.canvas.height <= 2048
+        ) {
+          const rx0 = Math.round(curCache.cellX0 * curCam.cellPx);
+          const ry0 = Math.round(curCache.cellY0 * curCam.cellPx);
+          const rx1 = Math.max(rx0 + 1, Math.round(curCache.cellX1 * curCam.cellPx));
+          const ry1 = Math.max(ry0 + 1, Math.round(curCache.cellY1 * curCam.cellPx));
+          lockedVp = {
+            rx0,
+            ry0,
+            rx1,
+            ry1,
+            bw: curCache.canvas.width,
+            bh: curCache.canvas.height,
+            bufScale: curCache.canvas.width / Math.max(1, rx1 - rx0),
+          };
+          lastWorldSculptLockedViewportRef.current = {
+            docId: doc.id,
+            camX: curCam.x,
+            camY: curCam.y,
+            cellPx: curCam.cellPx,
+            dpr: curDpr,
+            ...lockedVp,
+          };
+        }
+      }
       dragRef.current = {
         mode: "world_land",
         startScreenX: e.clientX,
@@ -5156,7 +10549,11 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         hasMoved: false,
         terrainPoints: [gridPt],
         caveEraseHold: effectiveMode !== st.worldLandMode,
-        lastWaterSentIdx: 1,
+        liveWorldSculpt: liveSess,
+        liveWorldSculptMode: effectiveMode,
+        liveWorldSculptNeedsSettle: false,
+        liveWorldSculptLockedViewport: lockedVp,
+        lastWaterSentIdx: 0,
         lastWaterSculptMs: performance.now(),
       };
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -5165,6 +10562,83 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     }
 
     if (activeTool === "world_biome" && doc.world) {
+      const sampleLiveWorldCanvasColor = (): string => {
+        let sampled = sampleWorldBiomeColor(doc.world!, gridPt);
+        try {
+          const cv = canvasRef.current;
+          const ctx = cv?.getContext("2d");
+          if (cv && ctx) {
+            const rect = cv.getBoundingClientRect();
+            const dpr = cv.width / Math.max(1, rect.width);
+            const px = Math.max(1, Math.min(cv.width - 2, Math.round((e.clientX - rect.left) * dpr)));
+            const py = Math.max(1, Math.min(cv.height - 2, Math.round((e.clientY - rect.top) * dpr)));
+            // 3x3 averaged rendered-pixel readback smooths paper fiber noise and accurately samples
+            // both live painted watercolor washes and active Reference Overlay / Split-Wipe areas!
+            const pix = ctx.getImageData(px - 1, py - 1, 3, 3).data;
+            let rSum = 0;
+            let gSum = 0;
+            let bSum = 0;
+            let weight = 0;
+            for (let i = 0; i < pix.length; i += 4) {
+              if (pix[i + 3] > 20) {
+                rSum += pix[i];
+                gSum += pix[i + 1];
+                bSum += pix[i + 2];
+                weight++;
+              }
+            }
+            if (weight > 0) {
+              const r = Math.round(rSum / weight);
+              const g = Math.round(gSum / weight);
+              const b = Math.round(bSum / weight);
+              sampled = `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`.toUpperCase();
+            }
+          }
+        } catch {
+          // Fallback to vector biome color sample
+        }
+        return sampled;
+      };
+      if (st.worldBiomeEyedropper || (e.altKey && !st.worldBiomeEraseMode)) {
+        const sampledHex = sampleLiveWorldCanvasColor();
+        st.setBrushParams({ worldBiomeColorHex: sampledHex, worldBiomeEyedropper: false });
+        st.pushToast(`Sampled biome color ${sampledHex}`, "success");
+        return;
+      }
+      const reqBiomeLayerKind: WorldCartographyLayerKind =
+        st.worldBiomeTarget === "atmosphere" ? "world_fog" : "world_biomes";
+      if (!hasWritableWorldCartographyLayer(reqBiomeLayerKind)) {
+        const lyrTitle = reqBiomeLayerKind === "world_fog" ? "Atmosphere & Fog" : "Ground Biomes";
+        st.pushToast(
+          `${lyrTitle} layer is hidden or locked — enable & unlock it in Layers to paint`,
+          "info",
+        );
+        return;
+      }
+      if (st.worldBiomeEraseMode) {
+        st.checkpointHistory();
+        triggerPaintBurst();
+        st.eraseWorldBiomesInRadius(gridPt, st.worldBiomeRadiusCells, st.worldBiomeTarget, false);
+        dragRef.current = {
+          mode: "world_biome_erase",
+          startScreenX: e.clientX,
+          startScreenY: e.clientY,
+          camStartX: 0,
+          camStartY: 0,
+          objStartX: 0,
+          objStartY: 0,
+          vertexIndex: -1,
+          origPoints: [],
+          hasMoved: false,
+          terrainPoints: [gridPt],
+          lastBiomeEraseMs: performance.now(),
+          lastBiomeEraseIdx: 1,
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        bumpRender();
+        return;
+      }
+      const blendHex = st.worldBiomeBlendSmudge ? sampleLiveWorldCanvasColor() : undefined;
       dragRef.current = {
         mode: "world_biome",
         startScreenX: e.clientX,
@@ -5177,6 +10651,9 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         origPoints: [],
         hasMoved: false,
         terrainPoints: [gridPt],
+        worldBiomeSampledHex: blendHex,
+        worldBiomeSeed: Math.floor(Math.random() * 99999),
+        worldBiomeLastPreviewIdx: 0,
       };
       e.currentTarget.setPointerCapture(e.pointerId);
       bumpRender();
@@ -5184,6 +10661,140 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     }
 
     if (activeTool === "world_river" || activeTool === "world_trail" || activeTool === "world_region") {
+      if (draftPoints.length === 0) {
+        const reqKind: WorldCartographyLayerKind =
+          activeTool === "world_river"
+            ? "world_rivers"
+            : activeTool === "world_trail"
+              ? "world_trails"
+              : "world_regions";
+        if (!hasWritableWorldCartographyLayer(reqKind)) {
+          const lyrLabel =
+            reqKind === "world_rivers"
+              ? "Rivers"
+              : reqKind === "world_trails"
+                ? "Roads & Trails"
+                : "Political Regions";
+          st.pushToast(
+            `${lyrLabel} layer is hidden or locked — enable & unlock it in Layers to draw`,
+            "info",
+          );
+          return;
+        }
+      }
+      if (activeTool === "world_river" && st.worldRiverTraceMode !== "manual") {
+        const plate = getReferencePixelPlate();
+        if (!plate) {
+          st.pushToast("Load a Reference Overlay image first to use Magic Trace River Wand.", "warning");
+          return;
+        }
+        const cellsPerPx =
+          (plate.overlay.widthCells / Math.max(1, plate.width) +
+            plate.overlay.heightCells / Math.max(1, plate.height)) *
+          0.5;
+        if (st.worldRiverTraceMode === "magic_1click") {
+          const clickPx = worldCellToReferencePixel(
+            gridPt,
+            plate.overlay,
+            plate.width,
+            plate.height,
+          );
+          const traced = traceRiverOnRaster(plate.rgba, plate.width, plate.height, clickPx, null, {
+            mode: "auto_single",
+            toleranceDeltaE: st.worldRiverMagicTolerance,
+          });
+          if (!traced || traced.pointsPx.length < 2) {
+            st.pushToast(
+              "Could not isolate a single river at click — try 2-Click Guided Trace or adjust Water Match.",
+              "info",
+            );
+            return;
+          }
+          const cellPts = traced.pointsPx.map((p) =>
+            referencePixelToWorldCell(p, plate.overlay, plate.width, plate.height),
+          );
+          const startW = Math.max(0.024, Math.min(0.055, traced.startWidthPx * cellsPerPx));
+          const endW = Math.max(startW * 1.6, Math.min(0.165, traced.endWidthPx * cellsPerPx));
+          st.addWorldRiver({
+            id: `wriv-auto-${Date.now()}`,
+            name: "Magic-Traced River",
+            points: cellPts.length === 2
+              ? [
+                  cellPts[0],
+                  { x: (cellPts[0].x + cellPts[1].x) * 0.5, y: (cellPts[0].y + cellPts[1].y) * 0.5 },
+                  cellPts[1],
+                ]
+              : cellPts,
+            startWidthCells: Math.round(startW * 1000) / 1000,
+            endWidthCells: Math.round(endW * 1000) / 1000,
+            meanderRoughness: 0,
+            meanderScale: 0.5,
+            curved: true,
+            fadeMouth: st.worldRiverFadeMouth,
+            fadeSource: st.worldRiverFadeSource,
+            mouthFadeRatio: 0.08,
+            colorHex: st.worldRiverColorHex || traced.sampledWaterHex || undefined,
+            bankColorHex: st.worldRiverBankColorHex || "#2B2014",
+            clipToLand: st.worldRiverClipToLand,
+            seed: Math.floor(Math.random() * 99999),
+          });
+          st.pushToast("Auto-traced tapered river from reference overlay", "success");
+          return;
+        }
+
+        // 2-Click Guided Geodesic Trace (Click Spring -> optional midpoints -> Double-Click / Enter at Mouth)
+        if (draftPoints.length === 0) {
+          magicRiverSegsRef.current = [];
+          magicHoverPreviewRef.current = null;
+          setDraftPoints([gridPt]);
+          bumpRender();
+          return;
+        }
+        const prevAnchor = draftPoints[draftPoints.length - 1];
+        const prevPx = worldCellToReferencePixel(
+          prevAnchor,
+          plate.overlay,
+          plate.width,
+          plate.height,
+        );
+        const nextPx = worldCellToReferencePixel(gridPt, plate.overlay, plate.width, plate.height);
+        const traced = traceRiverOnRaster(plate.rgba, plate.width, plate.height, prevPx, nextPx, {
+          mode: "guided",
+          toleranceDeltaE: st.worldRiverMagicTolerance,
+          maxRoiSide: 520,
+        });
+        if (traced && traced.pointsPx.length >= 2) {
+          const cellPts = traced.pointsPx.map((p) =>
+            referencePixelToWorldCell(p, plate.overlay, plate.width, plate.height),
+          );
+          const startW = Math.max(0.024, Math.min(0.055, traced.startWidthPx * cellsPerPx));
+          const endW = Math.max(startW * 1.6, Math.min(0.165, traced.endWidthPx * cellsPerPx));
+          magicRiverSegsRef.current = [
+            ...magicRiverSegsRef.current,
+            {
+              pts: cellPts,
+              startW: Math.round(startW * 1000) / 1000,
+              endW: Math.round(endW * 1000) / 1000,
+              waterHex: traced.sampledWaterHex,
+            },
+          ];
+        } else {
+          magicRiverSegsRef.current = [
+            ...magicRiverSegsRef.current,
+            {
+              pts: [prevAnchor, gridPt],
+              startW: st.worldRiverStartWidth,
+              endW: st.worldRiverEndWidth,
+              waterHex: st.worldRiverColorHex || "#4E6868",
+            },
+          ];
+        }
+        magicHoverPreviewRef.current = null;
+        setDraftPoints((prev) => [...prev, gridPt]);
+        bumpRender();
+        return;
+      }
+
       if (activeTool === "world_region" && draftPoints.length >= 3) {
         const firstPt = draftPoints[0];
         if (Math.hypot(gridPt.x - firstPt.x, gridPt.y - firstPt.y) <= 0.65) {
@@ -5196,6 +10807,82 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     }
 
     if (activeTool === "world_label" && doc.world) {
+      // 1. Check active Selected Label Gizmo handles (Rotate Knob / ✎ Edit Pill) first!
+      const lblHandle = hitSelectedWorldLabelHandle(e.clientX, e.clientY);
+      if (lblHandle) {
+        if (lblHandle.kind === "edit") {
+          setInlineLabelEdit({ id: lblHandle.label.id, text: lblHandle.label.text });
+          return;
+        }
+        const rect = canvasRef.current!.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        dragRef.current = {
+          mode: "world_label_rotate",
+          startScreenX: e.clientX,
+          startScreenY: e.clientY,
+          camStartX: 0,
+          camStartY: 0,
+          objStartX: lblHandle.label.x,
+          objStartY: lblHandle.label.y,
+          origRotation: lblHandle.label.rotationDeg,
+          groupStartAngleRad: Math.atan2(sy - lblHandle.anchorY, sx - lblHandle.anchorX),
+          vertexIndex: -1,
+          origPoints: [],
+          hasMoved: false,
+          terrainPoints: [],
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        bumpRender();
+        return;
+      }
+
+      // 2. Smart Labels mode: clicking an existing unlocked label selects & drags it (Alt+Click or Stamp Only forces new stamp)
+      if (!e.altKey && !worldLabelStampOnly) {
+        const lblHit = hitTestWorldLabelForTool(gridPt);
+        if (lblHit?.status === "hit") {
+          if (st.multiSelectedObjects.length > 0) {
+            st.setMultiSelectedObjects([]);
+          }
+          if (st.multiSelectedWorldEntities.length > 0) {
+            st.setMultiSelectedWorldEntities([]);
+          }
+          st.setSelection({ kind: "world_label", layerId: lblHit.layerId, id: lblHit.id });
+          dragRef.current = {
+            mode: "move",
+            startScreenX: e.clientX,
+            startScreenY: e.clientY,
+            camStartX: 0,
+            camStartY: 0,
+            objStartX: lblHit.item.x,
+            objStartY: lblHit.item.y,
+            origWidth: 1,
+            origHeight: 1,
+            origRotation: 0,
+            startDistPx: 1,
+            vertexIndex: -1,
+            origPoints: [],
+            hasMoved: false,
+            terrainPoints: [],
+          };
+          e.currentTarget.setPointerCapture(e.pointerId);
+          return;
+        }
+        if (lblHit?.status === "locked") {
+          notifyLockedWorldLabelsLayer(lblHit.layerName);
+          return;
+        }
+      }
+
+      // 3. Guard against stamping into a fully locked or hidden Map Labels layer stack
+      if (!hasWritableWorldLabelsLayer()) {
+        st.pushToast(
+          "Map Labels layer is hidden or locked — enable & unlock it in Layers to stamp labels",
+          "info",
+        );
+        return;
+      }
+
       const text = st.worldLabelText.trim() || "Aldervale";
       st.addWorldLabel({
         id: `wlbl-${Date.now()}`,
@@ -5204,31 +10891,71 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         y: gridPt.y,
         category: st.worldLabelCategory,
         fontFamily:
-          st.worldLabelCategory === "continent" || st.worldLabelCategory === "banner"
+          st.worldLabelFontFamily ||
+          (st.worldLabelCategory === "continent" || st.worldLabelCategory === "banner"
             ? doc.world.theme.fontFamilyDisplay
-            : doc.world.theme.fontFamilyBody,
+            : doc.world.theme.fontFamilyBody),
         fontSizePx: st.worldLabelFontSize,
         colorHex:
-          st.worldLabelCategory === "ocean"
+          st.worldLabelColorHex ||
+          (st.worldLabelCategory === "ocean"
             ? doc.world.theme.coastalEffectColorHex
-            : doc.world.theme.labelColorHex,
-        outlineColorHex: doc.world.theme.labelOutlineHex,
-        outlineWidth: st.worldLabelBoxStyle === "none" ? 2.2 : 0,
+            : doc.world.theme.labelColorHex),
+        outlineColorHex: st.worldLabelOutlineColorHex || doc.world.theme.labelOutlineHex,
+        outlineWidth: st.worldLabelBoxStyle === "none" ? st.worldLabelOutlineWidth : 0,
+        haloBlur: st.worldLabelHaloBlur > 0 ? st.worldLabelHaloBlur : undefined,
         letterSpacing: st.worldLabelLetterSpacing,
+        lineHeight: st.worldLabelLineHeight,
         italic: st.worldLabelItalic,
         bold: st.worldLabelBold,
         uppercase: st.worldLabelUppercase,
         rotationDeg: st.worldLabelRotationDeg,
         curveBend: st.worldLabelCurveBend,
         boxStyle: st.worldLabelBoxStyle,
-        opacity: 0.95,
+        opacity: st.worldLabelOpacity,
+        shadowColorHex: st.worldLabelShadowEnabled ? st.worldLabelShadowColorHex : undefined,
         dmOnly: st.worldLabelDmOnly || undefined,
       });
-      st.pushToast(`Stamped map label "${text}"`, "success");
+      if (st.worldNameAutoRoll) {
+        const existingNames = new Set(
+          (doc.world.labels.map((l) => l.text.trim().toLowerCase())).concat(text.trim().toLowerCase()),
+        );
+        const customList = st.worldNameCustomListId
+          ? loadCustomNameLists().find((l) => l.id === st.worldNameCustomListId) ?? null
+          : null;
+        let nextName = text;
+        for (let attempt = 0; attempt < 16; attempt++) {
+          const cand = generateWorldName(
+            st.worldNameCulture,
+            Math.floor(Math.random() * 1_000_000) + attempt * 7919,
+            {
+              placeType: st.worldNamePlaceType,
+              labelCategory: st.worldLabelCategory,
+              customList,
+            },
+          );
+          if (!existingNames.has(cand.trim().toLowerCase())) {
+            nextName = cand;
+            break;
+          }
+        }
+        st.setBrushParams({ worldLabelText: nextName });
+        st.pushToast(`Stamped "${text}" → Next: "${nextName}"`, "success");
+      } else {
+        st.pushToast(`Stamped map label "${text}"`, "success");
+      }
       return;
     }
 
     if (activeTool === "world_crop" && doc.world) {
+      if (st.worldPinPlaceMode) {
+        st.createLinkedBattlemapFromWorld(
+          gridPt,
+          st.worldCropTitle.trim() || `${doc.meta.title} Encounter`,
+        );
+        st.setBrushParams({ worldPinPlaceMode: false });
+        return;
+      }
       dragRef.current = {
         mode: "world_crop",
         startScreenX: e.clientX,
@@ -5250,12 +10977,13 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     }
 
     if (activeTool === "terrain") {
-      // Alt+Click samples the existing terrain texture (and angle/scale) right under the cursor!
-      if (e.altKey && draftPoints.length === 0 && !pendingFreeArcEnd) {
+      // Alt+Click or active Sample Floor eyedropper samples the existing terrain texture (and angle/scale) right under the cursor!
+      if ((e.altKey || st.terrainEyedropper) && draftPoints.length === 0 && !pendingFreeArcEnd) {
         const sampled = hitTestTerrainAtPoint(gridPt, doc, doc.activeLevelId);
         if (sampled) {
           st.setBrushParams({
             activeTerrainAssetId: sampled.assetId,
+            terrainEyedropper: false,
             ...(sampled.kind === "stroke"
               ? {
                   terrainRotationDeg: sampled.stroke.rotationDeg ?? 0,
@@ -5266,6 +10994,11 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           });
           const label = assetLookup.get(sampled.assetId)?.displayName ?? "Floor Texture";
           st.pushToast(`Sampled floor texture: ${label}`, "success");
+          return;
+        }
+        if (st.terrainEyedropper) {
+          st.setBrushParams({ terrainEyedropper: false });
+          st.pushToast("No floor texture found here to sample", "info");
           return;
         }
       }
@@ -5400,6 +11133,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           terrainPoints: [],
           rectStart: snapped,
           rectEnd: snapped,
+          terrainRectErase: st.terrainMode === "erase",
         };
         e.currentTarget.setPointerCapture(e.pointerId);
         bumpRender();
@@ -5478,6 +11212,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         origPoints: [],
         hasMoved: false,
         terrainPoints: [gridPt],
+        lastTerrainPreviewIdx: 0,
       };
       e.currentTarget.setPointerCapture(e.pointerId);
       bumpRender();
@@ -5653,6 +11388,36 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     }
 
     if (activeTool === "measure") {
+      if (doc.mode === "world" && doc.world) {
+        if (e.shiftKey) {
+          const hitTrl = hitTestWorldTrail(gridPt, doc.world.trails);
+          if (hitTrl && hitTrl.points.length >= 2) {
+            const sampled = sampleWallPoints(
+              {
+                points: hitTrl.points,
+                closed: false,
+                curved: hitTrl.curved,
+                segmentCurves: hitTrl.segmentCurves,
+              },
+              8,
+            );
+            st.setBrushParams({ worldMeasureWaypoints: sampled });
+            setMeasurePts(null);
+            st.pushToast(`Measuring route "${hitTrl.name || "Trail"}"`, "success");
+            return;
+          }
+        }
+        st.setBrushParams({ worldMeasureWaypoints: [...st.worldMeasureWaypoints, gridPt] });
+      } else if (st.tacticalMeasureShape !== "line") {
+        st.setBrushParams({
+          tacticalAoEOrigin: snapped,
+          tacticalAoETarget: snapped,
+        });
+      } else {
+        st.setBrushParams({
+          tacticalMeasureWaypoints: [...st.tacticalMeasureWaypoints, snapped],
+        });
+      }
       setMeasurePts({ a: snapped, b: snapped });
       dragRef.current.mode = "measure";
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -6026,6 +11791,10 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     }
 
     if (activeTool === "scatter") {
+      if (st.scatterDrawMode === "room_fill") {
+        st.autoFurnishRoomAt(gridPt);
+        return;
+      }
       if (draftPoints.length >= 3) {
         const firstPt = draftPoints[0];
         if (Math.hypot(snapped.x - firstPt.x, snapped.y - firstPt.y) <= 0.65) {
@@ -6051,13 +11820,16 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       });
       const snap = findNearestWallSnap(gridPt, allWalls, 1.5);
       const portalAsset = st.activePortalAssetId || "portals/jugendstil_brass_door.png";
-      const kind: PortalNode["kind"] = portalAsset.includes("gate")
-        ? "gate"
-        : portalAsset.includes("window")
-          ? "window"
-          : portalAsset.includes("hatch")
-            ? "hatch"
-            : "door";
+      const kind: PortalNode["kind"] =
+        st.activePortalKind !== "auto"
+          ? st.activePortalKind
+          : portalAsset.includes("gate")
+            ? "gate"
+            : portalAsset.includes("window")
+              ? "window"
+              : portalAsset.includes("hatch")
+                ? "hatch"
+                : "door";
       st.addPortal({
         id: `portal-${Date.now()}`,
         assetId: portalAsset,
@@ -6068,8 +11840,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         rotationRad: snap ? snap.rotationRad : 0,
         widthCells: st.activePortalWidthCells,
         closed: st.activePortalClosed,
-        locked: false,
-        blocksLightWhenClosed: kind !== "window",
+        locked: st.activePortalLocked,
+        blocksLightWhenClosed: kind === "window" ? false : st.activePortalBlocksLight,
         swingInvert: st.activePortalSwingInvert,
         hingeFlip: st.activePortalHingeFlip,
         recolor: st.toolRecolors.portal.enabled ? { ...st.toolRecolors.portal } : undefined,
@@ -6080,20 +11852,42 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     }
 
     if (activeTool === "stamp") {
+      if (st.stampEraseMode) {
+        st.checkpointHistory();
+        st.eraseWorldSymbolsInRadius(
+          gridPt,
+          st.stampEraseRadiusCells,
+          st.stampEraseFilter,
+          resolveActiveStampAssetId(useVaultStore.getState(), "world"),
+          false,
+        );
+        dragRef.current = {
+          mode: "stamp_erase",
+          startScreenX: e.clientX,
+          startScreenY: e.clientY,
+          camStartX: 0,
+          camStartY: 0,
+          objStartX: 0,
+          objStartY: 0,
+          vertexIndex: -1,
+          origPoints: [],
+          hasMoved: false,
+          terrainPoints: [gridPt],
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        bumpRender();
+        return;
+      }
       const placeStampAt = (
         pt: Point2D,
         recordHist: boolean,
         dragDirRad?: number,
         varyFromLastId?: string | null,
-      ): string | null => {
+      ): { chosenId: string; washId?: string } | null => {
         const cur = useDocumentStore.getState();
         const curDoc = cur.getActiveDoc();
         const vaultState = useVaultStore.getState();
-        let chosenId =
-          vaultState.selectedAssetId ||
-          (curDoc.mode === "world"
-            ? "world-atlas/mountains/hero_alpine_massif_peak.png"
-            : "objects/funicular_car_interior.png");
+        let chosenId = resolveActiveStampAssetId(vaultState, curDoc.mode);
         let asset = assetLookup.get(chosenId);
 
         // World Atlas species-aware Multi-Variant Paint-In: cycle strictly within the exact
@@ -6113,6 +11907,14 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           }
         }
 
+        const isLandGroup =
+          !asset?.worldGroup ||
+          (asset.worldGroup !== "maritime" && asset.worldGroup !== "cartography");
+        const onLand =
+          curDoc.mode === "world" && curDoc.world
+            ? isPointOnLand(curDoc.world, pt, curDoc.canvas.widthCells, curDoc.canvas.heightCells)
+            : true;
+
         // World Atlas smart land check: skip open ocean when Avoid Water is ON for land symbols!
         if (
           curDoc.mode === "world" &&
@@ -6120,14 +11922,13 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           cur.worldSymbolAvoidWater &&
           asset?.worldGroup &&
           asset.worldGroup !== "maritime" &&
-          asset.worldGroup !== "cartography"
+          asset.worldGroup !== "cartography" &&
+          !onLand
         ) {
-          if (!isPointOnLand(curDoc.world, pt, curDoc.canvas.widthCells, curDoc.canvas.heightCells)) {
-            if (!cur.stampPaintDrag) {
-              cur.pushToast("Avoid Water is ON — click on land or toggle off in Inspector", "info");
-            }
-            return null;
+          if (!cur.stampPaintDrag) {
+            cur.pushToast("Avoid Water is ON — click on land or toggle off in Inspector", "info");
           }
+          return null;
         }
 
         const jitterScale = cur.stampRandomJitter ? 0.85 + Math.random() * 0.3 : 1;
@@ -6160,25 +11961,54 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           };
         }
 
+        const finalW = Math.max(0.16, wCells);
+        const finalH = Math.max(0.16, hCells);
+        const shouldAutoWash =
+          curDoc.mode === "world" &&
+          Boolean(curDoc.world) &&
+          cur.worldSymbolAutoWash &&
+          isLandGroup &&
+          onLand;
+
+        if (shouldAutoWash && recordHist) {
+          cur.checkpointHistory();
+        }
         cur.addObjectStamp(
           {
             id: `obj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             assetId: chosenId,
             x: pt.x,
             y: pt.y,
-            widthCells: Math.max(0.16, wCells),
-            heightCells: Math.max(0.16, hCells),
+            widthCells: finalW,
+            heightCells: finalH,
             rotationRad: rot,
             flipX,
-            flipY: false,
-            opacity: 1,
-            castsShadow: curDoc.mode === "world" ? true : (asset?.castsShadow ?? true),
+            flipY: cur.stampFlipY,
+            opacity: cur.stampOpacity,
+            castsShadow: cur.stampCastsShadow,
+            blendMode: cur.stampBlendMode !== "normal" ? cur.stampBlendMode : undefined,
             locked: false,
             recolor,
             zOrder: 30,
           },
-          recordHist,
+          shouldAutoWash ? false : recordHist,
         );
+        let washId: string | undefined;
+        if (shouldAutoWash) {
+          washId = `wb-wash-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          cur.addWorldBiomeStroke(
+            buildWorldSymbolAutoWashStroke({
+              id: washId,
+              point: pt,
+              symbolWidthCells: finalW,
+              symbolHeightCells: finalH,
+              asset,
+              opacity: cur.worldSymbolWashOpacity,
+              radiusMult: cur.worldSymbolWashRadiusMult,
+            }),
+            false,
+          );
+        }
         // Advance preview angle automatically for next stamp/paint dab!
         if (cur.stampAutoRotate) {
           if (cur.stampRotateMode === "random") {
@@ -6197,14 +12027,14 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
             cur.setBrushParams({ stampRotationRad: dragDirRad });
           }
         }
-        return chosenId;
+        return { chosenId, washId };
       };
 
       if (st.stampPaintDrag) {
         // Single Undo checkpoint for the entire painted brushstroke!
         st.checkpointHistory();
         // Dab #1 places the currently selected symbol (matching cursor ghost), and subsequent dabs cycle sibling variants!
-        const firstId = placeStampAt(snapped, false);
+        const firstRes = placeStampAt(snapped, false);
         dragRef.current = {
           mode: "stamp_paint",
           startScreenX: e.clientX,
@@ -6218,7 +12048,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           hasMoved: false,
           terrainPoints: [],
           lastStampPt: snapped,
-          lastVariantAssetId: firstId ?? undefined,
+          lastVariantAssetId: firstRes?.chosenId,
+          autoWashStrokeId: firstRes?.washId,
         };
         e.currentTarget.setPointerCapture(e.pointerId);
       } else {
@@ -6303,8 +12134,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         colorHex: st.activeLightColorHex,
         castShadows: st.activeLightCastShadows,
         coneAngleDeg: st.activeLightConeDeg,
-        directionRad: 0,
-        flicker: false,
+        directionRad: st.activeLightDirectionRad,
+        flicker: st.activeLightFlicker,
       });
       dragRef.current = {
         mode: "move",
@@ -6325,16 +12156,47 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     }
 
     if (activeTool === "dm_note") {
-      st.addDmNote({
-        id: `dm-${Date.now()}`,
-        x: snapped.x,
-        y: snapped.y,
-        badge: "NOTE",
-        title: "DM Encounter Note",
-        body: "Double-click or inspect in Properties to edit secret details.",
-        colorHex: "#F59E0B",
-      });
-      st.pushToast("Pinned DM-Only Note", "success");
+      // Clicking an existing DM Note while in DM Note tool selects & drags it cleanly (never stacks duplicates!)
+      const existingPin = hitDmNoteScreen(e.clientX, e.clientY);
+      if (existingPin) {
+        st.setSelection({ kind: "dm_note", layerId: existingPin.layerId, id: existingPin.id });
+        if (st.dmNoteEditorTarget && st.dmNoteEditorTarget.id !== existingPin.id) {
+          st.openDmNoteEditor(null);
+        }
+        dragRef.current = {
+          mode: "move",
+          startScreenX: e.clientX,
+          startScreenY: e.clientY,
+          camStartX: 0,
+          camStartY: 0,
+          objStartX: existingPin.item.x,
+          objStartY: existingPin.item.y,
+          vertexIndex: -1,
+          origPoints: [],
+          hasMoved: false,
+          terrainPoints: [],
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        return;
+      }
+
+      const defMeta = getDmNoteBadgeMeta(st.dmNoteDefaultBadge);
+      const shouldOpenEditor = st.dmNoteAutoOpenEditor && !e.shiftKey;
+      st.addDmNote(
+        {
+          id: `dm-${Date.now()}`,
+          x: snapped.x,
+          y: snapped.y,
+          badge: st.dmNoteDefaultBadge,
+          title: `New ${defMeta.label}`,
+          body: "",
+          colorHex: st.dmNoteDefaultColorHex || defMeta.defaultColorHex,
+        },
+        { openEditor: shouldOpenEditor },
+      );
+      if (!shouldOpenEditor) {
+        st.pushToast(`Pinned DM ${defMeta.label} — double-click to edit`, "success");
+      }
     }
   };
 
@@ -6350,6 +12212,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     }
 
     const needsHoverGhost =
+      Boolean(referenceAlignState) ||
       draftPoints.length > 0 ||
       activeTool === "stamp" ||
       activeTool === "template" ||
@@ -6360,6 +12223,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       activeTool === "roof" ||
       activeTool === "portal" ||
       activeTool === "light" ||
+      activeTool === "dm_note" ||
       activeTool === "world_land" ||
       activeTool === "world_biome" ||
       activeTool === "world_label" ||
@@ -6368,11 +12232,228 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       scheduleHoverGrid(gridPt);
     }
 
+    // Live throttled preview for Magic Coastline Livewire & Magic Trace River Wand
+    if (draftPointsRef.current.length >= 1 && dragRef.current.mode === "none") {
+      const stHover = useDocumentStore.getState();
+      const nowMs = performance.now();
+      const lastCalc = magicHoverPreviewRef.current?.lastMs ?? 0;
+      if (
+        activeTool === "world_land" &&
+        stHover.worldLandTraceMode === "livewire" &&
+        nowMs - lastCalc >= 65
+      ) {
+        const plate = getReferencePixelPlate();
+        if (plate) {
+          const prev = draftPointsRef.current[draftPointsRef.current.length - 1];
+          const prevPx = worldCellToReferencePixel(prev, plate.overlay, plate.width, plate.height);
+          const curPx = worldCellToReferencePixel(gridPt, plate.overlay, plate.width, plate.height);
+          const segPx = traceCoastlineLivewire(plate.rgba, plate.width, plate.height, prevPx, curPx, {
+            maxRoiSide: 280,
+          });
+          magicHoverPreviewRef.current = {
+            kind: "livewire",
+            pts: segPx.map((p) =>
+              referencePixelToWorldCell(p, plate.overlay, plate.width, plate.height),
+            ),
+            lastMs: nowMs,
+          };
+          bumpRender();
+        }
+      } else if (
+        activeTool === "world_river" &&
+        stHover.worldRiverTraceMode === "magic_2click" &&
+        nowMs - lastCalc >= 75
+      ) {
+        const plate = getReferencePixelPlate();
+        if (plate) {
+          const prev = draftPointsRef.current[draftPointsRef.current.length - 1];
+          const prevPx = worldCellToReferencePixel(prev, plate.overlay, plate.width, plate.height);
+          const curPx = worldCellToReferencePixel(gridPt, plate.overlay, plate.width, plate.height);
+          const traced = traceRiverOnRaster(plate.rgba, plate.width, plate.height, prevPx, curPx, {
+            mode: "guided",
+            toleranceDeltaE: stHover.worldRiverMagicTolerance,
+            maxRoiSide: 320,
+          });
+          if (traced && traced.pointsPx.length >= 2) {
+            magicHoverPreviewRef.current = {
+              kind: "magic_river",
+              pts: traced.pointsPx.map((p) =>
+                referencePixelToWorldCell(p, plate.overlay, plate.width, plate.height),
+              ),
+              lastMs: nowMs,
+            };
+            bumpRender();
+          }
+        }
+      }
+    }
+
     const drag = dragRef.current;
     if (drag.mode === "pan") {
       camRef.current.x = drag.camStartX + (e.clientX - drag.startScreenX);
       camRef.current.y = drag.camStartY + (e.clientY - drag.startScreenY);
       bumpRender();
+      return;
+    }
+
+    if (drag.mode === "ref_curtain" && activeReferenceOverlay) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const rawPos =
+        activeReferenceOverlay.curtainAxis === "horizontal"
+          ? sy / Math.max(1, rect.height)
+          : sx / Math.max(1, rect.width);
+      const nextPos = Math.max(0.05, Math.min(0.95, rawPos));
+      drag.hasMoved = true;
+      scheduleDragStoreUpdate(() => {
+        useDocumentStore.getState().updateReferenceOverlay({ curtainPos: nextPos }, false);
+      });
+      bumpRender();
+      return;
+    }
+
+    if (drag.mode === "ref_move" && drag.refStartOverlay) {
+      const dxCells = (e.clientX - drag.startScreenX) / camRef.current.cellPx;
+      const dyCells = (e.clientY - drag.startScreenY) / camRef.current.cellPx;
+      const nextX = drag.refStartOverlay.centerXCells + dxCells;
+      const nextY = drag.refStartOverlay.centerYCells + dyCells;
+      drag.hasMoved = true;
+      scheduleDragStoreUpdate(() => {
+        useDocumentStore
+          .getState()
+          .updateReferenceOverlay({ centerXCells: nextX, centerYCells: nextY }, false);
+      });
+      bumpRender();
+      return;
+    }
+
+    if (drag.mode === "ref_rotate" && drag.refStartOverlay) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const cx = camRef.current.x + drag.refStartOverlay.centerXCells * camRef.current.cellPx;
+      const cy = camRef.current.y + drag.refStartOverlay.centerYCells * camRef.current.cellPx;
+      const curAngle = Math.atan2(sy - cy, sx - cx);
+      const deltaDeg = ((curAngle - (drag.refStartAngleRad ?? curAngle)) * 180) / Math.PI;
+      let nextDeg = drag.refStartOverlay.rotationDeg + deltaDeg;
+      if (e.shiftKey) nextDeg = Math.round(nextDeg / 5) * 5;
+      while (nextDeg > 180) nextDeg -= 360;
+      while (nextDeg <= -180) nextDeg += 360;
+      const roundedDeg = Math.round(nextDeg * 10) / 10;
+      drag.hasMoved = true;
+      scheduleDragStoreUpdate(() => {
+        useDocumentStore.getState().updateReferenceOverlay({ rotationDeg: roundedDeg }, false);
+      });
+      bumpRender();
+      return;
+    }
+
+    if (drag.mode === "ref_scale" && drag.refStartOverlay && activeReferenceOverlay) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const cx = camRef.current.x + drag.refStartOverlay.centerXCells * camRef.current.cellPx;
+      const cy = camRef.current.y + drag.refStartOverlay.centerYCells * camRef.current.cellPx;
+      const keepAspect = activeReferenceOverlay.lockAspect && !e.shiftKey;
+      let nextW: number;
+      let nextH: number;
+      if (keepAspect) {
+        const curDist = Math.max(8, Math.hypot(sx - cx, sy - cy));
+        const ratio = Math.max(0.08, Math.min(8, curDist / Math.max(8, drag.startDistPx ?? 1)));
+        nextW = Math.max(0.5, drag.refStartOverlay.widthCells * ratio);
+        nextH = Math.max(0.5, drag.refStartOverlay.heightCells * ratio);
+      } else {
+        const rad = -((drag.refStartOverlay.rotationDeg || 0) * Math.PI) / 180;
+        const dx = sx - cx;
+        const dy = sy - cy;
+        const lx = Math.abs(dx * Math.cos(rad) - dy * Math.sin(rad));
+        const ly = Math.abs(dx * Math.sin(rad) + dy * Math.cos(rad));
+        nextW = Math.max(0.5, (lx * 2) / camRef.current.cellPx);
+        nextH = Math.max(0.5, (ly * 2) / camRef.current.cellPx);
+      }
+      drag.hasMoved = true;
+      scheduleDragStoreUpdate(() => {
+        useDocumentStore
+          .getState()
+          .updateReferenceOverlay({ widthCells: nextW, heightCells: nextH }, false);
+      });
+      bumpRender();
+      return;
+    }
+
+    // Hover feedback for Split-Curtain Divider & Unlocked Reference Overlay Handles
+    if (drag.mode === "none" && activeReferenceOverlay) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      if (activeReferenceOverlay.displayMode === "curtain") {
+        const overDivider = hitTestCurtainDivider({ x: sx, y: sy }, activeReferenceOverlay, {
+          w: rect.width,
+          h: rect.height,
+        });
+        if (overDivider !== hoveredCurtain) setHoveredCurtain(overDivider);
+        if (overDivider) {
+          const nextCur =
+            activeReferenceOverlay.curtainAxis === "horizontal" ? "ns-resize" : "ew-resize";
+          if (hoverCursor !== nextCur) setHoverCursor(nextCur);
+          return;
+        }
+      } else if (hoveredCurtain) {
+        setHoveredCurtain(false);
+      }
+
+      if (!activeReferenceOverlay.locked && !referenceAlignState) {
+        const hit = hitTestReferenceOverlayHandles(
+          { x: sx, y: sy },
+          activeReferenceOverlay,
+          camRef.current,
+        );
+        if (hit !== hoveredRefHandle) setHoveredRefHandle(hit);
+        if (hit) {
+          const nextCur =
+            hit === "body"
+              ? "grab"
+              : hit === "rotate"
+                ? "crosshair"
+                : hit === "nw" || hit === "se"
+                  ? "nwse-resize"
+                  : "nesw-resize";
+          if (hoverCursor !== nextCur) setHoverCursor(nextCur);
+          return;
+        }
+      } else if (hoveredRefHandle) {
+        setHoveredRefHandle(null);
+      }
+    } else {
+      if (hoveredCurtain) setHoveredCurtain(false);
+      if (hoveredRefHandle) setHoveredRefHandle(null);
+    }
+
+    if (drag.mode === "canvas_edge_resize" && drag.canvasResizeEdge) {
+      const edge = drag.canvasResizeEdge;
+      let rawDelta = 0;
+      if (edge === "top") {
+        rawDelta = Math.round(-gridPt.y);
+      } else if (edge === "bottom") {
+        rawDelta = Math.round(gridPt.y - doc.canvas.heightCells);
+      } else if (edge === "left") {
+        rawDelta = Math.round(-gridPt.x);
+      } else if (edge === "right") {
+        rawDelta = Math.round(gridPt.x - doc.canvas.widthCells);
+      }
+      if (rawDelta !== drag.canvasResizeDelta) {
+        drag.canvasResizeDelta = rawDelta;
+        drag.hasMoved = true;
+        bumpRender();
+      }
+      return;
+    }
+
+    if (canvasEdgeResizeMode && drag.mode === "none") {
+      const edgeHit = hitCanvasResizeEdgeHandle(e.clientX, e.clientY);
+      const nextCur = edgeHit ? edgeHit.cursor : "default";
+      if (hoverCursor !== nextCur) setHoverCursor(nextCur);
       return;
     }
 
@@ -6398,11 +12479,22 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         const effectiveSnap = e.altKey ? "free" : snapMode;
         const step = effectiveSnap === "grid" ? 0.5 : effectiveSnap === "half" ? 0.25 : 0.1;
         nextW = Math.max(1.2, Math.min(24, Math.round(nextW / step) * step));
-        const recordNow = !drag.hasMoved;
+        if (
+          drag.livePreview?.kind === "roof" &&
+          drag.livePreview.widthCells !== undefined &&
+          Math.abs(drag.livePreview.widthCells - nextW) < 1e-4
+        ) {
+          return;
+        }
         drag.hasMoved = true;
-        useDocumentStore
-          .getState()
-          .updateRoof(selection.layerId, selection.id, { widthCells: nextW }, recordNow);
+        drag.livePreview = {
+          kind: "roof",
+          layerId: selection.layerId,
+          id: selection.id,
+          points: selRoof.points.map((p) => ({ ...p })),
+          origPoints: selRoof.points.map((p) => ({ ...p })),
+          widthCells: nextW,
+        };
         bumpRender();
       }
       return;
@@ -6425,12 +12517,32 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         if (curEnt) {
           const target = snapPoint(gridPt, e.altKey ? "free" : snapMode);
           const inserted = insertWallVertexWithCurves(curEnt, drag.wallSegIndex, target);
-          patchCurveEditablePoints(st, selection, inserted.points, inserted.segmentCurves, true);
-          drag.mode = "vertex";
-          drag.vertexIndex = drag.wallSegIndex + 1;
-          drag.origPoints = inserted.points;
-          drag.hasMoved = true;
-          st.pushToast("Added vertex point — Shift+Drag + to curve a section instead");
+          if (selection.kind === "wall" || selection.kind === "path" || selection.kind === "roof") {
+            // Zero-lag transient corner insertion: stays in livePreview at 60 FPS until pointerup!
+            drag.mode = "vertex";
+            drag.vertexIndex = drag.wallSegIndex + 1;
+            drag.origPoints = inserted.points.map((p) => ({ ...p }));
+            drag.hasMoved = true;
+            drag.livePreview = {
+              kind: selection.kind,
+              layerId: selection.layerId,
+              id: selection.id,
+              points: inserted.points,
+              segmentCurves: inserted.segmentCurves,
+              curved: curEnt.curved,
+              origPoints: inserted.points.map((p) => ({ ...p })),
+              activeVertexIndex: drag.wallSegIndex + 1,
+              insertedVertex: true,
+            };
+            bumpRender();
+          } else {
+            patchCurveEditablePoints(st, selection, inserted.points, inserted.segmentCurves, true);
+            drag.mode = "vertex";
+            drag.vertexIndex = drag.wallSegIndex + 1;
+            drag.origPoints = inserted.points;
+            drag.hasMoved = true;
+            st.pushToast("Added vertex point — Shift+Drag + to curve a section instead");
+          }
         }
         return;
       }
@@ -6457,74 +12569,168 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         const midY = (a.y + b.y) * 0.5;
         const rawSag = (gridPt.x - midX) * nx + (gridPt.y - midY) * ny;
         const nextSag = snapWallSegmentSagitta(chord, rawSag, e.shiftKey);
-        const recordNow = !drag.hasMoved;
-        drag.hasMoved = true;
-        drag.wallLastSagitta = nextSag;
-        useDocumentStore
-          .getState()
-          .setEntitySegmentCurve(
-            selection,
-            drag.wallSegIndex,
-            Math.abs(nextSag) >= 0.04 ? nextSag : null,
-            recordNow,
-          );
-        bumpRender();
+        const sagVal =
+          Math.abs(nextSag) >= 0.04 ? Math.round(nextSag * 1000) / 1000 : null;
+        if (selection.kind === "wall" || selection.kind === "path" || selection.kind === "roof") {
+          if (
+            drag.livePreview?.kind === selection.kind &&
+            drag.livePreview.activeSegIndex === drag.wallSegIndex &&
+            drag.livePreview.curveSagitta === sagVal
+          ) {
+            return;
+          }
+          const curEnt = resolveCurveEditableEntity(useDocumentStore.getState().getActiveDoc(), selection);
+          if (curEnt) {
+            const baseCurves = convertLegacyWallCurveToSegments(curEnt);
+            baseCurves[drag.wallSegIndex] = sagVal;
+            const normalized = normalizeWallSegmentCurves(
+              curEnt.points.length,
+              curEnt.closed,
+              baseCurves,
+            );
+            drag.hasMoved = true;
+            drag.wallLastSagitta = nextSag;
+            drag.livePreview = {
+              kind: selection.kind,
+              layerId: selection.layerId,
+              id: selection.id,
+              points: curEnt.points.map((p) => ({ ...p })),
+              segmentCurves: normalized,
+              curved: false,
+              origPoints: curEnt.points.map((p) => ({ ...p })),
+              activeSegIndex: drag.wallSegIndex,
+              curveSagitta: sagVal,
+            };
+            bumpRender();
+          }
+        } else {
+          if (!drag.hasMoved) {
+            useDocumentStore.getState().checkpointHistory();
+            drag.hasMoved = true;
+          }
+          drag.wallLastSagitta = nextSag;
+          const selSnap = selection;
+          const segIdx = drag.wallSegIndex;
+          scheduleDragStoreUpdate(() => {
+            useDocumentStore.getState().setEntitySegmentCurve(selSnap, segIdx, sagVal, false);
+          });
+          bumpRender();
+        }
       }
       return;
     }
 
     if (drag.mode === "vertex" && selection && drag.vertexIndex >= 0) {
+      const distPx = Math.hypot(e.clientX - drag.startScreenX, e.clientY - drag.startScreenY);
+      if (!drag.hasMoved && distPx < 3) return;
       const target = snapPoint(gridPt, e.altKey ? "free" : snapMode);
       const nextPts = drag.origPoints.map((pt, idx) =>
         idx === drag.vertexIndex ? { x: target.x, y: target.y } : { ...pt },
       );
-      const st = useDocumentStore.getState();
-      if (selection.kind === "wall") {
-        st.updateWall(selection.layerId, selection.id, { points: nextPts }, false);
-      } else if (selection.kind === "water") {
-        st.updateWaterRegion(selection.layerId, selection.id, { points: nextPts }, false);
-      } else if (selection.kind === "roof") {
-        st.updateRoof(selection.layerId, selection.id, { points: nextPts }, false);
-      } else if (selection.kind === "world_river") {
-        st.updateWorldRiver(selection.id, { points: nextPts }, false);
-      } else if (selection.kind === "world_trail") {
-        st.updateWorldTrail(selection.id, { points: nextPts }, false);
-      } else if (selection.kind === "world_region") {
-        st.updateWorldRegion(selection.id, { polygon: nextPts }, false);
-      } else if (selection.kind === "path") {
-        st.updatePath(selection.layerId, selection.id, { points: nextPts }, false);
+      if (selection.kind === "wall" || selection.kind === "path" || selection.kind === "roof") {
+        const prev =
+          drag.livePreview &&
+          drag.livePreview.kind === selection.kind &&
+          drag.livePreview.id === selection.id
+            ? drag.livePreview
+            : null;
+        const prevVtx = prev?.points[drag.vertexIndex];
+        if (
+          prevVtx &&
+          Math.abs(prevVtx.x - target.x) < 1e-4 &&
+          Math.abs(prevVtx.y - target.y) < 1e-4
+        ) {
+          return;
+        }
+        drag.hasMoved = true;
+        drag.livePreview = {
+          kind: selection.kind,
+          layerId: selection.layerId,
+          id: selection.id,
+          points: nextPts,
+          ...(prev?.segmentCurves !== undefined ? { segmentCurves: prev.segmentCurves } : {}),
+          ...(prev?.curved !== undefined ? { curved: prev.curved } : {}),
+          origPoints: drag.origPoints,
+          activeVertexIndex: drag.vertexIndex,
+          insertedVertex: prev?.insertedVertex,
+        };
+        bumpRender();
+        return;
       }
+      if (!drag.hasMoved) {
+        useDocumentStore.getState().checkpointHistory();
+        drag.hasMoved = true;
+      }
+      const selSnap = selection;
+      scheduleDragStoreUpdate(() => {
+        const st = useDocumentStore.getState();
+        if (selSnap.kind === "water") {
+          st.updateWaterRegion(selSnap.layerId, selSnap.id, { points: nextPts }, false);
+        } else if (selSnap.kind === "world_river") {
+          st.updateWorldRiver(selSnap.id, { points: nextPts }, false);
+        } else if (selSnap.kind === "world_trail") {
+          st.updateWorldTrail(selSnap.id, { points: nextPts }, false);
+        } else if (selSnap.kind === "world_region") {
+          st.updateWorldRegion(selSnap.id, { polygon: nextPts }, false);
+        }
+      });
       return;
     }
 
     if (drag.mode === "poly_move" && selection && drag.origPoints.length > 0) {
       const distPx = Math.hypot(e.clientX - drag.startScreenX, e.clientY - drag.startScreenY);
       if (!drag.hasMoved && distPx < 5) return;
-      const st = useDocumentStore.getState();
       const dxRaw = (e.clientX - drag.startScreenX) / camRef.current.cellPx;
       const dyRaw = (e.clientY - drag.startScreenY) / camRef.current.cellPx;
       const effectiveSnap = e.altKey ? "free" : snapMode;
       const step = effectiveSnap === "grid" ? 1 : effectiveSnap === "half" ? 0.5 : 0;
       const dx = step > 0 ? Math.round(dxRaw / step) * step : dxRaw;
       const dy = step > 0 ? Math.round(dyRaw / step) * step : dyRaw;
-      const recordNow = !drag.hasMoved;
-      drag.hasMoved = true;
       const nextPts = drag.origPoints.map((pt) => ({ x: pt.x + dx, y: pt.y + dy }));
-      if (selection.kind === "wall") {
-        st.updateWall(selection.layerId, selection.id, { points: nextPts }, recordNow);
-      } else if (selection.kind === "water") {
-        st.updateWaterRegion(selection.layerId, selection.id, { points: nextPts }, recordNow);
-      } else if (selection.kind === "roof") {
-        st.updateRoof(selection.layerId, selection.id, { points: nextPts }, recordNow);
-      } else if (selection.kind === "world_river") {
-        st.updateWorldRiver(selection.id, { points: nextPts }, recordNow);
-      } else if (selection.kind === "world_trail") {
-        st.updateWorldTrail(selection.id, { points: nextPts }, recordNow);
-      } else if (selection.kind === "world_region") {
-        st.updateWorldRegion(selection.id, { polygon: nextPts }, recordNow);
-      } else if (selection.kind === "path") {
-        st.updatePath(selection.layerId, selection.id, { points: nextPts }, recordNow);
+      if (selection.kind === "wall" || selection.kind === "path" || selection.kind === "roof") {
+        const prev =
+          drag.livePreview &&
+          drag.livePreview.kind === selection.kind &&
+          drag.livePreview.id === selection.id
+            ? drag.livePreview
+            : null;
+        if (
+          prev &&
+          Math.abs((prev.dx ?? 0) - dx) < 1e-4 &&
+          Math.abs((prev.dy ?? 0) - dy) < 1e-4
+        ) {
+          return;
+        }
+        drag.hasMoved = true;
+        drag.livePreview = {
+          kind: selection.kind,
+          layerId: selection.layerId,
+          id: selection.id,
+          points: nextPts,
+          origPoints: drag.origPoints,
+          dx,
+          dy,
+        };
+        bumpRender();
+        return;
       }
+      if (!drag.hasMoved) {
+        useDocumentStore.getState().checkpointHistory();
+        drag.hasMoved = true;
+      }
+      const selSnap = selection;
+      scheduleDragStoreUpdate(() => {
+        const st = useDocumentStore.getState();
+        if (selSnap.kind === "water") {
+          st.updateWaterRegion(selSnap.layerId, selSnap.id, { points: nextPts }, false);
+        } else if (selSnap.kind === "world_river") {
+          st.updateWorldRiver(selSnap.id, { points: nextPts }, false);
+        } else if (selSnap.kind === "world_trail") {
+          st.updateWorldTrail(selSnap.id, { points: nextPts }, false);
+        } else if (selSnap.kind === "world_region") {
+          st.updateWorldRegion(selSnap.id, { polygon: nextPts }, false);
+        }
+      });
       return;
     }
 
@@ -6537,10 +12743,26 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       const nextAngle = e.shiftKey
         ? Math.round(rawAngle / (Math.PI / 12)) * (Math.PI / 12)
         : rawAngle;
-      const st = useDocumentStore.getState();
-      const recordNow = !drag.hasMoved;
+      if (
+        drag.livePreview?.kind === "object" &&
+        Math.abs(drag.livePreview.rotationRad - nextAngle) < 1e-4
+      ) {
+        return;
+      }
       drag.hasMoved = true;
-      st.updateObjectStamp(selection.layerId, selection.id, { rotationRad: nextAngle }, recordNow);
+      drag.livePreview = {
+        kind: "object",
+        layerId: selection.layerId,
+        id: selection.id,
+        x: drag.objStartX,
+        y: drag.objStartY,
+        widthCells: drag.origWidth ?? 1,
+        heightCells: drag.origHeight ?? 1,
+        rotationRad: nextAngle,
+        origX: drag.objStartX,
+        origY: drag.objStartY,
+      };
+      bumpRender();
       return;
     }
 
@@ -6550,11 +12772,11 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       const cx = cam.x + drag.objStartX * cam.cellPx;
       const cy = cam.y + drag.objStartY * cam.cellPx;
       const curDistPx = Math.max(8, Math.hypot(e.clientX - rect.left - cx, e.clientY - rect.top - cy));
-      const st = useDocumentStore.getState();
-      const recordNow = !drag.hasMoved;
       drag.hasMoved = true;
       drag.isStretching = e.shiftKey;
-      const minSize = doc.mode === "world" ? 0.16 : 0.35;
+      const minSize = doc.mode === "world" ? 0.1 : 0.12;
+      let nextW: number;
+      let nextH: number;
       if (e.shiftKey) {
         // Free non-uniform stretch in local rotated coordinates (Shift hotkey)
         const dx = e.clientX - rect.left - cx;
@@ -6564,9 +12786,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         const sin = Math.sin(-rot);
         const lx = Math.abs(dx * cos - dy * sin);
         const ly = Math.abs(dx * sin + dy * cos);
-        const nextW = Math.max(minSize, Math.min(24, (lx * 2) / cam.cellPx));
-        const nextH = Math.max(minSize, Math.min(24, (ly * 2) / cam.cellPx));
-        st.updateObjectStamp(selection.layerId, selection.id, { widthCells: nextW, heightCells: nextH }, recordNow);
+        nextW = Math.max(minSize, Math.min(24, (lx * 2) / cam.cellPx));
+        nextH = Math.max(minSize, Math.min(24, (ly * 2) / cam.cellPx));
       } else {
         // Strictly proportional aspect-ratio-locked scaling (uniformly clamped!)
         const origW = Math.max(0.1, drag.origWidth ?? 1);
@@ -6575,10 +12796,96 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         const minRatio = Math.max(minSize / origW, minSize / origH);
         const maxRatio = Math.min(24 / origW, 24 / origH);
         const clampedRatio = Math.max(minRatio, Math.min(maxRatio, rawRatio));
-        const nextW = origW * clampedRatio;
-        const nextH = origH * clampedRatio;
-        st.updateObjectStamp(selection.layerId, selection.id, { widthCells: nextW, heightCells: nextH }, recordNow);
+        nextW = origW * clampedRatio;
+        nextH = origH * clampedRatio;
       }
+      if (
+        drag.livePreview?.kind === "object" &&
+        Math.abs(drag.livePreview.widthCells - nextW) < 1e-4 &&
+        Math.abs(drag.livePreview.heightCells - nextH) < 1e-4
+      ) {
+        return;
+      }
+      drag.livePreview = {
+        kind: "object",
+        layerId: selection.layerId,
+        id: selection.id,
+        x: drag.objStartX,
+        y: drag.objStartY,
+        widthCells: nextW,
+        heightCells: nextH,
+        rotationRad: drag.origRotation ?? 0,
+        origX: drag.objStartX,
+        origY: drag.objStartY,
+      };
+      bumpRender();
+      return;
+    }
+
+    if (drag.mode === "obj_morph" && selection?.kind === "object") {
+      const rect = canvasRef.current!.getBoundingClientRect();
+      const cam = camRef.current;
+      const cx = cam.x + drag.objStartX * cam.cellPx;
+      const cy = cam.y + drag.objStartY * cam.cellPx;
+      const dxPx = e.clientX - rect.left - cx;
+      const dyPx = e.clientY - rect.top - cy;
+      const origW = Math.max(0.1, drag.origWidth ?? 1);
+      const origH = Math.max(0.1, drag.origHeight ?? 1);
+      const rot = drag.origRotation ?? 0;
+      const mode = drag.origMorph?.mode ?? "bend";
+      const axis =
+        drag.origMorph?.axis ?? (origW >= origH ? "x" : "y");
+
+      let nextMorph: ObjectMorph | undefined;
+      let clampedFlag = false;
+      if (Math.hypot(dxPx, dyPx) <= 6) {
+        // Gentle deadzone snaps cleanly back to flat 0%
+        nextMorph = undefined;
+      } else {
+        const cos = Math.cos(-rot);
+        const sin = Math.sin(-rot);
+        const fx = (dxPx * cos - dyPx * sin) / cam.cellPx;
+        const fy = (dxPx * sin + dyPx * cos) / cam.cellPx;
+        const lx = drag.morphFlipX ? -fx : fx;
+        const ly = drag.morphFlipY ? -fy : fy;
+        let rawDx = lx / (origW * 0.5);
+        let rawDy = ly / (origH * 0.5);
+        if (mode === "bend" && e.shiftKey) {
+          if (axis === "x") rawDx = 0;
+          else rawDy = 0;
+        }
+        const clamped = clampObjectMorphOffset(
+          { widthCells: origW, heightCells: origH },
+          mode,
+          axis,
+          rawDx,
+          rawDy,
+        );
+        clampedFlag = clamped.clamped;
+        nextMorph = normalizeObjectMorph({
+          mode,
+          dx: clamped.dx,
+          dy: clamped.dy,
+          ...(mode === "bend" ? { axis } : {}),
+        });
+      }
+
+      drag.hasMoved = true;
+      drag.livePreview = {
+        kind: "object",
+        layerId: selection.layerId,
+        id: selection.id,
+        x: drag.objStartX,
+        y: drag.objStartY,
+        widthCells: origW,
+        heightCells: origH,
+        rotationRad: rot,
+        origX: drag.objStartX,
+        origY: drag.objStartY,
+        morph: nextMorph,
+        morphClamped: clampedFlag,
+      };
+      bumpRender();
       return;
     }
 
@@ -6587,11 +12894,15 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       if (activeSel?.kind === "light") {
         const distCells = Math.hypot(gridPt.x - drag.objStartX, gridPt.y - drag.objStartY);
         const nextRadius = Math.max(1, Math.min(24, Math.round(distCells * 2) / 2));
-        const recordNow = !drag.hasMoved;
-        drag.hasMoved = true;
-        useDocumentStore
-          .getState()
-          .updateLight(activeSel.layerId, activeSel.id, { radiusCells: nextRadius }, recordNow);
+        if (!drag.hasMoved) {
+          useDocumentStore.getState().checkpointHistory();
+          drag.hasMoved = true;
+        }
+        const layerId = activeSel.layerId;
+        const lightId = activeSel.id;
+        scheduleDragStoreUpdate(() => {
+          useDocumentStore.getState().updateLight(layerId, lightId, { radiusCells: nextRadius }, false);
+        });
         bumpRender();
       }
       return;
@@ -6605,11 +12916,16 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           const step = Math.PI / 12; // 15° snap
           ang = Math.round(ang / step) * step;
         }
-        const recordNow = !drag.hasMoved;
-        drag.hasMoved = true;
-        useDocumentStore
-          .getState()
-          .updateLight(activeSel.layerId, activeSel.id, { directionRad: ang }, recordNow);
+        if (!drag.hasMoved) {
+          useDocumentStore.getState().checkpointHistory();
+          drag.hasMoved = true;
+        }
+        const layerId = activeSel.layerId;
+        const lightId = activeSel.id;
+        const targetAng = ang;
+        scheduleDragStoreUpdate(() => {
+          useDocumentStore.getState().updateLight(layerId, lightId, { directionRad: targetAng }, false);
+        });
         bumpRender();
       }
       return;
@@ -6633,11 +12949,16 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           }
           if (coneDeg >= 352) coneDeg = 360;
           coneDeg = Math.max(20, Math.min(360, coneDeg));
-          const recordNow = !drag.hasMoved;
-          drag.hasMoved = true;
-          useDocumentStore
-            .getState()
-            .updateLight(activeSel.layerId, activeSel.id, { coneAngleDeg: coneDeg }, recordNow);
+          if (!drag.hasMoved) {
+            useDocumentStore.getState().checkpointHistory();
+            drag.hasMoved = true;
+          }
+          const layerId = activeSel.layerId;
+          const lightId = activeSel.id;
+          const targetCone = coneDeg;
+          scheduleDragStoreUpdate(() => {
+            useDocumentStore.getState().updateLight(layerId, lightId, { coneAngleDeg: targetCone }, false);
+          });
           bumpRender();
         }
       }
@@ -6655,43 +12976,203 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         { x: drag.objStartX + dx, y: drag.objStartY + dy },
         e.altKey ? "free" : snapMode,
       );
-      const st = useDocumentStore.getState();
-      const recordNow = !drag.hasMoved;
-      drag.hasMoved = true;
+
+      // Zero-Lag 60 FPS Transient Drag Preview for Objects, DM Notes, World Labels & World Pins (0 Zustand writes mid-drag!)
       if (activeSel.kind === "object") {
-        st.updateObjectStamp(activeSel.layerId, activeSel.id, { x: target.x, y: target.y }, recordNow);
-      } else if (activeSel.kind === "light") {
-        st.updateLight(activeSel.layerId, activeSel.id, { x: target.x, y: target.y }, recordNow);
-      } else if (activeSel.kind === "dm_note") {
-        st.updateDmNote(activeSel.layerId, activeSel.id, { x: target.x, y: target.y }, recordNow);
-      } else if (activeSel.kind === "world_label") {
-        st.updateWorldLabel(activeSel.id, { x: target.x, y: target.y }, recordNow);
-      } else if (activeSel.kind === "world_pin") {
-        st.updateWorldSubMapPin(activeSel.id, { x: target.x, y: target.y }, recordNow);
-      } else if (activeSel.kind === "portal") {
-        const allWalls = doc.layers.flatMap((l) => (l.visible ? (l.walls ?? []) : []));
-        const wallSnap = !e.altKey ? findNearestWallSnap(target, allWalls, 1.2) : null;
-        st.updatePortal(
-          activeSel.layerId,
-          activeSel.id,
-          wallSnap
-            ? { x: wallSnap.x, y: wallSnap.y, rotationRad: wallSnap.rotationRad, wallId: wallSnap.wallId }
-            : { x: target.x, y: target.y },
-          recordNow,
-        );
+        const prev = drag.livePreview?.kind === "object" ? drag.livePreview : null;
+        if (prev && Math.abs(prev.x - target.x) < 1e-4 && Math.abs(prev.y - target.y) < 1e-4) {
+          return;
+        }
+        let w = prev?.widthCells;
+        let h = prev?.heightCells;
+        let rot = prev?.rotationRad;
+        if (w === undefined || h === undefined || rot === undefined) {
+          const srcObj = useDocumentStore
+            .getState()
+            .getActiveDoc()
+            .layers.find((l) => l.id === activeSel.layerId)
+            ?.objects?.find((o) => o.id === activeSel.id);
+          if (!srcObj) return;
+          w = srcObj.widthCells;
+          h = srcObj.heightCells;
+          rot = srcObj.rotationRad;
+        }
+        drag.hasMoved = true;
+        drag.livePreview = {
+          kind: "object",
+          layerId: activeSel.layerId,
+          id: activeSel.id,
+          x: target.x,
+          y: target.y,
+          widthCells: w,
+          heightCells: h,
+          rotationRad: rot,
+          origX: drag.objStartX,
+          origY: drag.objStartY,
+        };
+        bumpRender();
+        return;
       }
+      if (activeSel.kind === "dm_note") {
+        const prev = drag.livePreview?.kind === "dm_note" ? drag.livePreview : null;
+        if (prev && Math.abs(prev.x - target.x) < 1e-4 && Math.abs(prev.y - target.y) < 1e-4) {
+          return;
+        }
+        drag.hasMoved = true;
+        drag.livePreview = {
+          kind: "dm_note",
+          layerId: activeSel.layerId,
+          id: activeSel.id,
+          x: target.x,
+          y: target.y,
+          origX: drag.objStartX,
+          origY: drag.objStartY,
+        };
+        bumpRender();
+        return;
+      }
+      if (activeSel.kind === "world_label") {
+        const prev = drag.livePreview?.kind === "world_label" ? drag.livePreview : null;
+        if (prev && Math.abs(prev.x - target.x) < 1e-4 && Math.abs(prev.y - target.y) < 1e-4) {
+          return;
+        }
+        drag.hasMoved = true;
+        drag.livePreview = {
+          kind: "world_label",
+          id: activeSel.id,
+          x: target.x,
+          y: target.y,
+          origX: drag.objStartX,
+          origY: drag.objStartY,
+        };
+        bumpRender();
+        return;
+      }
+      if (activeSel.kind === "world_pin") {
+        const prev = drag.livePreview?.kind === "world_pin" ? drag.livePreview : null;
+        if (prev && Math.abs(prev.x - target.x) < 1e-4 && Math.abs(prev.y - target.y) < 1e-4) {
+          return;
+        }
+        drag.hasMoved = true;
+        drag.livePreview = {
+          kind: "world_pin",
+          id: activeSel.id,
+          x: target.x,
+          y: target.y,
+          origX: drag.objStartX,
+          origY: drag.objStartY,
+        };
+        bumpRender();
+        return;
+      }
+
+      // Live lighting / wall-carving portal drags: rAF-coalesced to <= 60 Hz so 1000 Hz mice never queue lag!
+      if (!drag.hasMoved) {
+        useDocumentStore.getState().checkpointHistory();
+        drag.hasMoved = true;
+      }
+      const selSnap = activeSel;
+      const altHeld = e.altKey;
+      scheduleDragStoreUpdate(() => {
+        const st = useDocumentStore.getState();
+        if (selSnap.kind === "light") {
+          st.updateLight(selSnap.layerId, selSnap.id, { x: target.x, y: target.y }, false);
+        } else if (selSnap.kind === "portal") {
+          const curDoc = st.getActiveDoc();
+          const allWalls = curDoc.layers.flatMap((l) => (l.visible ? (l.walls ?? []) : []));
+          const wallSnap = !altHeld ? findNearestWallSnap(target, allWalls, 1.2) : null;
+          st.updatePortal(
+            selSnap.layerId,
+            selSnap.id,
+            wallSnap
+              ? { x: wallSnap.x, y: wallSnap.y, rotationRad: wallSnap.rotationRad, wallId: wallSnap.wallId }
+              : { x: target.x, y: target.y, wallId: undefined },
+            false,
+          );
+        }
+      });
       return;
     }
 
-    // Dynamic hover cursor & tooltip feedback over Light Nodes, Light Handles, Object Handles & Vertex Handles
+    if (drag.mode === "world_label_rotate" && selection?.kind === "world_label" && doc.world) {
+      const rect = canvasRef.current!.getBoundingClientRect();
+      const cam = camRef.current;
+      const ax = cam.x + drag.objStartX * cam.cellPx;
+      const ay = cam.y + drag.objStartY * cam.cellPx;
+      const curAngle = Math.atan2(e.clientY - rect.top - ay, e.clientX - rect.left - ax);
+      const startAngle = drag.groupStartAngleRad ?? -Math.PI / 2;
+      const deltaDeg = ((curAngle - startAngle) * 180) / Math.PI;
+      let nextDeg = (drag.origRotation ?? 0) + deltaDeg;
+      if (e.shiftKey) {
+        nextDeg = Math.round(nextDeg / 15) * 15;
+      } else {
+        nextDeg = Math.round(nextDeg * 2) / 2;
+      }
+      while (nextDeg > 180) nextDeg -= 360;
+      while (nextDeg < -180) nextDeg += 360;
+      drag.hasMoved = true;
+      drag.livePreview = {
+        kind: "world_label",
+        id: selection.id,
+        x: drag.objStartX,
+        y: drag.objStartY,
+        origX: drag.objStartX,
+        origY: drag.objStartY,
+        rotationDeg: nextDeg,
+        origRotationDeg: drag.origRotation ?? 0,
+      };
+      bumpRender();
+      return;
+    }
+
+    // Dynamic hover cursor & tooltip feedback over DM Notes, Light Nodes, Light Handles, World Labels, Object Handles & Vertex Handles
     if (drag.mode === "none") {
       let nextCur: string | null = null;
       let nextHoverLt: string | null = null;
+      let nextHoverDm: { layerId: string; id: string } | null = null;
+      let nextHoverWorldLbl: { layerId: string; id: string } | null = null;
+      let nextHoverLblHandle: null | "rotate" | "edit" = null;
       let nextHoverHandle: null | "aim" | "radius" | "cone_left" | "cone_right" | "cone_omni" =
         null;
       let nextHoverEntHandle: null | "slide" | "width_l" | "width_r" | "fade" = null;
 
-      if (selection?.kind === "cave_entrance") {
+      if (
+        doc.mode === "world" &&
+        doc.world &&
+        (activeTool === "select" || activeTool === "world_label")
+      ) {
+        const lh = hitSelectedWorldLabelHandle(e.clientX, e.clientY);
+        if (lh) {
+          nextHoverLblHandle = lh.kind;
+          nextCur = lh.kind === "rotate" ? "grab" : "pointer";
+        }
+      }
+
+      if (!nextCur && dmViewMode && (activeTool === "select" || activeTool === "dm_note")) {
+        const hitDm = hitDmNoteScreen(e.clientX, e.clientY);
+        if (hitDm) {
+          nextHoverDm = { layerId: hitDm.layerId, id: hitDm.id };
+          nextCur = "grab";
+        }
+      }
+
+      if (
+        !nextCur &&
+        doc.mode === "world" &&
+        doc.world &&
+        ((activeTool === "world_label" && !e.altKey && !worldLabelStampOnly) ||
+          (activeTool === "select" &&
+            (useDocumentStore.getState().worldSelectFilter === "all" ||
+              useDocumentStore.getState().worldSelectFilter === "world_label")))
+      ) {
+        const hitLblRes = hitTestWorldLabelForTool(gridPt);
+        if (hitLblRes?.status === "hit") {
+          nextHoverWorldLbl = { layerId: hitLblRes.layerId, id: hitLblRes.id };
+          nextCur = "move";
+        }
+      }
+
+      if (!nextCur && selection?.kind === "cave_entrance") {
         const eh = hitSelectedEntranceHandle(e.clientX, e.clientY);
         if (eh) {
           nextHoverEntHandle = eh.handleId;
@@ -6716,46 +13197,57 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       if (!nextCur && activeTool === "select") {
         const oh = hitSelectedObjectHandle(e.clientX, e.clientY);
         if (oh) {
-          nextCur = oh.kind === "rotate" ? "grab" : oh.cursor;
+          nextCur = oh.kind === "rotate" ? "grab" : oh.kind === "morph" ? "move" : oh.cursor;
         } else {
-          const rwh = hitSelectedRoofWidthHandle(e.clientX, e.clientY);
-          if (rwh) {
-            nextCur = "ew-resize";
+          const gh = hitMultiSelectedGroupHandle(e.clientX, e.clientY);
+          if (gh?.kind === "rotate") {
+            nextCur = "grab";
+          } else if (gh?.kind === "scale") {
+            nextCur = gh.cursor;
+          } else if (gh?.kind === "interior") {
+            nextCur = "move";
           } else {
-            const ph = hitSelectedPolyHandle(e.clientX, e.clientY);
-            if (ph) nextCur = "pointer";
+            const rwh = hitSelectedRoofWidthHandle(e.clientX, e.clientY);
+            if (rwh) {
+              nextCur = "ew-resize";
+            } else {
+              const ph = hitSelectedPolyHandle(e.clientX, e.clientY);
+              if (ph) nextCur = "pointer";
+            }
           }
         }
       }
 
       if (hoverCursor !== nextCur) setHoverCursor(nextCur);
       if (hoveredLightId !== nextHoverLt) setHoveredLightId(nextHoverLt);
+      if (
+        hoveredDmNote?.id !== nextHoverDm?.id ||
+        hoveredDmNote?.layerId !== nextHoverDm?.layerId
+      ) {
+        setHoveredDmNote(nextHoverDm);
+      }
+      if (
+        hoveredWorldLabel?.id !== nextHoverWorldLbl?.id ||
+        hoveredWorldLabel?.layerId !== nextHoverWorldLbl?.layerId
+      ) {
+        setHoveredWorldLabel(nextHoverWorldLbl);
+      }
+      if (hoveredLabelHandle !== nextHoverLblHandle) setHoveredLabelHandle(nextHoverLblHandle);
       if (hoveredLightHandle !== nextHoverHandle) setHoveredLightHandle(nextHoverHandle);
       if (hoveredEntranceHandle !== nextHoverEntHandle) setHoveredEntranceHandle(nextHoverEntHandle);
-    } else if (hoverCursor !== null) {
-      setHoverCursor(null);
+    } else {
+      if (hoverCursor !== null) setHoverCursor(null);
+      if (hoveredDmNote !== null) setHoveredDmNote(null);
+      if (hoveredWorldLabel !== null) setHoveredWorldLabel(null);
+      if (hoveredLabelHandle !== null) setHoveredLabelHandle(null);
     }
 
     if (drag.mode === "world_land") {
       const last = drag.terrainPoints[drag.terrainPoints.length - 1];
-      if (!last || Math.hypot(gridPt.x - last.x, gridPt.y - last.y) > 0.22) {
+      const minSpacing = Math.min(0.16, Math.max(0.05, worldLandRadiusCells * 0.35));
+      if (!last || Math.hypot(gridPt.x - last.x, gridPt.y - last.y) > minSpacing) {
         drag.terrainPoints.push(gridPt);
-        const now = performance.now();
-        if (now - (drag.lastWaterSculptMs ?? 0) >= 48) {
-          const fromIdx = drag.lastWaterSentIdx ?? 0;
-          const newPts = drag.terrainPoints.slice(fromIdx);
-          if (newPts.length > 0) {
-            drag.lastWaterSentIdx = drag.terrainPoints.length;
-            drag.lastWaterSculptMs = now;
-            const stNow = useDocumentStore.getState();
-            const modeOverride: WorldLandBrushMode = drag.caveEraseHold
-              ? stNow.worldLandMode === "raise"
-                ? "lower"
-                : "raise"
-              : stNow.worldLandMode;
-            stNow.sculptWorldLand(newPts, modeOverride, false);
-          }
-        }
+        drag.hasMoved = true;
         bumpRender();
       }
       return;
@@ -6767,6 +13259,196 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         drag.terrainPoints.push(gridPt);
         bumpRender();
       }
+      return;
+    }
+
+    if (drag.mode === "world_biome_erase") {
+      const last = drag.terrainPoints[drag.terrainPoints.length - 1];
+      if (!last || Math.hypot(gridPt.x - last.x, gridPt.y - last.y) > 0.22) {
+        drag.terrainPoints.push(gridPt);
+        const now = performance.now();
+        if (now - (drag.lastBiomeEraseMs ?? 0) >= 36) {
+          const fromIdx = drag.lastBiomeEraseIdx ?? 0;
+          const stNow = useDocumentStore.getState();
+          for (let i = fromIdx; i < drag.terrainPoints.length; i++) {
+            stNow.eraseWorldBiomesInRadius(
+              drag.terrainPoints[i],
+              stNow.worldBiomeRadiusCells,
+              stNow.worldBiomeTarget,
+              false,
+            );
+          }
+          drag.lastBiomeEraseIdx = drag.terrainPoints.length;
+          drag.lastBiomeEraseMs = now;
+          triggerPaintBurst();
+        }
+        bumpRender();
+      }
+      return;
+    }
+
+    if (drag.mode === "stamp_erase") {
+      const last = drag.terrainPoints[drag.terrainPoints.length - 1];
+      if (!last || Math.hypot(gridPt.x - last.x, gridPt.y - last.y) > 0.2) {
+        drag.terrainPoints.push(gridPt);
+        const stNow = useDocumentStore.getState();
+        stNow.eraseWorldSymbolsInRadius(
+          gridPt,
+          stNow.stampEraseRadiusCells,
+          stNow.stampEraseFilter,
+          resolveActiveStampAssetId(useVaultStore.getState(), "world"),
+          false,
+        );
+        bumpRender();
+      }
+      return;
+    }
+
+    if (drag.mode === "marquee_select") {
+      drag.rectEnd = gridPt;
+      bumpRender();
+      return;
+    }
+
+    if (drag.mode === "multi_move") {
+      const distPx = Math.hypot(e.clientX - drag.startScreenX, e.clientY - drag.startScreenY);
+      if (!drag.hasMoved && distPx < 3) return;
+      const dxRaw = (e.clientX - drag.startScreenX) / camRef.current.cellPx;
+      const dyRaw = (e.clientY - drag.startScreenY) / camRef.current.cellPx;
+      const effectiveSnap = e.altKey ? "free" : snapMode;
+      const step = effectiveSnap === "grid" ? 1 : effectiveSnap === "half" ? 0.5 : 0;
+      const dx = step > 0 ? Math.round(dxRaw / step) * step : dxRaw;
+      const dy = step > 0 ? Math.round(dyRaw / step) * step : dyRaw;
+      const prev = drag.livePreview?.kind === "multi_objects" ? drag.livePreview : null;
+      if (prev && Math.abs(prev.dx - dx) < 1e-4 && Math.abs(prev.dy - dy) < 1e-4) {
+        return;
+      }
+      const items = prev ? prev.items : useDocumentStore.getState().multiSelectedObjects;
+      if (items.length === 0) return;
+      drag.hasMoved = true;
+      drag.livePreview = {
+        kind: "multi_objects",
+        items,
+        dx,
+        dy,
+        pivotX: 0,
+        pivotY: 0,
+        deltaRad: 0,
+        scale: 1,
+        scaleProps: false,
+        rotateMode: "group",
+      };
+      bumpRender();
+      return;
+    }
+
+    if (drag.mode === "world_multi_move") {
+      const distPx = Math.hypot(e.clientX - drag.startScreenX, e.clientY - drag.startScreenY);
+      if (!drag.hasMoved && distPx < 3) return;
+      const prevPt = drag.multiLastPt ?? gridPt;
+      const dx = gridPt.x - prevPt.x;
+      const dy = gridPt.y - prevPt.y;
+      if (Math.abs(dx) < 1e-4 && Math.abs(dy) < 1e-4) return;
+      const stMove = useDocumentStore.getState();
+      if (!drag.hasMoved) {
+        stMove.checkpointHistory();
+        drag.hasMoved = true;
+      }
+      stMove.bulkMoveSelectedWorldEntities(dx, dy, false);
+      drag.multiLastPt = gridPt;
+      bumpRender();
+      return;
+    }
+
+    if (drag.mode === "multi_rotate" && drag.groupStartBounds) {
+      const rect = canvasRef.current!.getBoundingClientRect();
+      const cam = camRef.current;
+      const b = drag.groupStartBounds;
+      const cxScr = cam.x + b.cx * cam.cellPx;
+      const cyScr = cam.y + b.cy * cam.cellPx;
+      const curAngle = Math.atan2(e.clientY - rect.top - cyScr, e.clientX - rect.left - cxScr);
+      let rawDelta = curAngle - (drag.groupStartAngleRad ?? -Math.PI / 2);
+      // Normalize angle delta to [-PI, PI]
+      while (rawDelta > Math.PI) rawDelta -= Math.PI * 2;
+      while (rawDelta < -Math.PI) rawDelta += Math.PI * 2;
+      const deltaRad = e.shiftKey
+        ? Math.round(rawDelta / (Math.PI / 12)) * (Math.PI / 12)
+        : rawDelta;
+      const prev = drag.livePreview?.kind === "multi_objects" ? drag.livePreview : null;
+      if (prev && Math.abs(prev.deltaRad - deltaRad) < 1e-4) {
+        return;
+      }
+      const items = prev ? prev.items : useDocumentStore.getState().multiSelectedObjects;
+      if (items.length < 2) return;
+      drag.hasMoved = true;
+      drag.livePreview = {
+        kind: "multi_objects",
+        items,
+        dx: 0,
+        dy: 0,
+        pivotX: b.cx,
+        pivotY: b.cy,
+        deltaRad,
+        scale: 1,
+        scaleProps: false,
+        rotateMode: "group",
+        origBounds: b,
+      };
+      bumpRender();
+      return;
+    }
+
+    if (drag.mode === "multi_scale" && drag.groupStartBounds && drag.groupScaleAnchor) {
+      const b = drag.groupStartBounds;
+      const pivot = e.altKey ? { x: b.cx, y: b.cy } : drag.groupScaleAnchor;
+      const cornerStart: Point2D =
+        drag.groupScaleCorner === "nw"
+          ? { x: b.minX, y: b.minY }
+          : drag.groupScaleCorner === "ne"
+            ? { x: b.maxX, y: b.minY }
+            : drag.groupScaleCorner === "se"
+              ? { x: b.maxX, y: b.maxY }
+              : { x: b.minX, y: b.maxY };
+      const startDist = Math.max(0.12, Math.hypot(cornerStart.x - pivot.x, cornerStart.y - pivot.y));
+      const curDist = Math.max(0.05, Math.hypot(gridPt.x - pivot.x, gridPt.y - pivot.y));
+      const rawScale = curDist / startDist;
+      const scaleProps = !e.shiftKey;
+      const prev = drag.livePreview?.kind === "multi_objects" ? drag.livePreview : null;
+      const items = prev ? prev.items : useDocumentStore.getState().multiSelectedObjects;
+      if (items.length < 2) return;
+      const resolved = resolveMultiSelectedObjects(doc, items);
+      const minSize = doc.mode === "world" ? 0.1 : 0.12;
+      const safeScale = computeSafeGroupScale(
+        resolved.map((r) => r.obj),
+        rawScale,
+        minSize,
+        24,
+        scaleProps,
+      );
+      if (
+        prev &&
+        Math.abs(prev.scale - safeScale) < 1e-4 &&
+        prev.scaleProps === scaleProps &&
+        Math.abs(prev.pivotX - pivot.x) < 1e-4 &&
+        Math.abs(prev.pivotY - pivot.y) < 1e-4
+      ) {
+        return;
+      }
+      drag.hasMoved = true;
+      drag.livePreview = {
+        kind: "multi_objects",
+        items,
+        dx: 0,
+        dy: 0,
+        pivotX: pivot.x,
+        pivotY: pivot.y,
+        deltaRad: 0,
+        scale: safeScale,
+        scaleProps,
+        rotateMode: "group",
+        origBounds: b,
+      };
+      bumpRender();
       return;
     }
 
@@ -6961,11 +13643,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           targetPt.x - drag.lastStampPt.x,
         );
         const vaultState = useVaultStore.getState();
-        let chosenId =
-          vaultState.selectedAssetId ||
-          (curDoc.mode === "world"
-            ? "world-atlas/mountains/hero_alpine_massif_peak.png"
-            : "objects/funicular_car_interior.png");
+        let chosenId = resolveActiveStampAssetId(vaultState, curDoc.mode);
         let asset = assetLookup.get(chosenId);
 
         // Species-aware non-repeating sibling cycling across the exact tree/mountain/settlement family!
@@ -7026,25 +13704,57 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           };
         }
 
+        const finalW = Math.max(0.16, wCells);
+        const finalH = Math.max(0.16, hCells);
         cur.addObjectStamp(
           {
             id: `obj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             assetId: chosenId,
             x: targetPt.x,
             y: targetPt.y,
-            widthCells: Math.max(0.16, wCells),
-            heightCells: Math.max(0.16, hCells),
+            widthCells: finalW,
+            heightCells: finalH,
             rotationRad: rot,
             flipX,
-            flipY: false,
-            opacity: 1,
-            castsShadow: curDoc.mode === "world" ? true : (asset?.castsShadow ?? true),
+            flipY: cur.stampFlipY,
+            opacity: cur.stampOpacity,
+            castsShadow: cur.stampCastsShadow,
+            blendMode: cur.stampBlendMode !== "normal" ? cur.stampBlendMode : undefined,
             locked: false,
             recolor,
             zOrder: 30,
           },
           false,
         );
+        const isLandGroup =
+          !asset?.worldGroup ||
+          (asset.worldGroup !== "maritime" && asset.worldGroup !== "cartography");
+        if (
+          curDoc.mode === "world" &&
+          curDoc.world &&
+          cur.worldSymbolAutoWash &&
+          isLandGroup &&
+          isPointOnLand(curDoc.world, targetPt, curDoc.canvas.widthCells, curDoc.canvas.heightCells)
+        ) {
+          if (drag.autoWashStrokeId) {
+            cur.appendWorldBiomeStrokePoint(drag.autoWashStrokeId, targetPt);
+          } else {
+            const washId = `wb-wash-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+            cur.addWorldBiomeStroke(
+              buildWorldSymbolAutoWashStroke({
+                id: washId,
+                point: targetPt,
+                symbolWidthCells: finalW,
+                symbolHeightCells: finalH,
+                asset,
+                opacity: cur.worldSymbolWashOpacity,
+                radiusMult: cur.worldSymbolWashRadiusMult,
+              }),
+              false,
+            );
+            drag.autoWashStrokeId = washId;
+          }
+        }
         if (cur.stampAutoRotate) {
           if (cur.stampRotateMode === "random") {
             const spreadRad = (cur.stampRotateSpreadDeg * Math.PI) / 180;
@@ -7069,55 +13779,344 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     }
 
     if (drag.mode === "measure" && measurePts) {
-      setMeasurePts({ a: measurePts.a, b: snapPoint(gridPt, snapMode) });
+      const nextPt = snapPoint(gridPt, snapMode);
+      setMeasurePts({ a: measurePts.a, b: nextPt });
+      const stMeas = useDocumentStore.getState();
+      if (doc.mode !== "world" && stMeas.tacticalMeasureShape !== "line") {
+        stMeas.setBrushParams({ tacticalAoETarget: nextPt });
+      }
     }
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e?: React.PointerEvent<HTMLCanvasElement>) => {
+    flushPendingStoreDrag();
     const drag = dragRef.current;
+    const lp = drag.livePreview;
+    const hadMoved = drag.hasMoved;
+    if (lp && hadMoved) {
+      // Clear transient drag state BEFORE committing to Zustand so the very first post-drop
+      // paint immediately clears HUD pills, restores backdrop exclusions, and settles shadows!
+      drag.livePreview = undefined;
+      drag.mode = "none";
+      drag.hasMoved = false;
+      drag.wallSegIndex = undefined;
+      drag.wallEdgeA = undefined;
+      drag.wallEdgeB = undefined;
+      drag.wallLastSagitta = undefined;
+      drag.groupStartBounds = undefined;
+      drag.groupScaleAnchor = undefined;
+      drag.groupScaleCorner = undefined;
+      drag.groupStartAngleRad = undefined;
+      const st = useDocumentStore.getState();
+      if (lp.kind === "object") {
+        const hasMorphPatch = "morph" in lp;
+        const nextMorph = hasMorphPatch ? normalizeObjectMorph(lp.morph) : undefined;
+        st.updateObjectStamp(
+          lp.layerId,
+          lp.id,
+          {
+            x: lp.x,
+            y: lp.y,
+            widthCells: lp.widthCells,
+            heightCells: lp.heightCells,
+            rotationRad: lp.rotationRad,
+            ...(hasMorphPatch ? { morph: nextMorph } : {}),
+          },
+          true,
+        );
+        if (hasMorphPatch && !nextMorph) {
+          st.setActiveMorphObjectId(null);
+        }
+      } else if (lp.kind === "multi_objects") {
+        if (Math.abs(lp.deltaRad) > 1e-4 || Math.abs(lp.scale - 1) > 1e-4) {
+          st.bulkTransformSelectedObjects(lp, true);
+        } else if (Math.abs(lp.dx) > 1e-4 || Math.abs(lp.dy) > 1e-4) {
+          st.bulkMoveSelectedObjects(lp.dx, lp.dy, true);
+        }
+      } else if (lp.kind === "dm_note") {
+        st.updateDmNote(lp.layerId, lp.id, { x: lp.x, y: lp.y }, true);
+      } else if (lp.kind === "world_label") {
+        const patch: Partial<WorldLabel> = {};
+        if (Math.abs(lp.x - lp.origX) > 1e-4 || Math.abs(lp.y - lp.origY) > 1e-4) {
+          patch.x = lp.x;
+          patch.y = lp.y;
+        }
+        if (lp.rotationDeg !== undefined && lp.rotationDeg !== lp.origRotationDeg) {
+          patch.rotationDeg = lp.rotationDeg;
+        }
+        if (Object.keys(patch).length > 0) {
+          st.updateWorldLabel(lp.id, patch, true);
+        }
+      } else if (lp.kind === "world_pin") {
+        st.updateWorldSubMapPin(lp.id, { x: lp.x, y: lp.y }, true);
+      } else if (lp.kind === "wall" || lp.kind === "path" || lp.kind === "roof") {
+        if (lp.activeSegIndex !== undefined && lp.curveSagitta !== undefined) {
+          st.setEntitySegmentCurve(
+            { kind: lp.kind, layerId: lp.layerId, id: lp.id },
+            lp.activeSegIndex,
+            lp.curveSagitta,
+            true,
+          );
+        } else if (lp.kind === "wall") {
+          st.updateWall(
+            lp.layerId,
+            lp.id,
+            {
+              points: lp.points,
+              ...(lp.segmentCurves !== undefined ? { segmentCurves: lp.segmentCurves } : {}),
+              ...(lp.curved !== undefined ? { curved: lp.curved } : {}),
+            },
+            true,
+          );
+        } else if (lp.kind === "path") {
+          st.updatePath(
+            lp.layerId,
+            lp.id,
+            {
+              points: lp.points,
+              ...(lp.segmentCurves !== undefined ? { segmentCurves: lp.segmentCurves } : {}),
+              ...(lp.curved !== undefined ? { curved: lp.curved } : {}),
+            },
+            true,
+          );
+        } else if (lp.kind === "roof") {
+          st.updateRoof(
+            lp.layerId,
+            lp.id,
+            {
+              points: lp.points,
+              ...(lp.segmentCurves !== undefined ? { segmentCurves: lp.segmentCurves } : {}),
+              ...(lp.curved !== undefined ? { curved: lp.curved } : {}),
+              ...(lp.widthCells !== undefined ? { widthCells: lp.widthCells } : {}),
+            },
+            true,
+          );
+        }
+        if (lp.insertedVertex) {
+          st.pushToast("Added vertex point — Shift+Drag + to curve a section instead");
+        }
+      }
+      drag.livePreview = undefined;
+    }
     if (drag.mode === "world_land" && drag.terrainPoints.length > 0) {
-      const fromIdx = drag.lastWaterSentIdx ?? 0;
-      const remaining = drag.terrainPoints.slice(fromIdx);
-      if (remaining.length > 0) {
-        const stNow = useDocumentStore.getState();
-        const modeOverride: WorldLandBrushMode = drag.caveEraseHold
-          ? stNow.worldLandMode === "raise"
-            ? "lower"
-            : "raise"
-          : stNow.worldLandMode;
-        stNow.sculptWorldLand(remaining, modeOverride, false);
+      if (drag.liveWorldSculpt) {
+        commitActiveLiveWorldSculpt();
+      } else {
+        const fromIdx = drag.lastWaterSentIdx ?? 0;
+        const remaining = drag.terrainPoints.slice(fromIdx);
+        if (remaining.length > 0) {
+          const stNow = useDocumentStore.getState();
+          const modeOverride: WorldLandBrushMode = drag.caveEraseHold
+            ? stNow.worldLandMode === "raise"
+              ? "lower"
+              : "raise"
+            : stNow.worldLandMode;
+          stNow.sculptWorldLand(remaining, modeOverride, false);
+        }
       }
     } else if (drag.mode === "world_biome" && drag.terrainPoints.length > 0) {
       const st = useDocumentStore.getState();
+      const isBlend = Boolean(st.worldBiomeBlendSmudge && drag.worldBiomeSampledHex);
+      triggerPaintBurst();
       st.addWorldBiomeStroke({
         id: `wb-${Date.now()}`,
         points: [...drag.terrainPoints],
         radiusCells: st.worldBiomeRadiusCells,
-        colorHex: st.worldBiomeColorHex,
-        opacity: st.worldBiomeOpacity,
-        softness: st.worldBiomeSoftness,
-        roughness: st.worldBiomeRoughness,
-        seed: Math.floor(Math.random() * 99999),
+        colorHex: isBlend ? drag.worldBiomeSampledHex! : st.worldBiomeColorHex,
+        opacity: isBlend ? Math.min(0.28, st.worldBiomeOpacity * 0.45) : st.worldBiomeOpacity,
+        softness: isBlend ? 0.96 : st.worldBiomeSoftness,
+        roughness: isBlend ? 0.45 : st.worldBiomeRoughness,
+        seed: drag.worldBiomeSeed ?? Math.floor(Math.random() * 99999),
         target: st.worldBiomeTarget,
-        pattern: st.worldBiomePattern,
+        pattern: isBlend ? "watercolor_cloud" : st.worldBiomePattern,
+        blendMode: isBlend ? "watercolor" : st.worldBiomeBlendMode,
+        patternScale: st.worldBiomePatternScale,
+        edgeNoise: isBlend ? 0.82 : st.worldBiomeEdgeNoise,
       });
+      drag.worldBiomeSampledHex = undefined;
+      drag.worldBiomeSeed = undefined;
+      drag.worldBiomeLastPreviewIdx = 0;
+    } else if (drag.mode === "world_biome_erase" && drag.terrainPoints.length > 0) {
+      const fromIdx = drag.lastBiomeEraseIdx ?? 0;
+      if (fromIdx < drag.terrainPoints.length) {
+        const stNow = useDocumentStore.getState();
+        for (let i = fromIdx; i < drag.terrainPoints.length; i++) {
+          stNow.eraseWorldBiomesInRadius(
+            drag.terrainPoints[i],
+            stNow.worldBiomeRadiusCells,
+            stNow.worldBiomeTarget,
+            false,
+          );
+        }
+      }
+      drag.lastBiomeEraseIdx = 0;
+      triggerPaintBurst();
+    } else if (drag.mode === "marquee_select" && drag.rectStart && drag.rectEnd) {
+      const x0 = Math.min(drag.rectStart.x, drag.rectEnd.x);
+      const x1 = Math.max(drag.rectStart.x, drag.rectEnd.x);
+      const y0 = Math.min(drag.rectStart.y, drag.rectEnd.y);
+      const y1 = Math.max(drag.rectStart.y, drag.rectEnd.y);
+      const scrDragPx = Math.hypot(
+        (x1 - x0) * camRef.current.cellPx,
+        (y1 - y0) * camRef.current.cellPx,
+      );
+      if (x1 - x0 >= 0.15 || y1 - y0 >= 0.15 || scrDragPx >= 8) {
+        const st = useDocumentStore.getState();
+        const curDoc = st.getActiveDoc();
+        const isWorldDoc = curDoc.mode === "world";
+        const activeFilterNow = isWorldDoc ? st.worldSelectFilter : st.battlemapSelectFilter;
+        const isWorldEntityFilter = isWorldDoc && isMultiWorldEntityKind(activeFilterNow);
+        const allowsObjects = activeFilterNow === "all" || activeFilterNow === "object";
+        const restrictFloor = !isWorldDoc && (st.isolateActiveFloor || st.lockLowerFloors);
+        const hitMode: MarqueeHitMode = (e?.altKey ?? altDown) ? "contain" : "touch";
+        const commitWorldEntities = (foundWorld: MultiWorldEntityRef[]) => {
+          st.setMultiSelectedObjects([]);
+          if (foundWorld.length === 1) {
+            st.setMultiSelectedWorldEntities([]);
+            st.setSelection({
+              kind: foundWorld[0].kind,
+              layerId: foundWorld[0].layerId,
+              id: foundWorld[0].id,
+            });
+          } else if (foundWorld.length > 1) {
+            st.setSelection(null);
+            st.setMultiSelectedWorldEntities(foundWorld);
+            const desc = describeMultiWorldEntities(foundWorld);
+            st.pushToast(`Selected ${desc.label.toLowerCase()}`, "info");
+          } else {
+            st.setMultiSelectedWorldEntities([]);
+          }
+        };
+
+        if (isWorldEntityFilter) {
+          const foundWorld = collectMarqueeWorldEntities(
+            curDoc,
+            { x0, y0, x1, y1 },
+            {
+              filter: activeFilterNow,
+              dmViewMode: st.dmViewMode,
+              mode: hitMode,
+              baseSelection: drag.marqueeWorldBaseSelection,
+              additive: drag.marqueeAdditive,
+            },
+          );
+          commitWorldEntities(foundWorld);
+        } else if (!allowsObjects) {
+          const found = collectMarqueeObjects(
+            curDoc,
+            { x0, y0, x1, y1 },
+            {
+              dmViewMode: st.dmViewMode,
+              restrictFloor,
+              mode: hitMode,
+              baseSelection: drag.marqueeBaseSelection,
+              additive: drag.marqueeAdditive,
+            },
+          );
+          st.setMultiSelectedObjects([]);
+          if (found.length > 0) {
+            const filterNames: Record<string, string> = {
+              wall: "Walls",
+              portal: "Doors",
+              path: "Paths",
+              water: "Water",
+              roof: "Roofs",
+              light: "Lights",
+              dm_note: "Notes",
+              scatter: "Scatter",
+            };
+            const fLabel = filterNames[activeFilterNow] ?? activeFilterNow;
+            st.pushToast(
+              `Selection Filter is set to "${fLabel}" — click "Filter: ${fLabel} ×" at the top to box-select Props`,
+              "info",
+            );
+          }
+        } else {
+          const additiveWorld =
+            isWorldDoc &&
+            Boolean(drag.marqueeAdditive) &&
+            (drag.marqueeWorldBaseSelection?.length ?? 0) > 0;
+          if (additiveWorld) {
+            const foundWorld = collectMarqueeWorldEntities(
+              curDoc,
+              { x0, y0, x1, y1 },
+              {
+                filter: "all",
+                dmViewMode: st.dmViewMode,
+                mode: hitMode,
+                baseSelection: drag.marqueeWorldBaseSelection,
+                additive: true,
+              },
+            );
+            commitWorldEntities(foundWorld);
+          } else {
+            const found = collectMarqueeObjects(
+              curDoc,
+              { x0, y0, x1, y1 },
+              {
+                dmViewMode: st.dmViewMode,
+                restrictFloor,
+                mode: hitMode,
+                baseSelection: drag.marqueeBaseSelection,
+                additive: drag.marqueeAdditive,
+              },
+            );
+            if (found.length > 0) {
+              st.setMultiSelectedWorldEntities([]);
+              if (found.length === 1) {
+                st.setMultiSelectedObjects([]);
+                st.setSelection({ kind: "object", layerId: found[0].layerId, id: found[0].id });
+              } else {
+                st.setSelection(null);
+                st.setMultiSelectedObjects(found);
+                const noun = isWorldDoc ? "symbol" : "prop";
+                st.pushToast(`Selected ${found.length} ${noun}s`, "info");
+              }
+            } else if (isWorldDoc && activeFilterNow === "all") {
+              const foundWorld = collectMarqueeWorldEntities(
+                curDoc,
+                { x0, y0, x1, y1 },
+                {
+                  filter: "all",
+                  dmViewMode: st.dmViewMode,
+                  mode: hitMode,
+                  baseSelection: drag.marqueeWorldBaseSelection,
+                  additive: drag.marqueeAdditive,
+                },
+              );
+              commitWorldEntities(foundWorld);
+            } else {
+              st.setMultiSelectedObjects([]);
+              st.setMultiSelectedWorldEntities([]);
+            }
+          }
+        }
+      } else if (drag.pendingFilterHint) {
+        const nowTs = Date.now();
+        if (nowTs - lastFilterHintAtRef.current > 1800) {
+          lastFilterHintAtRef.current = nowTs;
+          useDocumentStore.getState().pushToast(drag.pendingFilterHint, "info");
+        }
+      }
+      drag.marqueeAdditive = undefined;
+      drag.marqueeBaseSelection = undefined;
+      drag.marqueeWorldBaseSelection = undefined;
+      drag.pendingFilterHint = undefined;
     } else if (drag.mode === "world_crop" && drag.rectStart && drag.rectEnd) {
       const rw = Math.abs(drag.rectEnd.x - drag.rectStart.x);
       const rh = Math.abs(drag.rectEnd.y - drag.rectStart.y);
       if (rw >= 2.0 && rh >= 1.5) {
-        const st = useDocumentStore.getState();
-        const curDoc = st.getActiveDoc();
-        st.createDetailWorldMap(
-          {
-            x0: Math.min(drag.rectStart.x, drag.rectEnd.x),
-            y0: Math.min(drag.rectStart.y, drag.rectEnd.y),
-            x1: Math.max(drag.rectStart.x, drag.rectEnd.x),
-            y1: Math.max(drag.rectStart.y, drag.rectEnd.y),
-          },
-          `${curDoc.meta.title} — Region`,
-        );
+        setPendingWorldCropRect({
+          x0: Math.min(drag.rectStart.x, drag.rectEnd.x),
+          y0: Math.min(drag.rectStart.y, drag.rectEnd.y),
+          x1: Math.max(drag.rectStart.x, drag.rectEnd.x),
+          y1: Math.max(drag.rectStart.y, drag.rectEnd.y),
+        });
       } else {
-        useDocumentStore.getState().pushToast("Drag a wider box (2+ sq) to create a Regional Detail Atlas", "info");
+        setPendingWorldCropRect(null);
+        useDocumentStore
+          .getState()
+          .pushToast("Drag a wider box (2+ sq) to create a Region, City, Battlemap, or Crop", "info");
       }
     } else if (drag.mode === "terrain" && drag.terrainPoints.length > 0) {
       const st = useDocumentStore.getState();
@@ -7153,7 +14152,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       const rh = Math.abs(drag.rectEnd.y - drag.rectStart.y);
       if (rw >= 0.25 && rh >= 0.25) {
         const st = useDocumentStore.getState();
-        const isEraseRect = st.terrainMode === "erase";
+        const isEraseRect = drag.terrainRectErase ?? st.terrainMode === "erase";
         const terrainAsset = st.activeTerrainAssetId || "terrain/berlin_wet_cobble.png";
         st.addTerrainStroke({
           id: `${isEraseRect ? "terase-rect" : "trect"}-${Date.now()}`,
@@ -7380,8 +14379,34 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           "success",
         );
       }
+    } else if (
+      drag.mode === "canvas_edge_resize" &&
+      drag.canvasResizeEdge &&
+      drag.canvasResizeDelta &&
+      drag.canvasResizeDelta !== 0
+    ) {
+      const edge = drag.canvasResizeEdge;
+      const d = drag.canvasResizeDelta;
+      const res = useDocumentStore.getState().resizeActiveDocumentCanvas({
+        deltas: {
+          top: edge === "top" ? d : 0,
+          right: edge === "right" ? d : 0,
+          bottom: edge === "bottom" ? d : 0,
+          left: edge === "left" ? d : 0,
+        },
+        pruneOutsideItems: false,
+        worldStrategy: "pad_crop",
+      });
+      if (res) {
+        camRef.current.x -= res.dx * camRef.current.cellPx;
+        camRef.current.y -= res.dy * camRef.current.cellPx;
+        battlemapOverviewRef.current = null;
+        viewportCacheRef.current = null;
+      }
     }
     dragRef.current.mode = "none";
+    dragRef.current.canvasResizeEdge = undefined;
+    dragRef.current.canvasResizeDelta = undefined;
     dragRef.current.wallSegIndex = undefined;
     dragRef.current.wallEdgeA = undefined;
     dragRef.current.wallEdgeB = undefined;
@@ -7392,11 +14417,23 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     dragRef.current.terrainPoints = [];
     dragRef.current.rectStart = undefined;
     dragRef.current.rectEnd = undefined;
+    dragRef.current.terrainRectErase = undefined;
     dragRef.current.lastStampPt = undefined;
     dragRef.current.roofAnchor = undefined;
     dragRef.current.roofNormal = undefined;
     dragRef.current.roofSide = undefined;
+    dragRef.current.refHandle = undefined;
+    dragRef.current.refStartOverlay = undefined;
+    dragRef.current.refStartAngleRad = undefined;
+    dragRef.current.livePreview = undefined;
     bumpRender();
+  };
+
+  const handlePointerCancel = () => {
+    if (dragRef.current.mode === "world_land" && dragRef.current.liveWorldSculpt) {
+      commitActiveLiveWorldSculpt();
+    }
+    resetTransientDrag();
   };
 
   const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -7406,6 +14443,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         activeTool === "water" ||
           activeTool === "scatter" ||
           activeTool === "world_region" ||
+          (activeTool === "world_land" && curSt.worldLandTraceMode === "livewire") ||
           (activeTool === "terrain" &&
             (curSt.terrainMode === "polygon" ||
               (curSt.terrainMode === "erase" && curSt.terrainEraseShape === "polygon"))) ||
@@ -7430,10 +14468,51 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       }
     }
     const gridPt = screenToGrid(e.clientX, e.clientY);
+    const visibleDmNoteHit = hitDmNoteScreen(e.clientX, e.clientY);
+    if (visibleDmNoteHit) {
+      const st = useDocumentStore.getState();
+      st.setSelection({
+        kind: "dm_note",
+        layerId: visibleDmNoteHit.layerId,
+        id: visibleDmNoteHit.id,
+      });
+      st.openDmNoteEditor({
+        layerId: visibleDmNoteHit.layerId,
+        id: visibleDmNoteHit.id,
+      });
+      return;
+    }
+    const directToolLabelHit =
+      doc.mode === "world" && doc.world && activeTool === "world_label"
+        ? hitTestWorldLabelForTool(gridPt)
+        : null;
+    if (directToolLabelHit?.status === "hit") {
+      const st = useDocumentStore.getState();
+      st.setSelection({
+        kind: "world_label",
+        layerId: directToolLabelHit.layerId,
+        id: directToolLabelHit.id,
+      });
+      setInlineLabelEdit({ id: directToolLabelHit.id, text: directToolLabelHit.item.text });
+      return;
+    }
+    if (directToolLabelHit?.status === "locked") {
+      notifyLockedWorldLabelsLayer(directToolLabelHit.layerName);
+      return;
+    }
     const visibleLightHit = areLightBadgesVisible()
       ? hitLightNodeScreen(e.clientX, e.clientY)
       : null;
     const hit = visibleLightHit ?? hitTestGrid(gridPt, activeTool !== "light");
+    if (hit?.kind === "world_label" && doc.world) {
+      const targetLbl = doc.world.labels.find((l) => l.id === hit.id);
+      if (targetLbl) {
+        const st = useDocumentStore.getState();
+        st.setSelection({ kind: "world_label", layerId: hit.layerId, id: targetLbl.id });
+        setInlineLabelEdit({ id: targetLbl.id, text: targetLbl.text });
+        return;
+      }
+    }
     if (hit?.kind === "world_pin") {
       const st = useDocumentStore.getState();
       if (hit.item.targetDocId && st.documents.some((d) => d.id === hit.item.targetDocId)) {
@@ -7480,22 +14559,28 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       // 1. Scale / Resize before placing (Alt+Wheel or Ctrl+Wheel) across ALL tools!
       if (isScaleMod) {
         if (st.activeTool === "world_land") {
-          const next = Math.max(0.5, Math.min(8.5, Math.round((st.worldLandRadiusCells + stepDir * 0.35) * 100) / 100));
+          const next = Math.max(0.15, Math.min(8.5, Math.round((st.worldLandRadiusCells + stepDir * 0.25) * 100) / 100));
           st.setBrushParams({ worldLandRadiusCells: next });
           return;
         }
         if (st.activeTool === "world_biome") {
-          const next = Math.max(0.8, Math.min(10.0, Math.round((st.worldBiomeRadiusCells + stepDir * 0.4) * 100) / 100));
+          const next = Math.max(0.5, Math.min(10.0, Math.round((st.worldBiomeRadiusCells + stepDir * 0.4) * 100) / 100));
           st.setBrushParams({ worldBiomeRadiusCells: next });
           return;
         }
         if (st.activeTool === "world_label") {
-          const next = Math.max(8, Math.min(48, Math.round(st.worldLabelFontSize + stepDir * 2)));
+          const next = Math.max(4, Math.min(72, Math.round((st.worldLabelFontSize + stepDir * 1.5) * 2) / 2));
           st.setBrushParams({ worldLabelFontSize: next });
           return;
         }
         if (st.activeTool === "stamp") {
-          const next = Math.max(0.25, Math.min(4.0, Math.round((st.stampScale + stepDir * 0.1) * 100) / 100));
+          if (st.stampEraseMode) {
+            const next = Math.max(0.4, Math.min(8.0, Math.round((st.stampEraseRadiusCells + stepDir * 0.3) * 100) / 100));
+            st.setBrushParams({ stampEraseRadiusCells: next });
+            return;
+          }
+          const maxScale = st.getActiveDoc().mode === "world" ? 8.0 : 4.0;
+          const next = Math.max(0.15, Math.min(maxScale, Math.round((st.stampScale + stepDir * 0.1) * 100) / 100));
           st.setBrushParams({ stampScale: next });
           return;
         }
@@ -7505,7 +14590,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           return;
         }
         if (st.activeTool === "terrain") {
-          const next = Math.max(0.5, Math.min(8.0, Math.round((st.brushRadiusCells + stepDir * 0.25) * 100) / 100));
+          const next = Math.max(0.2, Math.min(8.0, Math.round((st.brushRadiusCells + stepDir * 0.2) * 100) / 100));
           st.setBrushParams({ brushRadiusCells: next });
           return;
         }
@@ -7553,12 +14638,12 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           return;
         }
         if (st.activeTool === "portal") {
-          const next = Math.max(0.8, Math.min(3.5, Math.round((st.activePortalWidthCells + stepDir * 0.15) * 100) / 100));
+          const next = Math.max(0.7, Math.min(3.5, Math.round((st.activePortalWidthCells + stepDir * 0.15) * 100) / 100));
           st.setBrushParams({ activePortalWidthCells: next });
           return;
         }
         if (st.activeTool === "light") {
-          const next = Math.max(2.0, Math.min(20.0, Math.round((st.activeLightRadiusCells + stepDir * 0.5) * 10) / 10));
+          const next = Math.max(1.0, Math.min(24.0, Math.round((st.activeLightRadiusCells + stepDir * 0.5) * 10) / 10));
           st.setBrushParams({ activeLightRadiusCells: next });
           return;
         }
@@ -7570,8 +14655,9 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
             const obj = lyr?.objects?.find((o) => o.id === st.selection!.id);
             if (obj) {
               const rawFactor = stepDir > 0 ? 1.08 : 1 / 1.08;
-              const minFactor = Math.max(0.35 / Math.max(0.1, obj.widthCells), 0.35 / Math.max(0.1, obj.heightCells));
-              const maxFactor = Math.min(24 / Math.max(0.1, obj.widthCells), 24 / Math.max(0.1, obj.heightCells));
+              const minSingle = curDoc.mode === "world" ? 0.1 : 0.12;
+              const minFactor = Math.max(minSingle / Math.max(0.04, obj.widthCells), minSingle / Math.max(0.04, obj.heightCells));
+              const maxFactor = Math.min(24 / Math.max(0.04, obj.widthCells), 24 / Math.max(0.04, obj.heightCells));
               const factor = Math.max(minFactor, Math.min(maxFactor, rawFactor));
               const nextW = obj.widthCells * factor;
               const nextH = obj.heightCells * factor;
@@ -7626,10 +14712,14 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
               return;
             }
           }
+        } else if (st.multiSelectedObjects.length > 0) {
+          const rawFactor = stepDir > 0 ? 1.08 : 1 / 1.08;
+          st.bulkScaleSelectedObjects(rawFactor, true, undefined, shouldRecordWheelUndo());
+          return;
         }
       }
 
-      // 2. Shift + Wheel rotates Stamp preview, Roof Sun Angle, World Label Angle, Selected Prop, Selected Roof Sun Angle, or Selected Light!
+      // 2. Shift + Wheel rotates Stamp preview, Roof Sun Angle, World Label Angle, Selected Prop, Selected Group, Selected Roof Sun Angle, or Selected Light!
       if (e.shiftKey) {
         if (st.activeTool === "world_label") {
           const nextDeg = Math.max(-90, Math.min(90, Math.round(st.worldLabelRotationDeg + stepDir * 5)));
@@ -7696,6 +14786,9 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
               return;
             }
           }
+        } else if (st.multiSelectedObjects.length > 0) {
+          st.bulkRotateSelectedObjects(-stepDir * rotStep, "group", shouldRecordWheelUndo());
+          return;
         }
       }
 
@@ -7733,7 +14826,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           .getState()
           .setZoomPercent(Math.round((camRef.current.cellPx / 32) * 100));
         bumpRender();
-      }, 140);
+      }, 180);
       bumpRender();
     };
 
@@ -7817,30 +14910,832 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       return;
     }
 
-    const visibleLightHit = areLightBadgesVisible()
-      ? hitLightNodeScreen(e.clientX, e.clientY)
-      : null;
-    const hit = visibleLightHit ?? hitTestGrid(gridPt, activeTool !== "light");
+    // If right-clicking directly on a visible vertex node or + / curve midpoint handle of the
+    // currently selected polyline/polygon entity, prioritize it ahead of underlying props/objects!
+    const selectedPolyHandleHit = hitSelectedPolyHandle(e.clientX, e.clientY);
+    const resolveSelectedPolyHit = (): ReturnType<typeof hitTestGrid> => {
+      if (!selectedPolyHandleHit || !selection) return null;
+      if (selection.kind === "world_river") {
+        const item = doc.world?.rivers.find((r) => r.id === selection.id);
+        return item ? { kind: "world_river" as const, layerId: "__world__", id: item.id, item } : null;
+      }
+      if (selection.kind === "world_trail") {
+        const item = doc.world?.trails.find((t) => t.id === selection.id);
+        return item ? { kind: "world_trail" as const, layerId: "__world__", id: item.id, item } : null;
+      }
+      if (selection.kind === "world_region") {
+        const item = doc.world?.regions.find((rg) => rg.id === selection.id);
+        return item ? { kind: "world_region" as const, layerId: "__world__", id: item.id, item } : null;
+      }
+      const layer = doc.layers.find((l) => l.id === selection.layerId);
+      if (!layer || !layer.visible || layer.locked) return null;
+      if (selection.kind === "wall") {
+        const item = layer.walls?.find((w) => w.id === selection.id);
+        return item ? { kind: "wall" as const, layerId: layer.id, id: item.id, item } : null;
+      }
+      if (selection.kind === "path") {
+        const item = layer.paths?.find((p) => p.id === selection.id);
+        return item ? { kind: "path" as const, layerId: layer.id, id: item.id, item } : null;
+      }
+      if (selection.kind === "roof") {
+        const item = layer.roofs?.find((r) => r.id === selection.id);
+        return item ? { kind: "roof" as const, layerId: layer.id, id: item.id, item } : null;
+      }
+      if (selection.kind === "water") {
+        const item = layer.waterRegions?.find((w) => w.id === selection.id);
+        return item ? { kind: "water" as const, layerId: layer.id, id: item.id, item } : null;
+      }
+      return null;
+    };
+    const selectedPolyHit = resolveSelectedPolyHit();
+    const activePolyHandleHit = selectedPolyHit ? selectedPolyHandleHit : null;
+
+    const computeSectionContextOptions = (
+      shape: CurveEditableShape,
+      clickedSegIdx: number,
+      edgeClosest: Point2D,
+      splitKind?: SectionContextOptions["splitKind"],
+      breachWidthCells?: number,
+    ): SectionContextOptions => {
+      if (activePolyHandleHit?.kind === "vertex") {
+        return {
+          vertexIndex: activePolyHandleHit.index,
+          splitKind,
+          breachWidthCells,
+          locked: shape.locked,
+        };
+      }
+      const insertPoint =
+        activePolyHandleHit?.kind === "wall_edge"
+          ? (getSegmentMidpointPoint(shape, clickedSegIdx) ?? edgeClosest)
+          : edgeClosest;
+      const arcRes = splitKind ? computeArcLengthAtPoint(shape, insertPoint, clickedSegIdx) : null;
+      const splitArcLength =
+        arcRes &&
+        (shape.closed ||
+          (arcRes.arcLength >= 0.12 && arcRes.totalLength - arcRes.arcLength >= 0.12))
+          ? arcRes.arcLength
+          : undefined;
+      return {
+        insertPoint,
+        splitArcLength,
+        splitKind,
+        breachWidthCells,
+        locked: shape.locked,
+      };
+    };
+
+    const selectedObjHandleHit =
+      !selectedPolyHit ? hitSelectedObjectHandle(e.clientX, e.clientY) : null;
+    const selectedObjMorphHit: ReturnType<typeof hitTestGrid> =
+      selectedObjHandleHit?.kind === "morph" && selection?.kind === "object"
+        ? {
+            kind: "object" as const,
+            layerId: selection.layerId,
+            id: selection.id,
+            item: selectedObjHandleHit.obj,
+          }
+        : null;
+
+    const directToolLabelRes =
+      doc.mode === "world" && doc.world && activeTool === "world_label"
+        ? hitTestWorldLabelForTool(gridPt)
+        : null;
+    if (directToolLabelRes?.status === "locked") {
+      notifyLockedWorldLabelsLayer(directToolLabelRes.layerName);
+      return;
+    }
+    const directToolLabelHit =
+      directToolLabelRes?.status === "hit"
+        ? {
+            kind: "world_label" as const,
+            layerId: directToolLabelRes.layerId,
+            id: directToolLabelRes.id,
+            item: directToolLabelRes.item,
+          }
+        : null;
+
+    const visibleDmNoteHit =
+      !selectedPolyHit && !selectedObjMorphHit && !directToolLabelHit
+        ? hitDmNoteScreen(e.clientX, e.clientY)
+        : null;
+    const visibleLightHit =
+      !selectedPolyHit &&
+      !selectedObjMorphHit &&
+      !directToolLabelHit &&
+      !visibleDmNoteHit &&
+      areLightBadgesVisible()
+        ? hitLightNodeScreen(e.clientX, e.clientY)
+        : null;
+    const hit =
+      selectedPolyHit ??
+      selectedObjMorphHit ??
+      directToolLabelHit ??
+      visibleDmNoteHit ??
+      visibleLightHit ??
+      hitTestGrid(gridPt, activeTool !== "light");
+
+    // Preserve active Group Selection when right-clicking a member prop or inside the unified Group Frame!
+    if (st.multiSelectedObjects.length >= 2) {
+      const hitInGroup =
+        hit?.kind === "object" &&
+        st.multiSelectedObjects.some((m) => m.layerId === hit.layerId && m.id === hit.id);
+      const groupHit = !hitInGroup ? hitMultiSelectedGroupHandle(e.clientX, e.clientY) : null;
+      if (hitInGroup || groupHit !== null) {
+        const count = st.multiSelectedObjects.length;
+        const noun = doc.mode === "world" ? "Symbols" : "Props";
+        const objectLayers = getMoveTargetLayers(doc, "objects", {
+          levelId: doc.activeLevelId,
+          includeAllLevelsInWorld: true,
+        });
+        onOpenContextMenu(e.clientX, e.clientY, `Group Actions (${count} ${noun})`, [
+          {
+            type: "item",
+            id: "grp-dup",
+            label: `Duplicate ${count} ${noun}`,
+            shortcut: "Ctrl+D",
+            onSelect: () => st.duplicateSelection(),
+          },
+          {
+            type: "item",
+            id: "grp-copy",
+            label: `Copy ${count} ${noun}`,
+            shortcut: "Ctrl+C",
+            onSelect: () => st.copySelection(),
+          },
+          {
+            type: "item",
+            id: "grp-save-tpl",
+            label: "Save Selection as Template…",
+            onSelect: () => {
+              const name = window.prompt(
+                "Save selected group as reusable Object Template:",
+                `Custom Group (${count})`,
+              );
+              if (!name?.trim()) return;
+              st.saveCustomObjectTemplate({
+                name: name.trim(),
+                category: "saved",
+                scope: "selection",
+              });
+            },
+          },
+          { type: "separator" },
+          {
+            type: "submenu",
+            id: "grp-transform",
+            label: "Transform Group",
+            items: [
+              {
+                id: "grp-rot-ccw90",
+                label: "Rotate Group -90° CCW",
+                onSelect: () => st.bulkRotateSelectedObjects(-Math.PI / 2, "group", true),
+              },
+              {
+                id: "grp-rot-cw90",
+                label: "Rotate Group +90° CW",
+                onSelect: () => st.bulkRotateSelectedObjects(Math.PI / 2, "group", true),
+              },
+              { type: "separator" },
+              {
+                id: "grp-flip-h",
+                label: "Flip Group Horizontal",
+                onSelect: () => st.bulkFlipSelectedObjects("horizontal", true),
+              },
+              {
+                id: "grp-flip-v",
+                label: "Flip Group Vertical",
+                onSelect: () => st.bulkFlipSelectedObjects("vertical", true),
+              },
+            ],
+          },
+          {
+            type: "submenu",
+            id: "grp-arrange",
+            label: "Arrange & Layer",
+            items: [
+              {
+                id: "grp-z-front",
+                label: "Bring Group to Front",
+                onSelect: () => st.bulkZOrderSelectedObjects("front"),
+              },
+              {
+                id: "grp-z-back",
+                label: "Send Group to Back",
+                onSelect: () => st.bulkZOrderSelectedObjects("back"),
+              },
+              ...(objectLayers.length > 1
+                ? [
+                    { type: "separator" as const },
+                    { type: "label" as const, id: "grp-mv-lbl", label: "Move Group to Layer" },
+                    ...objectLayers.map((l) => ({
+                      id: `grp-mv-${l.id}`,
+                      label: l.name,
+                      onSelect: () => st.bulkMoveSelectedObjectsToLayer(l.id),
+                    })),
+                  ]
+                : []),
+            ],
+          },
+          { type: "separator" },
+          {
+            type: "item",
+            id: "grp-lock",
+            label: "Lock All Selected",
+            onSelect: () => st.bulkUpdateSelectedObjects({ locked: true }, true),
+          },
+          {
+            type: "item",
+            id: "grp-del",
+            label: `Delete ${count} ${noun}`,
+            shortcut: "Del",
+            danger: true,
+            onSelect: () => st.bulkDeleteSelectedObjects(),
+          },
+        ]);
+        return;
+      }
+    }
+
+    // Preserve active World Entity Group Selection (Rivers / Labels / Trails / Regions / Pins) on right-click!
+    if (doc.mode === "world" && st.multiSelectedWorldEntities.length >= 2) {
+      const hitInWorldGroup =
+        Boolean(hit) &&
+        isMultiWorldEntityKind(hit!.kind) &&
+        st.multiSelectedWorldEntities.some(
+          (m) => m.kind === hit!.kind && m.layerId === hit!.layerId && m.id === hit!.id,
+        );
+      const wBounds = !hitInWorldGroup
+        ? getWorldEntitiesBounds(doc, st.multiSelectedWorldEntities)
+        : null;
+      const inWorldBounds =
+        Boolean(wBounds) &&
+        gridPt.x >= wBounds!.minX &&
+        gridPt.x <= wBounds!.maxX &&
+        gridPt.y >= wBounds!.minY &&
+        gridPt.y <= wBounds!.maxY;
+      if (hitInWorldGroup || inWorldBounds) {
+        const desc = describeMultiWorldEntities(st.multiSelectedWorldEntities);
+        onOpenContextMenu(e.clientX, e.clientY, `Group Actions (${desc.label})`, [
+          {
+            type: "item",
+            id: "wgrp-dup",
+            label: `Duplicate ${desc.label}`,
+            shortcut: "Ctrl+D",
+            onSelect: () => st.bulkDuplicateSelectedWorldEntities(),
+          },
+          ...(desc.uniformKind === "world_river"
+            ? [
+                {
+                  type: "item" as const,
+                  id: "wgrp-rev-rivers",
+                  label: `Reverse Flow (${desc.count} Rivers)`,
+                  onSelect: () => st.bulkReverseSelectedWorldRivers(),
+                },
+              ]
+            : []),
+          { type: "separator" },
+          {
+            type: "item",
+            id: "wgrp-clear",
+            label: "Clear Selection",
+            shortcut: "Esc",
+            onSelect: () => st.setMultiSelectedWorldEntities([]),
+          },
+          {
+            type: "item",
+            id: "wgrp-del",
+            label: `Delete ${desc.label}`,
+            shortcut: "Del",
+            danger: true,
+            onSelect: () => st.bulkDeleteSelectedWorldEntities(),
+          },
+        ]);
+        return;
+      }
+    }
+
     if (hit) {
       st.setSelection({ kind: hit.kind, layerId: hit.layerId, id: hit.id });
 
+      if (hit.kind === "world_label" && doc.world) {
+        setHoverGrid(null);
+        setHoveredWorldLabel(null);
+        setHoveredLabelHandle(null);
+        const lbl = hit.item;
+        const catMeta =
+          WORLD_LABEL_CATEGORY_OPTIONS.find((c) => c.id === lbl.category)?.label ?? lbl.category;
+        const boxMeta =
+          WORLD_LABEL_BOX_STYLE_OPTIONS.find((b) => b.id === lbl.boxStyle)?.label ?? lbl.boxStyle;
+        const currentOwnerLayerId =
+          resolveWorldLabelLayerId(doc, lbl, doc.activeLevelId) ?? hit.layerId;
+        const unlockedLabelLayers = doc.layers.filter(
+          (l) =>
+            l.levelId === doc.activeLevelId &&
+            l.kind === "world_labels" &&
+            !l.locked &&
+            (!l.dmOnly || dmViewMode),
+        );
+        const entries: ContextMenuEntry[] = [
+          {
+            type: "item",
+            id: "wlbl-edit-text",
+            label: "Edit Label Text…",
+            shortcut: "Dbl-Click",
+            onSelect: () => setInlineLabelEdit({ id: lbl.id, text: lbl.text }),
+          },
+          {
+            type: "item",
+            id: "wlbl-sample-style",
+            label: "Sample Style into Labels Tool",
+            onSelect: () => sampleWorldLabelStyleToTool(lbl),
+          },
+          {
+            type: "item",
+            id: "wlbl-dup",
+            label: "Duplicate Label",
+            shortcut: "Ctrl+D",
+            onSelect: () => st.duplicateSelection(),
+          },
+          { type: "separator" },
+          {
+            type: "submenu",
+            id: "wlbl-cat-sub",
+            label: `Category (${catMeta})`,
+            items: WORLD_LABEL_CATEGORY_OPTIONS.map((c) => ({
+              id: `wlbl-cat-${c.id}`,
+              label: c.label,
+              checked: lbl.category === c.id,
+              onSelect: () => st.updateWorldLabel(lbl.id, { category: c.id }, true),
+            })),
+          },
+          {
+            type: "submenu",
+            id: "wlbl-box-sub",
+            label: `Cartouche / Box (${boxMeta})`,
+            items: WORLD_LABEL_BOX_STYLE_OPTIONS.map((b) => ({
+              id: `wlbl-box-${b.id}`,
+              label: b.label,
+              checked: lbl.boxStyle === b.id,
+              onSelect: () =>
+                st.updateWorldLabel(
+                  lbl.id,
+                  {
+                    boxStyle: b.id,
+                    outlineWidth: b.id === "none" ? Math.max(1.5, lbl.outlineWidth) : 0,
+                  },
+                  true,
+                ),
+            })),
+          },
+          {
+            type: "submenu",
+            id: "wlbl-style-sub",
+            label: "Quick Style",
+            items: [
+              {
+                id: "wlbl-bold",
+                label: "Bold",
+                checked: lbl.bold,
+                onSelect: () => st.updateWorldLabel(lbl.id, { bold: !lbl.bold }, true),
+              },
+              {
+                id: "wlbl-italic",
+                label: "Italic",
+                checked: lbl.italic,
+                onSelect: () => st.updateWorldLabel(lbl.id, { italic: !lbl.italic }, true),
+              },
+              {
+                id: "wlbl-caps",
+                label: "ALL CAPS",
+                checked: lbl.uppercase,
+                onSelect: () => st.updateWorldLabel(lbl.id, { uppercase: !lbl.uppercase }, true),
+              },
+              { type: "separator" },
+              {
+                id: "wlbl-reset-rot",
+                label: `Reset Rotation (${Math.round(lbl.rotationDeg)}° → 0°)`,
+                disabled: Math.abs(lbl.rotationDeg) < 0.1,
+                onSelect: () => st.updateWorldLabel(lbl.id, { rotationDeg: 0 }, true),
+              },
+              {
+                id: "wlbl-flat-curve",
+                label: "Flatten Curve (0)",
+                disabled: Math.abs(lbl.curveBend) < 0.01,
+                onSelect: () => st.updateWorldLabel(lbl.id, { curveBend: 0 }, true),
+              },
+            ],
+          },
+          ...(unlockedLabelLayers.length > 1
+            ? [
+                {
+                  type: "submenu" as const,
+                  id: "wlbl-move-layer-sub",
+                  label: "Move to Layer",
+                  items: unlockedLabelLayers.map((lyr) => ({
+                    id: `wlbl-mv-${lyr.id}`,
+                    label: lyr.name,
+                    checked: currentOwnerLayerId === lyr.id,
+                    onSelect: () => {
+                      st.updateWorldLabel(lbl.id, { layerId: lyr.id }, true);
+                      st.setSelection({ kind: "world_label", layerId: lyr.id, id: lbl.id });
+                      st.pushToast(`Moved "${lbl.text}" to ${lyr.name}`, "success");
+                    },
+                  })),
+                },
+              ]
+            : []),
+          {
+            type: "item",
+            id: "wlbl-dm-only",
+            label: "DM-Only Label (Hide in Player View)",
+            checked: Boolean(lbl.dmOnly),
+            onSelect: () => st.updateWorldLabel(lbl.id, { dmOnly: !lbl.dmOnly }, true),
+          },
+          { type: "separator" },
+          {
+            type: "item",
+            id: "wlbl-del",
+            label: "Delete Label",
+            shortcut: "Del",
+            danger: true,
+            onSelect: () => st.deleteSelection(),
+          },
+        ];
+        onOpenContextMenu(e.clientX, e.clientY, "Map Label Actions", entries);
+        return;
+      }
+
+      if (hit.kind === "world_pin" && doc.world) {
+        setHoverGrid(null);
+        const pin = hit.item;
+        onOpenContextMenu(e.clientX, e.clientY, "Sub-Map Pin Actions", [
+          {
+            type: "item",
+            id: "wpin-open",
+            label: `Open "${pin.label}"`,
+            shortcut: "Dbl-Click",
+            onSelect: () => {
+              if (pin.targetDocId && st.documents.some((d) => d.id === pin.targetDocId)) {
+                st.switchDocument(pin.targetDocId);
+                st.pushToast(`Jumped to "${pin.label}"`, "success");
+              } else if (pin.targetKind === "battlemap") {
+                st.switchToBattlemapMode();
+                st.pushToast(`Opened Battlemap for "${pin.label}"`, "info");
+              }
+            },
+          },
+          { type: "separator" },
+          {
+            type: "item",
+            id: "wpin-del",
+            label: "Delete Sub-Map Pin",
+            shortcut: "Del",
+            danger: true,
+            onSelect: () => st.deleteSelection(),
+          },
+        ]);
+        return;
+      }
+
+      if (hit.kind === "dm_note") {
+        setHoverGrid(null);
+        setHoveredDmNote(null);
+        const note = hit.item;
+        const srcLayer = doc.layers.find((l) => l.id === hit.layerId);
+        const noteMeta = getDmNoteBadgeMeta(note.badge);
+        const pinNum = buildDmNoteNumberMap(doc).get(note.id);
+        onOpenContextMenu(e.clientX, e.clientY, "DM Secret Note Actions", [
+          {
+            type: "item",
+            id: "edit-dm-note",
+            label: "Quick-Edit Note",
+            shortcut: "Dbl-Click",
+            onSelect: () => st.openDmNoteEditor({ layerId: hit.layerId, id: hit.id }),
+          },
+          {
+            type: "submenu",
+            id: "dm-note-badge-sub",
+            label: `Badge (${noteMeta.shortLabel})`,
+            items: DM_NOTE_BADGES.map((b) => {
+              const bm = DM_NOTE_BADGE_META[b];
+              return {
+                id: `dm-badge-${b}`,
+                label: `${bm.label} (${bm.hotkey})`,
+                checked: note.badge === b,
+                onSelect: () => {
+                  const syncCol = isDefaultBadgeColor(note.colorHex);
+                  st.updateDmNote(
+                    hit.layerId,
+                    hit.id,
+                    { badge: b, ...(syncCol ? { colorHex: bm.defaultColorHex } : {}) },
+                    true,
+                  );
+                },
+              };
+            }),
+          },
+          ...(doc.mode !== "world" && doc.levels.length > 1
+            ? [
+                {
+                  type: "submenu" as const,
+                  id: "dm-note-floor-sub",
+                  label: "Move to Floor",
+                  items: doc.levels.map((lv) => ({
+                    id: `dm-floor-${lv.id}`,
+                    label: `${lv.shortCode} — ${lv.name}`,
+                    checked: srcLayer?.levelId === lv.id,
+                    onSelect: () => st.moveDmNoteToLevel(hit.layerId, hit.id, lv.id),
+                  })),
+                },
+              ]
+            : []),
+          { type: "separator" },
+          {
+            type: "item",
+            id: "dup-dm-note",
+            label: "Duplicate Note",
+            shortcut: "Ctrl+D",
+            onSelect: () => st.duplicateSelection(1.0, 1.0),
+          },
+          {
+            type: "item",
+            id: "copy-dm-note-text",
+            label: "Copy Note Text",
+            onSelect: () => {
+              const txt = [
+                `${pinNum ? `#${pinNum} ` : ""}[${noteMeta.shortLabel}] ${note.title || "DM Note"}`,
+                note.readAloud?.trim() ? `\n> Read Aloud: ${note.readAloud.trim()}` : "",
+                note.body?.trim() ? `\n${note.body.trim()}` : "",
+              ].join("");
+              navigator.clipboard?.writeText(txt).then(
+                () => st.pushToast("Copied DM note to clipboard", "success"),
+                () => st.pushToast("Clipboard unavailable", "warning"),
+              );
+            },
+          },
+          { type: "separator" },
+          {
+            type: "item",
+            id: "del-dm-note",
+            label: "Delete DM Note",
+            shortcut: "Del",
+            danger: true,
+            onSelect: () => st.deleteSelection(),
+          },
+        ]);
+        return;
+      }
+
       if (hit.kind === "object") {
-        const objectLayers = doc.layers.filter((l) => l.kind === "objects");
-        onOpenContextMenu(e.clientX, e.clientY, "Prop Actions", [
+        const isWorld = doc.mode === "world";
+        const objNoun = isWorld ? "Symbol" : "Prop";
+        const objectLayers = getMoveTargetLayers(doc, "objects", {
+          levelId: doc.activeLevelId,
+          currentLayerId: hit.layerId,
+          includeAllLevelsInWorld: true,
+        });
+        const isMorphed = hasActiveObjectMorph(hit.item);
+        const morphShown = isMorphed || st.activeMorphObjectId === hit.id;
+        const morphMode = hit.item.morph?.mode ?? "bend";
+        const morphAxis = resolveObjectMorphAxis(hit.item);
+        const switchObjectMorphMode = (nextMode: "bend" | "pull") => {
+          st.setActiveMorphObjectId(hit.id);
+          if (!isMorphed) {
+            st.updateObjectStamp(
+              hit.layerId,
+              hit.id,
+              {
+                morph: {
+                  mode: nextMode,
+                  dx: 0,
+                  dy: 0,
+                  ...(nextMode === "bend" ? { axis: morphAxis } : {}),
+                },
+              },
+              false,
+            );
+            st.pushToast(
+              nextMode === "bend"
+                ? "Morph mode: Bend / Arch — drag purple center dot"
+                : "Morph mode: Elastic Pull — drag purple center dot",
+              "info",
+            );
+            return;
+          }
+          const clamped = clampObjectMorphOffset(
+            hit.item,
+            nextMode,
+            morphAxis,
+            hit.item.morph?.dx ?? 0,
+            hit.item.morph?.dy ?? 0,
+          );
+          st.updateObjectStamp(
+            hit.layerId,
+            hit.id,
+            {
+              morph: {
+                mode: nextMode,
+                dx: clamped.dx,
+                dy: clamped.dy,
+                ...(nextMode === "bend" ? { axis: morphAxis } : {}),
+              },
+            },
+            true,
+          );
+        };
+        const swapObjectBendAxis = () => {
+          const nextAxis = morphAxis === "x" ? "y" : "x";
+          st.setActiveMorphObjectId(hit.id);
+          const prevDx = hit.item.morph?.dx ?? 0;
+          const prevDy = hit.item.morph?.dy ?? 0;
+          const clamped = clampObjectMorphOffset(
+            hit.item,
+            "bend",
+            nextAxis,
+            isMorphed ? prevDy : prevDx,
+            isMorphed ? prevDx : prevDy,
+          );
+          st.updateObjectStamp(
+            hit.layerId,
+            hit.id,
+            {
+              morph: {
+                mode: "bend",
+                axis: nextAxis,
+                dx: clamped.dx,
+                dy: clamped.dy,
+              },
+            },
+            isMorphed,
+          );
+          st.pushToast(
+            `Swapped bend spine to ${nextAxis === "x" ? "Horizontal" : "Vertical"}`,
+            "info",
+          );
+        };
+        const morphEntry: ContextMenuEntry = !morphShown
+          ? {
+              type: "item",
+              id: "morph-obj-show",
+              label: "Morph Asset (Center Point)",
+              disabled: Boolean(hit.item.locked),
+              onSelect: () => {
+                st.setActiveMorphObjectId(hit.id);
+                st.pushToast(
+                  "Drag purple center dot to morph · Shift locks centered arch · Alt+Click dot to reset",
+                  "info",
+                );
+              },
+            }
+          : {
+              type: "submenu",
+              id: "morph-obj-sub",
+              label: isMorphed
+                ? `Morph Asset (${morphMode === "pull" ? "Elastic Pull" : "Bend / Arch"})`
+                : "Morph Asset (Active)",
+              items: [
+                {
+                  id: "morph-mode-bend",
+                  label: "Bend / Arch Mode",
+                  checked: morphMode === "bend",
+                  onSelect: () => switchObjectMorphMode("bend"),
+                },
+                {
+                  id: "morph-mode-pull",
+                  label: "Elastic Center Pull Mode",
+                  checked: morphMode === "pull",
+                  onSelect: () => switchObjectMorphMode("pull"),
+                },
+                ...(morphMode === "bend"
+                  ? [
+                      {
+                        id: "morph-swap-axis",
+                        label: `Swap Bend Axis (${morphAxis === "x" ? "Horizontal → Vertical" : "Vertical → Horizontal"})`,
+                        onSelect: swapObjectBendAxis,
+                      },
+                    ]
+                  : []),
+                { type: "separator" },
+                {
+                  id: "morph-reset",
+                  label: isMorphed ? "Reset Morph to Flat" : "Hide Center Morph Point",
+                  onSelect: () => {
+                    if (isMorphed) {
+                      st.updateObjectStamp(hit.layerId, hit.id, { morph: undefined }, true);
+                      st.pushToast("Reset asset morph to flat");
+                    }
+                    st.setActiveMorphObjectId(null);
+                  },
+                },
+              ],
+            };
+        onOpenContextMenu(e.clientX, e.clientY, `${objNoun} Actions`, [
           {
             type: "item",
             id: "dup-obj",
-            label: "Duplicate Prop",
+            label: `Duplicate ${objNoun}`,
             shortcut: "Ctrl+D",
             onSelect: () => st.duplicateSelection(),
           },
           {
             type: "item",
             id: "copy-obj",
-            label: "Copy Prop",
+            label: `Copy ${objNoun}`,
             shortcut: "Ctrl+C",
             onSelect: () => st.copySelection(),
           },
+          morphEntry,
+          { type: "separator" },
+          {
+            type: "submenu",
+            id: "obj-transform",
+            label: "Transform",
+            items: [
+              {
+                id: "rot-cw",
+                label: "Rotate 45° Clockwise",
+                shortcut: "E",
+                onSelect: () => st.transformSelectedObject("rotCW"),
+              },
+              {
+                id: "rot-ccw",
+                label: "Rotate 45° Counter-Clockwise",
+                shortcut: "Q",
+                onSelect: () => st.transformSelectedObject("rotCCW"),
+              },
+              { type: "separator" },
+              {
+                id: "flip-x",
+                label: "Flip Horizontal",
+                shortcut: "X",
+                checked: hit.item.flipX,
+                onSelect: () => st.transformSelectedObject("flipX"),
+              },
+              {
+                id: "flip-y",
+                label: "Flip Vertical",
+                shortcut: "Y",
+                checked: hit.item.flipY,
+                onSelect: () => st.transformSelectedObject("flipY"),
+              },
+            ],
+          },
+          {
+            type: "submenu",
+            id: "obj-arrange",
+            label: "Arrange & Layer",
+            items: [
+              {
+                id: "z-front",
+                label: "Bring to Front",
+                onSelect: () => st.transformSelectedObject("front"),
+              },
+              {
+                id: "z-back",
+                label: "Send to Back",
+                onSelect: () => st.transformSelectedObject("back"),
+              },
+              ...(objectLayers.length > 0
+                ? [
+                    { type: "separator" as const },
+                    { type: "label" as const, id: "obj-mv-lbl", label: "Move to Layer" },
+                    ...objectLayers.map((l) => ({
+                      id: `mv-${l.id}`,
+                      label: l.name,
+                      checked: l.id === hit.layerId,
+                      onSelect: () => st.moveSelectionToLayer(l.id),
+                    })),
+                  ]
+                : []),
+            ],
+          },
+          {
+            type: "submenu",
+            id: "obj-appearance",
+            label: "Appearance",
+            items: [
+              {
+                id: "copy-tint",
+                label: "Copy RGB Shader Tint",
+                onSelect: () => st.copySelectedRecolor(),
+              },
+              {
+                id: "paste-tint",
+                label: "Paste RGB Shader Tint",
+                disabled: !st.copiedRecolor,
+                onSelect: () => st.pasteRecolorToSelected(),
+              },
+              { type: "separator" },
+              {
+                id: "toggle-shadow",
+                label: "Casts Drop Shadow",
+                checked: hit.item.castsShadow,
+                onSelect: () => st.transformSelectedObject("toggleShadow"),
+              },
+            ],
+          },
+          { type: "separator" },
           {
             type: "item",
             id: "save-cluster-tpl",
@@ -7856,87 +15751,10 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
               });
             },
           },
-          { type: "separator" },
-          {
-            type: "item",
-            id: "rot-cw",
-            label: "Rotate 45° Clockwise",
-            shortcut: "E",
-            onSelect: () => st.transformSelectedObject("rotCW"),
-          },
-          {
-            type: "item",
-            id: "rot-ccw",
-            label: "Rotate 45° Counter-Clockwise",
-            shortcut: "Q",
-            onSelect: () => st.transformSelectedObject("rotCCW"),
-          },
-          {
-            type: "item",
-            id: "flip-x",
-            label: "Flip Horizontal",
-            shortcut: "X",
-            checked: hit.item.flipX,
-            onSelect: () => st.transformSelectedObject("flipX"),
-          },
-          {
-            type: "item",
-            id: "flip-y",
-            label: "Flip Vertical",
-            shortcut: "Y",
-            checked: hit.item.flipY,
-            onSelect: () => st.transformSelectedObject("flipY"),
-          },
-          { type: "separator" },
-          {
-            type: "item",
-            id: "z-front",
-            label: "Bring to Front",
-            onSelect: () => st.transformSelectedObject("front"),
-          },
-          {
-            type: "item",
-            id: "z-back",
-            label: "Send to Back",
-            onSelect: () => st.transformSelectedObject("back"),
-          },
-          {
-            type: "submenu",
-            id: "move-layer",
-            label: "Move to Layer",
-            items: objectLayers.map((l) => ({
-              id: `mv-${l.id}`,
-              label: l.name,
-              checked: l.id === hit.layerId,
-              onSelect: () => st.moveSelectionToLayer(l.id),
-            })),
-          },
-          { type: "separator" },
-          {
-            type: "item",
-            id: "copy-tint",
-            label: "Copy RGB Shader Tint",
-            onSelect: () => st.copySelectedRecolor(),
-          },
-          {
-            type: "item",
-            id: "paste-tint",
-            label: "Paste RGB Shader Tint",
-            disabled: !st.copiedRecolor,
-            onSelect: () => st.pasteRecolorToSelected(),
-          },
-          {
-            type: "item",
-            id: "toggle-shadow",
-            label: "Casts Drop Shadow",
-            checked: hit.item.castsShadow,
-            onSelect: () => st.transformSelectedObject("toggleShadow"),
-          },
-          { type: "separator" },
           {
             type: "item",
             id: "del-obj",
-            label: "Delete Prop",
+            label: `Delete ${objNoun}`,
             shortcut: "Del",
             danger: true,
             onSelect: () => st.deleteSelection(),
@@ -7946,21 +15764,27 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       }
 
       if (hit.kind === "wall") {
-        const handleHit = hitSelectedPolyHandle(e.clientX, e.clientY);
+        const sel: SelectionRef = { kind: "wall", layerId: hit.layerId, id: hit.id };
+        const wallLayer = doc.layers.find((l) => l.id === hit.layerId);
+        const shape: CurveEditableShape = {
+          points: hit.item.points,
+          closed: hit.item.closed,
+          curved: hit.item.curved,
+          segmentCurves: hit.item.segmentCurves,
+          noun: "Section",
+          minPoints: 2,
+          locked: Boolean(wallLayer?.locked),
+        };
         const edgeHit = distanceToWall(gridPt, hit.item);
         const segCount = getWallSegmentCount(hit.item.points, hit.item.closed);
         const clickedSegIdx =
-          handleHit?.kind === "wall_edge"
-            ? handleHit.segIndex
+          activePolyHandleHit?.kind === "wall_edge"
+            ? activePolyHandleHit.segIndex
             : edgeHit.segmentIndex >= 0 && edgeHit.segmentIndex < segCount
               ? edgeHit.segmentIndex
               : 0;
         st.setSelectedWallSegmentIndex(clickedSegIdx);
 
-        const effCurves = convertLegacyWallCurveToSegments(hit.item);
-        const segSag = effCurves[clickedSegIdx] ?? 0;
-        const segIsCurved = Math.abs(segSag) >= 0.04;
-        const segNum = clickedSegIdx + 1;
         const wallHasAnyCurve = hit.item.curved || hasWallSegmentCurves(hit.item);
 
         const activeFloorId = st.activeTerrainAssetId || "terrain/berlin_wet_cobble.png";
@@ -7969,148 +15793,22 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           id.split("/").pop()?.replace(/\.[^.]+$/, "").replace(/_/g, " ") ??
           "Floor";
         const activeFloorLabel = getFloorLabel(activeFloorId);
-        const recentFloorIds = st.recentTerrainAssetIds.slice(0, 3);
+        const otherRecentFloorIds = st.recentTerrainAssetIds
+          .filter((fid) => fid !== activeFloorId)
+          .slice(0, 3);
 
-        const wallEntries: ContextMenuEntry[] = [];
-        if (handleHit?.kind === "vertex" && hit.item.points.length > 2) {
-          wallEntries.push({
-            type: "item",
-            id: "rm-wall-vtx",
-            label: "Remove This Vertex Point",
-            shortcut: "Alt+Click",
-            onSelect: () => {
-              const removed = removeWallVertexWithCurves(hit.item, handleHit.index);
-              st.updateWall(
-                hit.layerId,
-                hit.id,
-                { points: removed.points, segmentCurves: removed.segmentCurves },
-                true,
-              );
-              st.setSelectedWallSegmentIndex(null);
-              st.pushToast("Removed wall vertex");
-            },
-          });
-          wallEntries.push({ type: "separator" });
-        }
-
-        // Per-Section Curve Controls (right at the top for instant 1-section flexibility!)
-        if (segCount > 0) {
-          wallEntries.push({
-            type: "item",
-            id: "wall-seg-toggle",
-            label: segIsCurved
-              ? `Straighten Section #${segNum}`
-              : `Curve Section #${segNum} (90° Arch)`,
-            shortcut: "C",
-            onSelect: () => {
-              const nowCurved = st.toggleWallSegmentCurve(hit.layerId, hit.id, clickedSegIdx, "90");
-              st.pushToast(
-                nowCurved
-                  ? `Curved section #${segNum} — drag purple handle to reshape`
-                  : `Straightened section #${segNum}`,
-                "success",
-              );
-            },
-          });
-          if (segIsCurved) {
-            const segA = hit.item.points[clickedSegIdx];
-            const segB = hit.item.points[(clickedSegIdx + 1) % hit.item.points.length];
-            const segArcInfo = getWallSegmentArcInfo(segA, segB, segSag);
-            const isAlreadySemi = Math.abs(segArcInfo.sweepDeg - 180) <= 4;
-            wallEntries.push(
-              {
-                type: "item",
-                id: "wall-seg-flip",
-                label: `Flip Section #${segNum} Curve (Inward ↔ Outward)`,
-                onSelect: () => {
-                  st.flipWallSegmentCurve(hit.layerId, hit.id, clickedSegIdx);
-                  st.pushToast(`Flipped section #${segNum} curve direction`);
-                },
-              },
-              {
-                type: "item",
-                id: isAlreadySemi ? "wall-seg-90" : "wall-seg-180",
-                label: isAlreadySemi
-                  ? `Snap Section #${segNum} to 90° Arch`
-                  : `Snap Section #${segNum} to 180° Semicircle`,
-                onSelect: () => {
-                  const sign = segSag >= 0 ? 1 : -1;
-                  const ratio = isAlreadySemi ? 0.20710678 : 0.5;
-                  st.setWallSegmentCurve(
-                    hit.layerId,
-                    hit.id,
-                    clickedSegIdx,
-                    sign * segArcInfo.chord * ratio,
-                    true,
-                  );
-                  st.pushToast(
-                    isAlreadySemi
-                      ? `Snapped section #${segNum} to 90° arch`
-                      : `Snapped section #${segNum} to 180° semicircle`,
-                  );
-                },
-              },
-            );
-          } else {
-            wallEntries.push({
-              type: "item",
-              id: "wall-seg-180-new",
-              label: `Curve Section #${segNum} Into 180° Semicircle`,
-              onSelect: () => {
-                const bulge = computeDefaultWallEdgeBulge(hit.item, clickedSegIdx, "180");
-                st.setWallSegmentCurve(hit.layerId, hit.id, clickedSegIdx, bulge, true);
-                st.pushToast(`Curved section #${segNum} into 180° semicircle`, "success");
-              },
-            });
-          }
-          wallEntries.push({ type: "separator" });
-        }
-
-        // Room Fill with Active Floor + Last 3 Floor Types Used!
-        if (hit.item.points.length >= 3) {
-          wallEntries.push({
-            type: "item",
-            id: "wall-fill-room",
-            label: `Fill Room: ${activeFloorLabel}`,
-            thumbnailUrl: resolveAssetUrl(activeFloorId, assetLookup),
-            onSelect: () => {
-              const ok = st.fillWallInterior(hit.layerId, hit.id, activeFloorId);
-              if (ok) {
-                st.pushToast(`Filled room interior with ${activeFloorLabel}`, "success");
-              }
-            },
-          });
-          if (recentFloorIds.length > 0) {
-            wallEntries.push({
-              type: "submenu",
-              id: "wall-fill-recent",
-              label: "Fill Room with Last 3 Floors Used",
-              items: recentFloorIds.map((fid, idx) => {
-                const fname = getFloorLabel(fid);
-                return {
-                  id: `wall-fill-rec-${idx}`,
-                  label: fname,
-                  checked: fid === activeFloorId,
-                  thumbnailUrl: resolveAssetUrl(fid, assetLookup),
-                  onSelect: () => {
-                    const ok = st.fillWallInterior(hit.layerId, hit.id, fid);
-                    if (ok) {
-                      st.pushToast(`Filled room interior with ${fname}`, "success");
-                    }
-                  },
-                };
-              }),
-            });
-          }
-          wallEntries.push({ type: "separator" });
-        }
-
-        wallEntries.push(
-          {
-            type: "item",
-            id: "wall-bend",
-            label: wallHasAnyCurve ? "Straighten Entire Wall" : "Smooth Entire Wall Into Curve",
-            onSelect: () => {
+        const wallEntries: ContextMenuEntry[] = [
+          ...buildSectionCurveContextEntries(st, sel, shape, clickedSegIdx, {
+            ...computeSectionContextOptions(
+              shape,
+              clickedSegIdx,
+              edgeHit.closest,
+              "wall",
+              st.wallBreachWidthCells,
+            ),
+            wholeLabel: "Wall",
+            wholeHasAnyCurve: wallHasAnyCurve,
+            onToggleWholeCurve: () => {
               if (wallHasAnyCurve) {
                 st.updateWall(hit.layerId, hit.id, { curved: false, segmentCurves: undefined }, true);
                 st.pushToast("Straightened all sections of wall");
@@ -8118,22 +15816,102 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
                 st.bendSelectedIntoCurve();
               }
             },
-          },
+          }),
+        ];
+
+        // Deduplicated Fill Room flyout (Active Floor first + other recent floors with thumbnails)
+        if (hit.item.points.length >= 3) {
+          wallEntries.push({
+            type: "submenu",
+            id: "wall-fill-room-sub",
+            label: "Fill Room",
+            thumbnailUrl: resolveAssetUrl(activeFloorId, assetLookup),
+            items: [
+              { type: "label", id: "wall-fill-active-lbl", label: "Active Floor Brush" },
+              {
+                id: "wall-fill-active",
+                label: activeFloorLabel,
+                checked: true,
+                thumbnailUrl: resolveAssetUrl(activeFloorId, assetLookup),
+                onSelect: () => {
+                  const ok = st.fillWallInterior(hit.layerId, hit.id, activeFloorId);
+                  if (ok) {
+                    st.pushToast(`Filled room interior with ${activeFloorLabel}`, "success");
+                  }
+                },
+              },
+              ...(otherRecentFloorIds.length > 0
+                ? [
+                    { type: "separator" as const },
+                    { type: "label" as const, id: "wall-fill-recent-lbl", label: "Recently Used Floors" },
+                    ...otherRecentFloorIds.map((fid, idx) => {
+                      const fname = getFloorLabel(fid);
+                      return {
+                        id: `wall-fill-rec-${idx}`,
+                        label: fname,
+                        thumbnailUrl: resolveAssetUrl(fid, assetLookup),
+                        onSelect: () => {
+                          const ok = st.fillWallInterior(hit.layerId, hit.id, fid);
+                          if (ok) {
+                            st.pushToast(`Filled room interior with ${fname}`, "success");
+                          }
+                        },
+                      };
+                    }),
+                  ]
+                : []),
+            ],
+          });
+          wallEntries.push({
+            type: "submenu",
+            id: "wall-auto-furnish-sub",
+            label: "Auto-Furnish Room",
+            items: [
+              { type: "label", id: "wall-furnish-lbl-acad", label: "Academic & Arcane" },
+              ...ROOM_ARCHETYPES.filter((a) => a.category === "academic").map((arch) => ({
+                id: `wall-furnish-${arch.id}`,
+                label: arch.label,
+                onSelect: () => st.autoFurnishWallRoom(hit.layerId, hit.id, arch.id),
+              })),
+              { type: "separator" },
+              { type: "label", id: "wall-furnish-lbl-liv", label: "Living & Tavern" },
+              ...ROOM_ARCHETYPES.filter((a) => a.category === "living").map((arch) => ({
+                id: `wall-furnish-${arch.id}`,
+                label: arch.label,
+                onSelect: () => st.autoFurnishWallRoom(hit.layerId, hit.id, arch.id),
+              })),
+              { type: "separator" },
+              { type: "label", id: "wall-furnish-lbl-util", label: "Utility & Sacred" },
+              ...ROOM_ARCHETYPES.filter((a) => a.category === "utility").map((arch) => ({
+                id: `wall-furnish-${arch.id}`,
+                label: arch.label,
+                onSelect: () => st.autoFurnishWallRoom(hit.layerId, hit.id, arch.id),
+              })),
+            ],
+          });
+        }
+
+        wallEntries.push(
           {
-            type: "item",
-            id: "wall-closed",
-            label: "Closed Room Loop",
-            checked: hit.item.closed,
-            onSelect: () =>
-              st.updateWall(hit.layerId, hit.id, { closed: !hit.item.closed }, true),
-          },
-          {
-            type: "item",
-            id: "wall-light",
-            label: "Blocks Light & VTT Sight",
-            checked: hit.item.blocksLight,
-            onSelect: () =>
-              st.updateWall(hit.layerId, hit.id, { blocksLight: !hit.item.blocksLight }, true),
+            type: "submenu",
+            id: "wall-props-sub",
+            label: "Wall Properties",
+            items: [
+              {
+                id: "wall-closed",
+                label: "Closed Room Loop",
+                checked: hit.item.closed,
+                onSelect: () =>
+                  st.updateWall(hit.layerId, hit.id, { closed: !hit.item.closed }, true),
+              },
+              {
+                id: "wall-light",
+                label: "Blocks Light & VTT Sight",
+                checked: hit.item.blocksLight,
+                onSelect: () =>
+                  st.updateWall(hit.layerId, hit.id, { blocksLight: !hit.item.blocksLight }, true),
+              },
+            ],
           },
           { type: "separator" },
           {
@@ -8158,7 +15936,16 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
 
       if (hit.kind === "path") {
         const sel: SelectionRef = { kind: "path", layerId: hit.layerId, id: hit.id };
-        const handleHit = hitSelectedPolyHandle(e.clientX, e.clientY);
+        const pathLayer = doc.layers.find((l) => l.id === hit.layerId);
+        const pathLevelId = pathLayer?.levelId ?? doc.activeLevelId;
+        const pathLocked = Boolean(pathLayer?.locked);
+        const srcPaths = pathLayer?.paths ?? [];
+        const pathIdx = srcPaths.findIndex((p) => p.id === hit.id);
+        const pathLayers = getMoveTargetLayers(doc, "paths", {
+          levelId: pathLevelId,
+          currentLayerId: hit.layerId,
+          includeAllLevelsInWorld: true,
+        });
         const shape: CurveEditableShape = {
           points: hit.item.points,
           closed: false,
@@ -8166,28 +15953,21 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           segmentCurves: hit.item.segmentCurves,
           noun: "Section",
           minPoints: 2,
-          locked: false,
+          locked: pathLocked,
         };
         const edgeHit = distanceToWall(gridPt, shape);
         const clickedSegIdx =
-          handleHit?.kind === "wall_edge"
-            ? handleHit.segIndex
+          activePolyHandleHit?.kind === "wall_edge"
+            ? activePolyHandleHit.segIndex
             : Math.max(0, edgeHit.segmentIndex);
         st.setSelectedWallSegmentIndex(clickedSegIdx);
         const pathHasAnyCurve = shape.curved || hasWallSegmentCurves(shape);
         const pathEntries: ContextMenuEntry[] = [
-          ...buildSectionCurveContextEntries(
-            st,
-            sel,
-            shape,
-            clickedSegIdx,
-            handleHit?.kind === "vertex" ? handleHit.index : undefined,
-          ),
-          {
-            type: "item",
-            id: "path-bend",
-            label: pathHasAnyCurve ? "Straighten Entire Line" : "Smooth Entire Line Into Curve",
-            onSelect: () => {
+          ...buildSectionCurveContextEntries(st, sel, shape, clickedSegIdx, {
+            ...computeSectionContextOptions(shape, clickedSegIdx, edgeHit.closest, "path"),
+            wholeLabel: "Line",
+            wholeHasAnyCurve: pathHasAnyCurve,
+            onToggleWholeCurve: () => {
               if (pathHasAnyCurve) {
                 st.flattenEntityCurves(sel);
                 st.pushToast("Straightened all sections of line");
@@ -8195,32 +15975,75 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
                 st.bendSelectedIntoCurve();
               }
             },
+          }),
+          {
+            type: "submenu",
+            id: "path-arrange",
+            label: "Arrange & Layer",
+            items: [
+              {
+                id: "path-z-front",
+                label: "Bring to Front",
+                disabled: pathLocked || pathIdx < 0 || pathIdx >= srcPaths.length - 1,
+                onSelect: () => st.reorderSelectedPath("front"),
+              },
+              {
+                id: "path-z-back",
+                label: "Send to Back",
+                disabled: pathLocked || pathIdx <= 0,
+                onSelect: () => st.reorderSelectedPath("back"),
+              },
+              ...(pathLayers.length > 0
+                ? [
+                    { type: "separator" as const },
+                    { type: "label" as const, id: "path-mv-lbl", label: "Move to Layer" },
+                    ...pathLayers.map((l) => ({
+                      id: `path-mv-${l.id}`,
+                      label: l.name,
+                      checked: l.id === hit.layerId,
+                      disabled: pathLocked && l.id !== hit.layerId,
+                      onSelect: () => st.moveSelectionToLayer(l.id),
+                    })),
+                  ]
+                : []),
+              { type: "separator" as const },
+              {
+                id: "path-mv-new",
+                label: "+ Move to New Lines Layer",
+                disabled: pathLocked,
+                onSelect: () => st.moveSelectedPathToNewLayer(),
+              },
+            ],
           },
           {
-            type: "item",
-            id: "path-flip-slope",
-            label: "Flip Slope Side (Uphill ↔ Downhill)",
-            checked: Boolean(hit.item.flipSide),
-            onSelect: () => {
-              st.updatePath(hit.layerId, hit.id, { flipSide: !hit.item.flipSide }, true);
-              st.pushToast("Flipped embankment / path side direction", "success");
-            },
-          },
-          {
-            type: "item",
-            id: "path-taper",
-            label: "Taper Line Ends",
-            checked: hit.item.taperEnds,
-            onSelect: () =>
-              st.updatePath(hit.layerId, hit.id, { taperEnds: !hit.item.taperEnds }, true),
-          },
-          {
-            type: "item",
-            id: "path-fade",
-            label: "Fade Line Ends",
-            checked: hit.item.fadeEnds,
-            onSelect: () =>
-              st.updatePath(hit.layerId, hit.id, { fadeEnds: !hit.item.fadeEnds }, true),
+            type: "submenu",
+            id: "path-options-sub",
+            label: "Line Options",
+            items: [
+              {
+                id: "path-flip-slope",
+                label: "Flip Slope Side (Uphill ↔ Downhill)",
+                checked: Boolean(hit.item.flipSide),
+                onSelect: () => {
+                  st.updatePath(hit.layerId, hit.id, { flipSide: !hit.item.flipSide }, true);
+                  st.pushToast("Flipped embankment / path side direction", "success");
+                },
+              },
+              {
+                id: "path-taper",
+                label: "Taper Line Ends",
+                checked: hit.item.taperEnds,
+                onSelect: () =>
+                  st.updatePath(hit.layerId, hit.id, { taperEnds: !hit.item.taperEnds }, true),
+              },
+              {
+                id: "path-fade",
+                label: "Fade Line Ends",
+                checked: hit.item.fadeEnds,
+                onSelect: () =>
+                  st.updatePath(hit.layerId, hit.id, { fadeEnds: !hit.item.fadeEnds }, true),
+              },
+            ],
           },
           { type: "separator" },
           {
@@ -8245,6 +16068,12 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
 
       if (hit.kind === "portal") {
         const isSwingDoor = hit.item.kind !== "window" && hit.item.kind !== "gate";
+        const linkedWallExists = Boolean(
+          hit.item.wallId &&
+            doc.layers.some(
+              (l) => l.kind === "walls" && l.walls?.some((w) => w.id === hit.item.wallId),
+            ),
+        );
         onOpenContextMenu(e.clientX, e.clientY, "Portal Actions", [
           {
             type: "item",
@@ -8287,6 +16116,23 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
               ]
             : []),
           { type: "separator" },
+          linkedWallExists
+            ? {
+                type: "item",
+                id: "detach-portal-wall",
+                label: "Detach from Host Wall",
+                onSelect: () => {
+                  st.updatePortal(hit.layerId, hit.id, { wallId: undefined }, true);
+                  st.pushToast("Detached door / window from wall");
+                },
+              }
+            : {
+                type: "item",
+                id: "snap-portal-wall",
+                label: "Snap & Link to Nearest Wall",
+                onSelect: () => st.snapPortalToNearestWall(hit.layerId, hit.id),
+              },
+          { type: "separator" },
           {
             type: "item",
             id: "del-portal",
@@ -8300,16 +16146,84 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       }
 
       if (hit.kind === "scatter") {
+        const curLayoutMode = hit.item.layoutMode ?? "organic";
         onOpenContextMenu(e.clientX, e.clientY, "Scatter Zone Actions", [
           {
             type: "item",
             id: "reseed-scatter",
-            label: "Re-Seed Foliage Layout",
+            label: "Re-Seed Layout",
             onSelect: () => {
               st.reseedScatterZone(hit.layerId, hit.id);
               st.pushToast("Re-seeded Smart Scatter Zone", "success");
             },
           },
+          {
+            type: "submenu",
+            id: "scatter-mode-sub",
+            label: "Layout Mode",
+            items: [
+              {
+                id: "sc-mode-smart",
+                label: "Smart Room Auto-Fill",
+                checked: curLayoutMode === "smart_room",
+                onSelect: () =>
+                  st.updateScatterZone(hit.layerId, hit.id, { layoutMode: "smart_room" }, true, true),
+              },
+              {
+                id: "sc-mode-wall",
+                label: "Wall Perimeter Hug",
+                checked: curLayoutMode === "wall_perimeter",
+                onSelect: () =>
+                  st.updateScatterZone(hit.layerId, hit.id, { layoutMode: "wall_perimeter" }, true, true),
+              },
+              {
+                id: "sc-mode-surface",
+                label: "Tabletop / Surface Dress",
+                checked: curLayoutMode === "surface_dress",
+                onSelect: () =>
+                  st.updateScatterZone(hit.layerId, hit.id, { layoutMode: "surface_dress" }, true, true),
+              },
+              {
+                id: "sc-mode-courtyard",
+                label: "Courtyard / Quad Plaza",
+                checked: curLayoutMode === "courtyard_quad",
+                onSelect: () =>
+                  st.updateScatterZone(hit.layerId, hit.id, { layoutMode: "courtyard_quad" }, true, true),
+              },
+              {
+                id: "sc-mode-organic",
+                label: "Organic Poisson Scatter",
+                checked: curLayoutMode === "organic",
+                onSelect: () =>
+                  st.updateScatterZone(hit.layerId, hit.id, { layoutMode: "organic" }, true, true),
+              },
+            ],
+          },
+          {
+            type: "item",
+            id: "scatter-auto-lights",
+            label: "Add Matching Atmospheric 2D Lights",
+            disabled: hit.item.placements.length === 0,
+            onSelect: () => st.addLightsForScatterZone(hit.layerId, hit.id),
+          },
+          ...(hit.item.sourceWallId
+            ? [
+                {
+                  type: "item" as const,
+                  id: "resync-scatter-walls",
+                  label: "Re-Fit Zone to Room Walls",
+                  onSelect: () => st.resyncScatterZoneToRoom(hit.layerId, hit.id),
+                },
+              ]
+            : []),
+          {
+            type: "item",
+            id: "bake-scatter",
+            label: `Bake ${hit.item.placements.length} Props to Editable Objects`,
+            disabled: hit.item.placements.length === 0,
+            onSelect: () => st.bakeScatterZoneToObjects(hit.layerId, hit.id),
+          },
+          { type: "separator" },
           {
             type: "item",
             id: "toggle-outline",
@@ -8407,7 +16321,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       if (hit.kind === "roof") {
         const rf = hit.item;
         const sel: SelectionRef = { kind: "roof", layerId: hit.layerId, id: hit.id };
-        const handleHit = hitSelectedPolyHandle(e.clientX, e.clientY);
+        const roofLayer = doc.layers.find((l) => l.id === hit.layerId);
         const roofSectionEntries: ContextMenuEntry[] = [];
         let roofHasAnyCurve = Boolean(rf.curved);
         if (rf.style !== "cone") {
@@ -8418,23 +16332,29 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
             segmentCurves: rf.segmentCurves,
             noun: "Ridge",
             minPoints: 2,
-            locked: false,
+            locked: Boolean(roofLayer?.locked),
           };
           const edgeHit = distanceToWall(gridPt, shape);
           const clickedSegIdx =
-            handleHit?.kind === "wall_edge"
-              ? handleHit.segIndex
+            activePolyHandleHit?.kind === "wall_edge"
+              ? activePolyHandleHit.segIndex
               : Math.max(0, edgeHit.segmentIndex);
           st.setSelectedWallSegmentIndex(clickedSegIdx);
           roofHasAnyCurve = shape.curved || hasWallSegmentCurves(shape);
           roofSectionEntries.push(
-            ...buildSectionCurveContextEntries(
-              st,
-              sel,
-              shape,
-              clickedSegIdx,
-              handleHit?.kind === "vertex" ? handleHit.index : undefined,
-            ),
+            ...buildSectionCurveContextEntries(st, sel, shape, clickedSegIdx, {
+              ...computeSectionContextOptions(shape, clickedSegIdx, edgeHit.closest),
+              wholeLabel: "Ridge",
+              wholeHasAnyCurve: roofHasAnyCurve,
+              onToggleWholeCurve: () => {
+                if (roofHasAnyCurve) {
+                  st.flattenEntityCurves(sel);
+                  st.pushToast("Straightened entire roof ridge");
+                } else {
+                  st.bendSelectedIntoCurve();
+                }
+              },
+            }),
           );
         }
         const styleOptions: Array<{ id: RoofStyle; label: string }> = [
@@ -8457,59 +16377,44 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
               onSelect: () => st.updateRoof(hit.layerId, hit.id, { style: opt.id }, true),
             })),
           },
-          ...(rf.style !== "cone"
-            ? [
-                {
-                  type: "item" as const,
-                  id: "roof-curve",
-                  label: roofHasAnyCurve
-                    ? "Straighten Entire Ridge"
-                    : "Smooth Entire Ridge Into Curve",
-                  onSelect: () => {
-                    if (roofHasAnyCurve) {
-                      st.flattenEntityCurves(sel);
-                      st.pushToast("Straightened entire roof ridge");
-                    } else {
-                      st.bendSelectedIntoCurve();
-                    }
-                  },
+          {
+            type: "submenu",
+            id: "roof-options-sub",
+            label: "Roof & Sun Options",
+            items: [
+              ...(rf.style === "shed"
+                ? [
+                    {
+                      id: "roof-flip",
+                      label: "Flip Lean-To Slope Side",
+                      shortcut: "X",
+                      checked: rf.flipSlope,
+                      onSelect: () =>
+                        st.updateRoof(hit.layerId, hit.id, { flipSlope: !rf.flipSlope }, true),
+                    },
+                    { type: "separator" as const },
+                  ]
+                : []),
+              {
+                id: "roof-front",
+                label: "Bring Roof to Front (Overlap)",
+                onSelect: () => st.reorderRoofInLayer(hit.layerId, hit.id, "front"),
+              },
+              {
+                id: "roof-back",
+                label: "Send Roof to Back",
+                onSelect: () => st.reorderRoofInLayer(hit.layerId, hit.id, "back"),
+              },
+              { type: "separator" },
+              {
+                id: "roof-sync-sun",
+                label: `Sync Sun Angle (${Math.round(rf.sunAngleDeg)}°) to All Roofs`,
+                onSelect: () => {
+                  st.syncSunAngleToAllRoofs(rf.sunAngleDeg);
+                  st.pushToast(`Synced all roofs to ${Math.round(rf.sunAngleDeg)}° sunlight`, "success");
                 },
-              ]
-            : []),
-          ...(rf.style === "shed"
-            ? [
-                {
-                  type: "item" as const,
-                  id: "roof-flip",
-                  label: "Flip Lean-To Slope Side",
-                  shortcut: "X",
-                  checked: rf.flipSlope,
-                  onSelect: () =>
-                    st.updateRoof(hit.layerId, hit.id, { flipSlope: !rf.flipSlope }, true),
-                },
-              ]
-            : []),
-          { type: "separator" },
-          {
-            type: "item",
-            id: "roof-front",
-            label: "Bring Roof to Front (Overlap)",
-            onSelect: () => st.reorderRoofInLayer(hit.layerId, hit.id, "front"),
-          },
-          {
-            type: "item",
-            id: "roof-back",
-            label: "Send Roof to Back",
-            onSelect: () => st.reorderRoofInLayer(hit.layerId, hit.id, "back"),
-          },
-          {
-            type: "item",
-            id: "roof-sync-sun",
-            label: `Sync Sun Angle (${Math.round(rf.sunAngleDeg)}°) to All Roofs`,
-            onSelect: () => {
-              st.syncSunAngleToAllRoofs(rf.sunAngleDeg);
-              st.pushToast(`Synced all roofs to ${Math.round(rf.sunAngleDeg)}° sunlight`, "success");
-            },
+              },
+            ],
           },
           { type: "separator" },
           {
@@ -8597,11 +16502,10 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         const sel: SelectionRef = { kind: hit.kind, layerId: hit.layerId, id: hit.id };
         const shape = resolveCurveEditableEntity(doc, sel);
         if (shape) {
-          const handleHit = hitSelectedPolyHandle(e.clientX, e.clientY);
           const edgeHit = distanceToWall(gridPt, shape);
           const clickedSegIdx =
-            handleHit?.kind === "wall_edge"
-              ? handleHit.segIndex
+            activePolyHandleHit?.kind === "wall_edge"
+              ? activePolyHandleHit.segIndex
               : Math.max(0, edgeHit.segmentIndex);
           st.setSelectedWallSegmentIndex(clickedSegIdx);
           const hasAnyCurve = shape.curved || hasWallSegmentCurves(shape);
@@ -8618,21 +16522,32 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
             world_region: "Border",
           };
           const wholeLabel = wholeMap[hit.kind];
+          const splitKind: SectionContextOptions["splitKind"] =
+            hit.kind === "world_river" || hit.kind === "world_trail" ? hit.kind : undefined;
+          const worldLayerKind: WorldCartographyLayerKind | null =
+            hit.kind === "world_river"
+              ? "world_rivers"
+              : hit.kind === "world_trail"
+                ? "world_trails"
+                : hit.kind === "world_region"
+                  ? "world_regions"
+                  : null;
+          const worldTargetLayers = worldLayerKind
+            ? getMoveTargetLayers(doc, worldLayerKind, {
+                levelId: doc.activeLevelId,
+                dmViewMode,
+              })
+            : [];
+          const currentWorldOwnerId =
+            worldLayerKind && hit.kind !== "water"
+              ? resolveWorldEntityLayerId(doc, worldLayerKind, hit.item, doc.activeLevelId) ?? hit.layerId
+              : null;
           const entries: ContextMenuEntry[] = [
-            ...buildSectionCurveContextEntries(
-              st,
-              sel,
-              shape,
-              clickedSegIdx,
-              handleHit?.kind === "vertex" ? handleHit.index : undefined,
-            ),
-            {
-              type: "item",
-              id: "ent-whole-curve",
-              label: hasAnyCurve
-                ? `Straighten Entire ${wholeLabel}`
-                : `Smooth Entire ${wholeLabel} Into Curve`,
-              onSelect: () => {
+            ...buildSectionCurveContextEntries(st, sel, shape, clickedSegIdx, {
+              ...computeSectionContextOptions(shape, clickedSegIdx, edgeHit.closest, splitKind),
+              wholeLabel,
+              wholeHasAnyCurve: hasAnyCurve,
+              onToggleWholeCurve: () => {
                 if (hasAnyCurve) {
                   st.flattenEntityCurves(sel);
                   st.pushToast(`Straightened entire ${wholeLabel.toLowerCase()}`);
@@ -8640,16 +16555,36 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
                   st.bendSelectedIntoCurve();
                 }
               },
+            }),
+            {
+              type: "item",
+              id: "dup-shape",
+              label: `Duplicate ${wholeLabel}`,
+              shortcut: "Ctrl+D",
+              onSelect: () => st.duplicateSelection(1.0, 1.0),
             },
-            { type: "separator" },
-            ...(hit.kind === "water"
+            ...(worldLayerKind && worldTargetLayers.length > 1
               ? [
                   {
-                    type: "item" as const,
-                    id: "dup-water",
-                    label: "Duplicate Water Body",
-                    shortcut: "Ctrl+D",
-                    onSelect: () => st.duplicateSelection(1.0, 1.0),
+                    type: "submenu" as const,
+                    id: "world-shape-move-layer",
+                    label: "Move to Layer",
+                    items: worldTargetLayers.map((lyr) => ({
+                      id: `wshp-mv-${lyr.id}`,
+                      label: lyr.name,
+                      checked: currentWorldOwnerId === lyr.id,
+                      onSelect: () => {
+                        if (hit.kind === "world_river") {
+                          st.updateWorldRiver(hit.id, { layerId: lyr.id }, true);
+                        } else if (hit.kind === "world_trail") {
+                          st.updateWorldTrail(hit.id, { layerId: lyr.id }, true);
+                        } else if (hit.kind === "world_region") {
+                          st.updateWorldRegion(hit.id, { layerId: lyr.id }, true);
+                        }
+                        st.setSelection({ kind: hit.kind, layerId: lyr.id, id: hit.id });
+                        st.pushToast(`Moved ${wholeLabel.toLowerCase()} to ${lyr.name}`, "success");
+                      },
+                    })),
                   },
                 ]
               : []),
@@ -8680,82 +16615,137 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       return;
     }
 
-    // Empty Canvas Context Menu
-    onOpenContextMenu(e.clientX, e.clientY, "Canvas Actions", [
+    // Empty Canvas Context Menu (Mode-Aware: Battlemap vs. World Atlas)
+    const isWorld = doc.mode === "world";
+    const hasCopiedGroup = Boolean(st.copiedObjects && st.copiedObjects.length > 1);
+    const hasPastePayload = Boolean(
+      st.copiedObject || (st.copiedObjects && st.copiedObjects.length > 0),
+    );
+    const pasteLabel = hasCopiedGroup
+      ? isWorld
+        ? "Paste Symbol Group Here"
+        : "Paste Prop Group Here"
+      : isWorld
+        ? "Paste Symbol Here"
+        : "Paste Prop Here";
+    const worldGridOn = Boolean(doc.world && doc.world.overlays.grid.style !== "none");
+    const worldPoliticalOn = doc.world?.politicalOverlayVisible !== false;
+
+    const viewOverlayItems: Extract<ContextMenuEntry, { type: "submenu" }>["items"] = isWorld
+      ? [
+          ...(doc.world
+            ? [
+                {
+                  id: "toggle-world-grid",
+                  label: "Show Overland Grid",
+                  checked: worldGridOn,
+                  onSelect: () => {
+                    const curGrid = doc.world?.overlays.grid;
+                    if (!curGrid) return;
+                    st.updateWorldOverlays(
+                      { grid: { ...curGrid, style: worldGridOn ? "none" : "hex_flat" } },
+                      true,
+                    );
+                  },
+                },
+                {
+                  id: "toggle-world-political",
+                  label: "Show Political Borders",
+                  checked: worldPoliticalOn,
+                  onSelect: () =>
+                    st.updateWorldMeta({ politicalOverlayVisible: !worldPoliticalOn }, true),
+                },
+                { type: "separator" as const },
+              ]
+            : []),
+          {
+            id: "toggle-dm",
+            label: "DM View (Show Spoiler Notes)",
+            checked: st.dmViewMode,
+            onSelect: () => st.setDmViewMode(!st.dmViewMode),
+          },
+        ]
+      : [
+          {
+            id: "toggle-grid",
+            label: "Show Tactical Grid",
+            checked: doc.canvas.grid.visible,
+            onSelect: () => st.setGridSettings({ visible: !doc.canvas.grid.visible }),
+          },
+          {
+            id: "toggle-lighting",
+            label: "Real-Time 2D Raycast Lighting",
+            checked: doc.lighting.enabled,
+            onSelect: () => st.setLightingSettings({ enabled: !doc.lighting.enabled }),
+          },
+          {
+            id: "toggle-vtt",
+            label: "Show VTT Wall & Light Overlay",
+            checked: st.showVttOverlay,
+            onSelect: () => st.setShowVttOverlay(!st.showVttOverlay),
+          },
+          { type: "separator" },
+          {
+            id: "toggle-dm",
+            label: "DM View (Show Spoiler Notes)",
+            checked: st.dmViewMode,
+            onSelect: () => st.setDmViewMode(!st.dmViewMode),
+          },
+        ];
+
+    onOpenContextMenu(e.clientX, e.clientY, isWorld ? "World Atlas Actions" : "Canvas Actions", [
       {
         type: "item",
         id: "paste-here",
-        label: "Paste Prop Here",
+        label: pasteLabel,
         shortcut: "Ctrl+V",
-        disabled: !st.copiedObject,
+        disabled: !hasPastePayload,
         onSelect: () => st.pasteAt(snapped.x, snapped.y),
       },
-      {
-        type: "item",
-        id: "quick-light",
-        label: "Add 2D Light Here",
-        onSelect: () => {
-          st.addLight({
-            id: `lt-${Date.now()}`,
-            name: "Station Lantern",
-            x: snapped.x,
-            y: snapped.y,
-            radiusCells: 7.0,
-            intensity: 1.1,
-            colorHex: "#FFBE5C",
-            castShadows: true,
-            coneAngleDeg: 360,
-            directionRad: 0,
-            flicker: false,
-          });
-          st.pushToast("Placed 2D Light", "success");
-        },
-      },
+      ...(!isWorld
+        ? [
+            {
+              type: "item" as const,
+              id: "quick-light",
+              label: "Add 2D Light Here",
+              onSelect: () => {
+                st.addLight({
+                  id: `lt-${Date.now()}`,
+                  name: "Station Lantern",
+                  x: snapped.x,
+                  y: snapped.y,
+                  radiusCells: 7.0,
+                  intensity: 1.1,
+                  colorHex: "#FFBE5C",
+                  castShadows: true,
+                  coneAngleDeg: 360,
+                  directionRad: 0,
+                  flicker: false,
+                });
+                st.pushToast("Placed 2D Light", "success");
+              },
+            },
+          ]
+        : []),
       {
         type: "item",
         id: "quick-note",
         label: "Pin DM-Only Secret Note Here",
         onSelect: () => {
-          st.addDmNote({
-            id: `dm-${Date.now()}`,
-            x: snapped.x,
-            y: snapped.y,
-            badge: "SECRET",
-            title: "GM Encounter Cue",
-            body: "Hidden mechanic or ambush trigger.",
-            colorHex: "#F59E0B",
-          });
-          st.pushToast("Pinned DM Note", "success");
+          const defMeta = getDmNoteBadgeMeta(st.dmNoteDefaultBadge);
+          st.addDmNote(
+            {
+              id: `dm-${Date.now()}`,
+              x: snapped.x,
+              y: snapped.y,
+              badge: st.dmNoteDefaultBadge,
+              title: `New ${defMeta.label}`,
+              body: "",
+              colorHex: st.dmNoteDefaultColorHex || defMeta.defaultColorHex,
+            },
+            { openEditor: true },
+          );
         },
-      },
-      { type: "separator" },
-      {
-        type: "item",
-        id: "toggle-grid",
-        label: "Show Tactical Grid",
-        checked: doc.canvas.grid.visible,
-        onSelect: () => st.setGridSettings({ visible: !doc.canvas.grid.visible }),
-      },
-      {
-        type: "item",
-        id: "toggle-lighting",
-        label: "Real-Time 2D Raycast Lighting",
-        checked: doc.lighting.enabled,
-        onSelect: () => st.setLightingSettings({ enabled: !doc.lighting.enabled }),
-      },
-      {
-        type: "item",
-        id: "toggle-vtt",
-        label: "Show VTT Wall & Light Overlay",
-        checked: st.showVttOverlay,
-        onSelect: () => st.setShowVttOverlay(!st.showVttOverlay),
-      },
-      {
-        type: "item",
-        id: "toggle-dm",
-        label: "DM View (Show Spoiler Notes)",
-        checked: st.dmViewMode,
-        onSelect: () => st.setDmViewMode(!st.dmViewMode),
       },
       { type: "separator" },
       {
@@ -8766,18 +16756,44 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         onSelect: fitToScreen,
       },
       {
-        type: "item",
-        id: "open-export",
-        label: "Open 8K / 55\" TV Export Studio…",
-        shortcut: "Ctrl+E",
-        onSelect: () => st.setExportModalOpen(true),
+        type: "submenu",
+        id: "canvas-view-overlays",
+        label: "View & Overlays",
+        items: viewOverlayItems,
       },
       {
-        type: "item",
-        id: "open-prefs",
-        label: "Studio Preferences…",
-        shortcut: "Ctrl+,",
-        onSelect: () => st.setPreferencesModalOpen(true),
+        type: "submenu",
+        id: "canvas-project-sub",
+        label: "Canvas & Project",
+        items: [
+          {
+            id: "resize-canvas",
+            label: "Resize Canvas & Map Settings…",
+            shortcut: "Ctrl+Shift+R",
+            onSelect: () => st.setResizeMapModalOpen(true),
+          },
+          {
+            id: "drag-canvas-edges",
+            label: st.canvasEdgeResizeMode
+              ? "Exit Canvas Edge Resize Mode"
+              : "Drag Canvas Edges on Viewport",
+            checked: st.canvasEdgeResizeMode,
+            onSelect: () => st.setCanvasEdgeResizeMode(!st.canvasEdgeResizeMode),
+          },
+          { type: "separator" },
+          {
+            id: "open-export",
+            label: "Open Export Studio…",
+            shortcut: "Ctrl+E",
+            onSelect: () => st.setExportModalOpen(true),
+          },
+          {
+            id: "open-prefs",
+            label: "Studio Preferences…",
+            shortcut: "Ctrl+,",
+            onSelect: () => st.setPreferencesModalOpen(true),
+          },
+        ],
       },
     ]);
   };
@@ -8834,48 +16850,98 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     st.pushToast(`Stamped ${asset.displayName}`, "success");
   };
 
-  const adjustZoom = (factor: number) => {
-    const wrap = wrapRef.current;
-    if (!wrap) return;
-    const cx = wrap.clientWidth / 2;
-    const cy = wrap.clientHeight / 2;
-    const oldCell = camRef.current.cellPx;
-    const maxCell = doc.mode === "world" ? 512 : 256;
-    const nextCell = Math.max(8, Math.min(maxCell, oldCell * factor));
-    const s = nextCell / oldCell;
-    camRef.current.x = cx - (cx - camRef.current.x) * s;
-    camRef.current.y = cy - (cy - camRef.current.y) * s;
-    camRef.current.cellPx = nextCell;
-    useDocumentStore.getState().setZoomPercent(Math.round((nextCell / 32) * 100));
-    bumpRender();
-  };
+  const adjustZoom = useCallback(
+    (factor: number) => {
+      const wrap = wrapRef.current;
+      if (!wrap) return;
+      const cx = wrap.clientWidth / 2;
+      const cy = wrap.clientHeight / 2;
+      const oldCell = camRef.current.cellPx;
+      const maxCell = useDocumentStore.getState().getActiveDoc().mode === "world" ? 512 : 256;
+      const nextCell = Math.max(8, Math.min(maxCell, oldCell * factor));
+      const s = nextCell / oldCell;
+      camRef.current.x = cx - (cx - camRef.current.x) * s;
+      camRef.current.y = cy - (cy - camRef.current.y) * s;
+      camRef.current.cellPx = nextCell;
+      useDocumentStore.getState().setZoomPercent(Math.round((nextCell / 32) * 100));
+      bumpRender();
+    },
+    [bumpRender],
+  );
 
-  const setZoomPercentCentered = (pct: number) => {
-    const wrap = wrapRef.current;
-    if (!wrap) return;
-    const cx = wrap.clientWidth / 2;
-    const cy = wrap.clientHeight / 2;
-    const oldCell = camRef.current.cellPx;
-    const maxCell = doc.mode === "world" ? 512 : 256;
-    const nextCell = Math.max(8, Math.min(maxCell, (pct / 100) * 32));
-    const s = nextCell / oldCell;
-    camRef.current.x = cx - (cx - camRef.current.x) * s;
-    camRef.current.y = cy - (cy - camRef.current.y) * s;
-    camRef.current.cellPx = nextCell;
-    useDocumentStore.getState().setZoomPercent(Math.round((nextCell / 32) * 100));
-    bumpRender();
-  };
+  const setZoomPercentCentered = useCallback(
+    (pct: number) => {
+      const wrap = wrapRef.current;
+      if (!wrap) return;
+      const cx = wrap.clientWidth / 2;
+      const cy = wrap.clientHeight / 2;
+      const oldCell = camRef.current.cellPx;
+      const maxCell = useDocumentStore.getState().getActiveDoc().mode === "world" ? 512 : 256;
+      const nextCell = Math.max(8, Math.min(maxCell, (pct / 100) * 32));
+      const s = nextCell / oldCell;
+      camRef.current.x = cx - (cx - camRef.current.x) * s;
+      camRef.current.y = cy - (cy - camRef.current.y) * s;
+      camRef.current.cellPx = nextCell;
+      useDocumentStore.getState().setZoomPercent(Math.round((nextCell / 32) * 100));
+      bumpRender();
+    },
+    [bumpRender],
+  );
 
-  const tvCal = computeTvCalibration(
-    preferences.defaultTvDiagonal,
-    preferences.defaultTvWidth,
-    preferences.defaultTvHeight,
+  const hudBadge = useMemo(
+    () => formatCanvasHudBadge(doc, preferences),
+    [doc, preferences],
   );
 
   const selectionDetails = useMemo(
     () => describeSelection(doc, selection, assetLookup),
     [doc, selection, assetLookup],
   );
+
+  const groupHudDetails = useMemo(() => {
+    if (selection) return null;
+    if (multiSelectedObjects.length >= 2) {
+      const resolved = resolveMultiSelectedObjects(doc, multiSelectedObjects);
+      if (resolved.length < 2) return null;
+      const bounds = getGroupBounds(resolved.map((r) => r.obj));
+      if (!bounds) return null;
+      const activeLv = doc.levels.find((lv) => lv.id === doc.activeLevelId);
+      return {
+        count: resolved.length,
+        noun: doc.mode === "world" ? "Symbols" : "Props",
+        widthSq: bounds.width,
+        heightSq: bounds.height,
+        floorCode: doc.mode === "world" ? "WORLD" : activeLv?.shortCode ?? "",
+      };
+    }
+    if (doc.mode === "world" && multiSelectedWorldEntities.length >= 2) {
+      const bounds = getWorldEntitiesBounds(doc, multiSelectedWorldEntities);
+      if (!bounds) return null;
+      const desc = describeMultiWorldEntities(multiSelectedWorldEntities);
+      return {
+        count: desc.count,
+        noun: desc.noun,
+        widthSq: bounds.width,
+        heightSq: bounds.height,
+        floorCode: "WORLD",
+      };
+    }
+    return null;
+  }, [doc, selection, multiSelectedObjects, multiSelectedWorldEntities]);
+
+  const activeFloorAutoLightPlan = useMemo(() => {
+    if (activeTool !== "light" || doc.mode === "world") return null;
+    return planAutoLightsForDocument(doc, {
+      scope: "floor",
+      includeScatterZones: true,
+      vaultLookup: assetLookup,
+    });
+  }, [activeTool, doc, assetLookup]);
+
+  const activeAutoFloorAsset =
+    activeTool === "wall" && wallAutoFillClosed && doc.mode === "battlemap"
+      ? assetLookup.get(activeTerrainAssetId)
+      : undefined;
 
   const activeDrawAsset =
     activeTool === "wall"
@@ -8884,13 +16950,17 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         ? assetLookup.get(activePathAssetId)
         : activeTool === "roof"
           ? assetLookup.get(activeRoofAssetId)
-          : activeTool === "portal"
-            ? assetLookup.get(activePortalAssetId)
-            : activeTool === "terrain"
-              ? assetLookup.get(activeTerrainAssetId)
-              : activeTool === "stamp" && selectedAssetId
-                ? assetLookup.get(selectedAssetId)
-                : undefined;
+          : activeTool === "cave"
+            ? assetLookup.get(caveFloorAssetId)
+            : activeTool === "water"
+              ? assetLookup.get(waterTextureAssetId)
+              : activeTool === "portal"
+                ? assetLookup.get(activePortalAssetId)
+                : activeTool === "terrain"
+                  ? assetLookup.get(activeTerrainAssetId)
+                  : activeTool === "stamp" && resolvedStampAssetId
+                    ? assetLookup.get(resolvedStampAssetId)
+                    : undefined;
 
   const handleMapFileDragOver = (e: React.DragEvent<HTMLDivElement>) => {
     if (!e.dataTransfer.types.includes("Files")) return;
@@ -8909,24 +16979,71 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     setMapDropActive(false);
     const file = e.dataTransfer.files?.[0];
     if (!file) return;
-    const lower = file.name.toLowerCase();
-    if (
-      !lower.endsWith(".dcmap") &&
-      !lower.endsWith(".wonderdraft_map") &&
-      !lower.endsWith(".dungeondraft_map") &&
-      !lower.endsWith(".json")
-    ) {
+    const st = useDocumentStore.getState();
+    const kind = classifyImportFile(file.name);
+
+    if (kind === "image") {
+      const curDoc = st.getActiveDoc();
+      st.pushToast(`Loading reference image "${file.name}"...`, "info");
+      try {
+        const { overlay } = await importReferenceImageFile(
+          file,
+          curDoc.canvas.widthCells,
+          curDoc.canvas.heightCells,
+        );
+        st.setReferenceOverlay(overlay, true);
+        st.toggleReferencePanel(true);
+        if (!st.dmViewMode) st.setDmViewMode(true);
+        st.pushToast(
+          `Loaded reference "${file.name}" (${overlay.naturalWidth.toLocaleString()}×${overlay.naturalHeight.toLocaleString()} px)`,
+          "success",
+        );
+      } catch (err) {
+        st.pushToast(
+          err instanceof Error ? err.message : "Could not decode dropped image.",
+          "warning",
+        );
+      }
       return;
     }
+
+    if (kind === "asset_zip") {
+      st.pushToast(`Mounting Wonderdraft asset pack "${file.name}"…`, "info");
+      try {
+        const res = await useVaultStore.getState().importWonderdraftPack(file);
+        if (res.count > 0) {
+          st.pushToast(
+            `Mounted Wonderdraft pack "${res.name}" (${res.count} symbols)!`,
+            "success",
+          );
+        } else {
+          st.pushToast(`No PNG/WebP symbols found inside "${file.name}"`, "warning");
+        }
+      } catch (err) {
+        st.pushToast(`Failed importing Wonderdraft zip: ${String(err)}`, "warning");
+      }
+      return;
+    }
+
+    if (kind === "unsupported") {
+      st.pushToast(buildUnsupportedFileToast(file.name), "warning");
+      return;
+    }
+
     const bytes = new Uint8Array(await file.arrayBuffer());
-    if (lower.endsWith(".wonderdraft_map") || lower.endsWith(".dungeondraft_map")) {
-      useDocumentStore.getState().openExternalMapImport(file.name, bytes);
+    if (kind === "wonderdraft" || kind === "dungeondraft") {
+      st.openExternalMapImport(file.name, bytes);
       return;
     }
     const text = new TextDecoder("utf-8").decode(bytes);
-    const ok = useDocumentStore.getState().loadDocumentJson(text);
-    if (!ok) {
-      useDocumentStore.getState().openExternalMapImport(file.name, bytes);
+    const ok = st.loadDocumentJson(text);
+    if (ok) {
+      st.pushToast(
+        `Opened ${file.name} · Press Ctrl+S to bind disk Auto-Save`,
+        "success",
+      );
+    } else {
+      st.openExternalMapImport(file.name, bytes);
     }
   };
 
@@ -8956,10 +17073,10 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           }}
         >
           <strong style={{ color: "var(--accent-gold)", fontSize: 16 }}>
-            Drop Map to Open or Import
+            Drop Map, Reference Image, or Asset Pack
           </strong>
           <span style={{ color: "var(--text-secondary)", fontSize: 12 }}>
-            Supports .dcmap, .wonderdraft_map &amp; .dungeondraft_map (auto-swaps into CC0 Vault)
+            Opens .dcmap / .wonderdraft_map / .dungeondraft_map · Loads .png / .jpg / .webp as Reference Trace · Mounts .zip Asset Packs
           </span>
         </div>
       )}
@@ -8976,6 +17093,61 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
             {dmViewMode ? <Eye size={13} /> : <EyeOff size={13} />}
             <span>{dmViewMode ? "DM View" : "Player View"}</span>
           </button>
+
+          {dmViewMode && (
+            <button
+              type="button"
+              className="dc-btn dc-btn-ghost"
+              style={{ height: 26, padding: "0 7px", fontSize: 10.5, fontFamily: "var(--font-mono)" }}
+              onClick={() => {
+                const next =
+                  dmPinDisplayStyle === "pill"
+                    ? "numbered"
+                    : dmPinDisplayStyle === "numbered"
+                      ? "icon"
+                      : "pill";
+                useDocumentStore.getState().setDmPinDisplayStyle(next);
+              }}
+              title="Cycle DM Note Pin Display Style: Title Pills -> Compact #Numbers -> Minimal Dots"
+            >
+              <span>
+                {dmPinDisplayStyle === "pill"
+                  ? "Pins: Pills"
+                  : dmPinDisplayStyle === "numbered"
+                    ? "Pins: #Keys"
+                    : "Pins: Dots"}
+              </span>
+            </button>
+          )}
+
+          {dmViewMode && (
+            <button
+              type="button"
+              className={`dc-btn dc-btn-ghost ${referencePanelOpen || doc.referenceOverlay?.visible ? "active" : ""}`}
+              style={{
+                height: 26,
+                padding: "0 8px",
+                fontSize: 11,
+                borderColor: doc.referenceOverlay?.visible ? "rgba(56, 189, 248, 0.55)" : undefined,
+                color: doc.referenceOverlay?.visible ? "#7DD3FC" : undefined,
+              }}
+              onClick={() => useDocumentStore.getState().toggleReferencePanel()}
+              title="Reference & Trace Image Overlay Studio (Overlay · Split Wipe · Diff Glow · 2-Point Align · Key: \)"
+            >
+              <ImageIcon size={13} />
+              <span>
+                {!doc.referenceOverlay
+                  ? "Trace"
+                  : !doc.referenceOverlay.visible
+                    ? "Trace Off"
+                    : doc.referenceOverlay.displayMode === "curtain"
+                      ? "Wipe"
+                      : doc.referenceOverlay.displayMode === "difference"
+                        ? "Diff"
+                        : `Trace ${Math.round(doc.referenceOverlay.opacity * 100)}%`}
+              </span>
+            </button>
+          )}
 
           {doc.mode !== "world" && (
             <>
@@ -9010,7 +17182,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
                       onSelect: () => st.setLightingSettings({ enabled: !doc.lighting.enabled }),
                     },
                     { type: "separator" },
-                    ...doc.lighting.presets.map((p) => ({
+                    ...(doc.lighting.presets ?? []).map((p) => ({
                       type: "item" as const,
                       id: `hud-preset-${p.id}`,
                       label: `${p.name} (${Math.round(p.ambientIntensity * 100)}%)`,
@@ -9152,6 +17324,62 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
                   : "Snap: 1"}
             </span>
           </button>
+          {(() => {
+            const activeFlt = doc.mode === "world" ? worldSelectFilter : battlemapSelectFilter;
+            if (activeFlt === "all") return null;
+            const labels: Record<string, string> = {
+              object: doc.mode === "world" ? "Symbols" : "Props",
+              wall: "Walls",
+              portal: "Doors",
+              path: "Paths",
+              water: "Water",
+              roof: "Roofs",
+              light: "Lights",
+              dm_note: "Notes",
+              scatter: "Scatter",
+              world_label: "Labels",
+              world_pin: "Pins",
+              world_river: "Rivers",
+              world_trail: "Trails",
+              world_region: "Regions",
+            };
+            const label = labels[activeFlt] ?? activeFlt;
+            return (
+              <button
+                type="button"
+                aria-label={`Reset Selection Filter (${label} only)`}
+                onClick={() => {
+                  const stNow = useDocumentStore.getState();
+                  if (doc.mode === "world") {
+                    stNow.setBrushParams({ worldSelectFilter: "all" });
+                  } else {
+                    stNow.setBrushParams({ battlemapSelectFilter: "all" });
+                  }
+                  stNow.pushToast("Selection Filter reset to All", "info");
+                }}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  height: 24,
+                  padding: "0 8px",
+                  borderRadius: 6,
+                  border: "1px solid rgba(245, 158, 11, 0.85)",
+                  background: "rgba(245, 158, 11, 0.22)",
+                  color: "#FDE68A",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+                title={`Selection Filter is active (${label} only) — click to reset to All (or press Esc)`}
+              >
+                <Filter size={11} />
+                <span>Filter: {label}</span>
+                <X size={11} />
+              </button>
+            );
+          })()}
         </div>
 
         {selectionDetails && (
@@ -9247,122 +17475,266 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           </div>
         )}
 
-        {activeDrawAsset && !selectionDetails && (
+        {!selectionDetails && groupHudDetails && (
+          <div
+            className="dc-hud-cluster"
+            role="status"
+            aria-label="Selected Group"
+            style={{
+              borderColor: "rgba(229, 169, 60, 0.72)",
+              background: "rgba(15, 19, 28, 0.94)",
+              padding: "3px 6px 3px 8px",
+              gap: 7,
+              maxWidth: 360,
+            }}
+            title={`Group Selection: ${groupHudDetails.count} ${groupHudDetails.noun} (${groupHudDetails.widthSq.toFixed(1)} × ${groupHudDetails.heightSq.toFixed(1)} sq) · Drag gold handles to scale/rotate · Q/E or Shift+Wheel rotate · Alt+Wheel scale`}
+          >
+            <span
+              style={{
+                fontSize: 9.5,
+                fontWeight: 700,
+                fontFamily: "var(--font-mono)",
+                textTransform: "uppercase",
+                letterSpacing: "0.05em",
+                color: "#FDE68A",
+                background: "rgba(229, 169, 60, 0.18)",
+                border: "1px solid rgba(229, 169, 60, 0.55)",
+                borderRadius: 4,
+                padding: "1px 5px",
+                flexShrink: 0,
+              }}
+            >
+              GROUP
+            </span>
+            <span
+              style={{
+                fontSize: 11.5,
+                fontWeight: 600,
+                color: "var(--text-primary)",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {groupHudDetails.count} {groupHudDetails.noun}
+            </span>
+            <span
+              style={{
+                fontSize: 10,
+                fontFamily: "var(--font-mono)",
+                color: "#7DD3FC",
+                flexShrink: 0,
+              }}
+            >
+              {groupHudDetails.widthSq.toFixed(1)}×{groupHudDetails.heightSq.toFixed(1)} sq
+            </span>
+            {groupHudDetails.floorCode && (
+              <span
+                style={{
+                  fontSize: 10,
+                  fontFamily: "var(--font-mono)",
+                  color: "var(--text-muted)",
+                  flexShrink: 0,
+                }}
+              >
+                {groupHudDetails.floorCode}
+              </span>
+            )}
+            <button
+              type="button"
+              className="dc-mini-icon-btn"
+              title="Clear Group Selection (Esc)"
+              aria-label="Clear Group Selection"
+              style={{ width: 20, height: 20, flexShrink: 0 }}
+              onClick={() => {
+                const stNow = useDocumentStore.getState();
+                stNow.setMultiSelectedObjects([]);
+                stNow.setMultiSelectedWorldEntities([]);
+              }}
+            >
+              <X size={11} />
+            </button>
+          </div>
+        )}
+
+        {activeDrawAsset && !selectionDetails && !groupHudDetails && (
           <div
             className="dc-hud-cluster"
             style={{
-              borderColor: "rgba(229, 169, 60, 0.45)",
-              padding: "3px 10px 3px 5px",
+              borderColor: activeAutoFloorAsset
+                ? "rgba(52, 211, 153, 0.45)"
+                : "rgba(229, 169, 60, 0.45)",
+              padding: "3px 8px 3px 5px",
+              gap: 6,
             }}
             title="Switch styles in the right-hand Inspector or Asset Vault"
           >
-            <img
-              src={activeDrawAsset.thumbUrl}
-              alt=""
-              style={{
-                width: 22,
-                height: 22,
-                objectFit: "contain",
-                borderRadius: 4,
-                background: "#0E1016",
-                border: "1px solid var(--border-strong)",
+            <button
+              type="button"
+              onClick={() => {
+                if (activeTool === "wall") {
+                  useDocumentStore.getState().setVaultDrawerOpen(true);
+                  const v = useVaultStore.getState();
+                  v.setActiveCategory("wall");
+                  v.setActiveCategoryFacet(null);
+                }
               }}
-            />
-            <span
               style={{
-                fontSize: 11,
-                fontWeight: 600,
-                color: "var(--accent-gold)",
-                whiteSpace: "nowrap",
-                maxWidth: 170,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                border: "none",
+                background: "transparent",
+                padding: 0,
+                cursor: activeTool === "wall" ? "pointer" : "default",
               }}
+              title={
+                activeTool === "wall"
+                  ? `Wall: ${activeDrawAsset.displayName} — Click to browse Walls in Asset Vault`
+                  : activeDrawAsset.displayName
+              }
             >
-              {activeDrawAsset.displayName}
-            </span>
+              <img
+                src={activeDrawAsset.thumbUrl}
+                alt=""
+                style={{
+                  width: 22,
+                  height: 22,
+                  objectFit: "contain",
+                  borderRadius: 4,
+                  background: "#0E1016",
+                  border: "1px solid var(--border-strong)",
+                }}
+              />
+              <span
+                style={{
+                  fontSize: 11,
+                  fontWeight: 600,
+                  color: "var(--accent-gold)",
+                  whiteSpace: "nowrap",
+                  maxWidth: activeAutoFloorAsset ? 132 : 170,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {activeDrawAsset.displayName}
+              </span>
+            </button>
+
+            {activeAutoFloorAsset && (
+              <>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 1,
+                    height: 16,
+                    background: "rgba(255, 255, 255, 0.14)",
+                    flexShrink: 0,
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    useDocumentStore.getState().setVaultDrawerOpen(true);
+                    const v = useVaultStore.getState();
+                    v.setActiveCategory("terrain");
+                    v.setActiveCategoryFacet(null);
+                  }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    border: "none",
+                    background: "transparent",
+                    padding: 0,
+                    cursor: "pointer",
+                  }}
+                  title={`Auto-Floor: ${activeAutoFloorAsset.displayName} — Click to pick Auto-Floor in Asset Vault`}
+                >
+                  <img
+                    src={activeAutoFloorAsset.thumbUrl}
+                    alt=""
+                    style={{
+                      width: 20,
+                      height: 20,
+                      objectFit: "cover",
+                      borderRadius: 4,
+                      background: "#0E1016",
+                      border: "1px solid rgba(52, 211, 153, 0.55)",
+                    }}
+                  />
+                  <span
+                    style={{
+                      fontSize: 10.5,
+                      fontWeight: 600,
+                      color: "#6EE7B7",
+                      whiteSpace: "nowrap",
+                      maxWidth: 132,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {activeAutoFloorAsset.displayName}
+                  </span>
+                </button>
+              </>
+            )}
           </div>
         )}
 
         <div className="dc-hud-cluster" style={{ flexShrink: 0 }}>
-          <span
+          <button
+            type="button"
+            onClick={() => useDocumentStore.getState().setResizeMapModalOpen(true)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              const st = useDocumentStore.getState();
+              onOpenContextMenu(e.clientX, e.clientY, "Canvas Size & Target Options", [
+                {
+                  type: "item",
+                  id: "hud-resize-modal",
+                  label: "Resize Canvas & Map Settings…",
+                  shortcut: "Ctrl+Shift+R",
+                  onSelect: () => st.setResizeMapModalOpen(true),
+                },
+                {
+                  type: "item",
+                  id: "hud-drag-edges",
+                  label: st.canvasEdgeResizeMode
+                    ? "Exit Drag Canvas Edges Mode"
+                    : "Drag Canvas Edges Directly",
+                  checked: st.canvasEdgeResizeMode,
+                  onSelect: () => st.setCanvasEdgeResizeMode(!st.canvasEdgeResizeMode),
+                },
+              ]);
+            }}
             style={{
               fontFamily: "var(--font-mono)",
               fontSize: 11,
-              color: "var(--accent-gold)",
-              padding: "0 5px",
+              color:
+                hudBadge.kind === "tv"
+                  ? "var(--accent-gold)"
+                  : hudBadge.kind === "print"
+                    ? "#6EE7B7"
+                    : hudBadge.kind === "vtt"
+                      ? "#93C5FD"
+                      : "var(--text-primary)",
+              padding: "2px 7px",
+              borderRadius: 5,
+              border: "1px solid transparent",
+              background: canvasEdgeResizeMode ? "rgba(229, 169, 60, 0.2)" : "transparent",
               whiteSpace: "nowrap",
+              cursor: "pointer",
             }}
-            title={`Calibrated for ${tvCal.diagonalInches}" 4K TV: ${tvCal.exactPpi} PPI = 1.00 inch per grid square`}
+            title={hudBadge.tooltip}
+            aria-label="Resize Canvas or Change Map Target Profile"
           >
-            {tvCal.diagonalInches}&quot; 4K · 1&quot; ({tvCal.exactPpi} PPI)
-          </span>
-          <button
-            type="button"
-            className="dc-mini-icon-btn"
-            aria-label="Zoom out"
-            onClick={() => adjustZoom(0.8)}
-          >
-            <ZoomOut size={14} />
+            {hudBadge.text}
           </button>
-          <button
-            type="button"
-            className="dc-mini-icon-btn"
-            aria-label="Cycle zoom preset"
-            title="Click to cycle crisp detail zoom (100% -> 250% -> 500% -> 900% -> Fit)"
-            onClick={() => {
-              if (zoomPercent < 95) setZoomPercentCentered(100);
-              else if (zoomPercent < 220) setZoomPercentCentered(250);
-              else if (zoomPercent < 460) setZoomPercentCentered(500);
-              else if (zoomPercent < 820) setZoomPercentCentered(900);
-              else fitToScreen();
-            }}
-            style={{
-              fontFamily: "var(--font-mono)",
-              fontSize: 11,
-              color: "var(--text-secondary)",
-              minWidth: 46,
-              padding: "0 6px",
-              width: "auto",
-            }}
-          >
-            {zoomPercent}%
-          </button>
-          <button
-            type="button"
-            className="dc-mini-icon-btn"
-            aria-label="Zoom in"
-            onClick={() => adjustZoom(1.25)}
-          >
-            <ZoomIn size={14} />
-          </button>
-          {doc.mode === "world" && (
-            <button
-              type="button"
-              className="dc-mini-icon-btn"
-              aria-label="Detail zoom 400%"
-              title="Jump to 400% Micro-Detail Editing Zoom"
-              onClick={() => setZoomPercentCentered(400)}
-              style={{
-                fontFamily: "var(--font-mono)",
-                fontSize: 10,
-                padding: "0 6px",
-                width: "auto",
-                color: zoomPercent >= 350 ? "var(--accent-gold)" : "var(--text-secondary)",
-              }}
-            >
-              4×
-            </button>
-          )}
-          <button
-            type="button"
-            className="dc-mini-icon-btn"
-            aria-label="Fit map to screen"
-            title="Fit Map to Screen (F)"
-            onClick={fitToScreen}
-          >
-            <Maximize2 size={13} />
-          </button>
+          <ZoomControlsHud
+            isWorld={doc.mode === "world"}
+            onAdjustZoom={adjustZoom}
+            onSetZoomPercent={setZoomPercentCentered}
+            onFitToScreen={fitToScreen}
+          />
         </div>
       </div>
 
@@ -9370,26 +17742,54 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         ref={canvasRef}
         className="dc-viewport-canvas"
         style={{
-          cursor: eyedropperTarget
-            ? "crosshair"
-            : spaceDown
-              ? "grab"
-              : dragRef.current.mode === "obj_rotate" ||
-                  dragRef.current.mode === "light_aim" ||
-                  dragRef.current.mode === "light_cone" ||
-                  (dragRef.current.mode === "move" && selection?.kind === "light")
-                ? "grabbing"
-                : dragRef.current.mode === "light_radius"
-                  ? "ew-resize"
-                  : hoverCursor
-                  ? hoverCursor
-                  : activeTool === "select"
-                    ? "default"
-                    : "crosshair",
+          cursor:
+            eyedropperTarget || referenceAlignState
+              ? "crosshair"
+              : spaceDown
+                ? "grab"
+                : dragRef.current.mode === "ref_curtain"
+                  ? activeReferenceOverlay?.curtainAxis === "horizontal"
+                    ? "ns-resize"
+                    : "ew-resize"
+                  : dragRef.current.mode === "ref_move" ||
+                      dragRef.current.mode === "move" ||
+                      dragRef.current.mode === "multi_move" ||
+                      dragRef.current.mode === "multi_rotate" ||
+                      dragRef.current.mode === "obj_rotate" ||
+                      dragRef.current.mode === "light_aim" ||
+                      dragRef.current.mode === "light_cone"
+                    ? "grabbing"
+                    : dragRef.current.mode === "multi_scale"
+                      ? "nwse-resize"
+                      : dragRef.current.mode === "light_radius"
+                        ? "ew-resize"
+                        : hoverCursor
+                          ? hoverCursor
+                          : activeTool === "select"
+                            ? "default"
+                            : "crosshair",
         }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+        onLostPointerCapture={() => {
+          if (dragRef.current.mode === "world_land" && dragRef.current.liveWorldSculpt) {
+            commitActiveLiveWorldSculpt();
+          }
+          if (dragRef.current.mode !== "none") {
+            resetTransientDrag();
+          }
+        }}
+        onPointerLeave={() => {
+          if (hoveredDmNote) setHoveredDmNote(null);
+          if (hoveredWorldLabel) setHoveredWorldLabel(null);
+          if (hoveredLabelHandle) setHoveredLabelHandle(null);
+          hoverGridRef.current = null;
+          pendingHoverGridRef.current = undefined;
+          if (hoverGrid) setHoverGrid(null);
+          bumpRender();
+        }}
         onDoubleClick={handleDoubleClick}
         onContextMenu={handleContextMenu}
         onDragOver={(e) => e.preventDefault()}
@@ -9398,6 +17798,58 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
 
       {/* Vertical Architectural "Elevator Shaft" Level Rail (Battlemap Mode only) */}
       <ElevationRail onOpenContextMenu={onOpenContextMenu} />
+
+      {/* Direct On-Canvas Edge Resize Mode Action Bar */}
+      {canvasEdgeResizeMode && (
+        <div
+          role="toolbar"
+          aria-label="Canvas Edge Resize Controls"
+          style={{
+            position: "absolute",
+            top: 52,
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 24,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 8,
+            padding: "5px 10px",
+            borderRadius: 9,
+            background: "rgba(15, 18, 26, 0.96)",
+            border: "1px solid rgba(229, 169, 60, 0.85)",
+            backdropFilter: "blur(10px)",
+            boxShadow: "0 10px 26px rgba(0, 0, 0, 0.55)",
+          }}
+        >
+          <Maximize2 size={13} style={{ color: "var(--accent-gold)" }} />
+          <span style={{ fontSize: 11.5, fontWeight: 700, color: "#FDE68A", whiteSpace: "nowrap" }}>
+            Canvas Edge Resize ({doc.canvas.widthCells}×{doc.canvas.heightCells})
+          </span>
+          <span style={{ fontSize: 11, color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
+            Drag any gold N / S / E / W edge handle · Ctrl+Z undoes
+          </span>
+          <button
+            type="button"
+            className="dc-btn"
+            style={{ height: 24, fontSize: 11, padding: "0 8px" }}
+            onClick={() => {
+              const st = useDocumentStore.getState();
+              st.setCanvasEdgeResizeMode(false);
+              st.setResizeMapModalOpen(true);
+            }}
+          >
+            Resize Modal…
+          </button>
+          <button
+            type="button"
+            className="dc-btn dc-btn-gold"
+            style={{ height: 24, fontSize: 11, padding: "0 9px" }}
+            onClick={() => useDocumentStore.getState().setCanvasEdgeResizeMode(false)}
+          >
+            Done (Esc)
+          </button>
+        </div>
+      )}
 
       {/* Contextual Floating World Landmass Sculpt Quick Bar */}
       {doc.mode === "world" && activeTool === "world_land" && (
@@ -9467,6 +17919,801 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           })}
         </div>
       )}
+
+      {/* Contextual Floating World Biome Quick Bar */}
+      {doc.mode === "world" && activeTool === "world_biome" && (
+        <div
+          role="toolbar"
+          aria-label={worldBiomeTarget === "atmosphere" ? "Atmosphere Brush Quick Bar" : "Biome Brush Quick Bar"}
+          style={{
+            position: "absolute",
+            top: 52,
+            left: 14,
+            zIndex: 18,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 3,
+            padding: 4,
+            borderRadius: 9,
+            background: "rgba(15, 18, 26, 0.92)",
+            border: `1px solid ${worldBiomeTarget === "atmosphere" ? "rgba(125,211,252,0.45)" : "var(--border-strong)"}`,
+            backdropFilter: "blur(10px)",
+            boxShadow: "0 10px 24px rgba(0, 0, 0, 0.45)",
+          }}
+        >
+          {worldBiomeTarget === "atmosphere" ? (
+            <button
+              type="button"
+              aria-pressed={doc.world?.atmosphereVisible !== false}
+              title="Toggle overhead Atmosphere Fog visibility on / off"
+              onClick={() =>
+                useDocumentStore
+                  .getState()
+                  .updateWorldMeta({ atmosphereVisible: doc.world?.atmosphereVisible === false }, true)
+              }
+              style={{
+                height: 24,
+                padding: "0 8px",
+                borderRadius: 6,
+                border: `1px solid ${doc.world?.atmosphereVisible !== false ? "#7DD3FCCC" : "rgba(148,163,184,0.45)"}`,
+                background: doc.world?.atmosphereVisible !== false ? "rgba(125,211,252,0.18)" : "rgba(100,116,139,0.2)",
+                color: doc.world?.atmosphereVisible !== false ? "#E0F2FE" : "var(--text-muted)",
+                fontSize: 10.5,
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              {doc.world?.atmosphereVisible !== false ? "Fog: ON" : "Fog: OFF"}
+            </button>
+          ) : (
+            (
+              [
+                { id: "land" as const, label: "Land", accent: "#34D399" },
+                { id: "ocean" as const, label: "Ocean", accent: "#38BDF8" },
+                { id: "both" as const, label: "Both", accent: "#E5A93C" },
+              ]
+            ).map((t) => {
+              const act = worldBiomeTarget === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={act}
+                  onClick={() => useDocumentStore.getState().selectWorldBiomeTarget(t.id)}
+                  style={{
+                    height: 24,
+                    padding: "0 8px",
+                    borderRadius: 6,
+                    border: `1px solid ${act ? `${t.accent}CC` : "transparent"}`,
+                    background: act ? `${t.accent}29` : "transparent",
+                    color: act ? "#F8FAFC" : "var(--text-secondary)",
+                    fontSize: 11,
+                    fontWeight: act ? 700 : 500,
+                    cursor: "pointer",
+                  }}
+                >
+                  {t.label}
+                </button>
+              );
+            })
+          )}
+          <div style={{ width: 1, height: 16, background: "var(--border-subtle)", margin: "0 2px" }} />
+          <button
+            type="button"
+            aria-pressed={!worldBiomeEraseMode && !worldBiomeEyedropper && !worldBiomeBlendSmudge}
+            onClick={() =>
+              useDocumentStore.getState().setBrushParams({
+                worldBiomeEraseMode: false,
+                worldBiomeEyedropper: false,
+                worldBiomeBlendSmudge: false,
+              })
+            }
+            style={{
+              height: 24,
+              padding: "0 8px",
+              borderRadius: 6,
+              border: `1px solid ${!worldBiomeEraseMode && !worldBiomeEyedropper && !worldBiomeBlendSmudge ? "#E5A93CCC" : "transparent"}`,
+              background: !worldBiomeEraseMode && !worldBiomeEyedropper && !worldBiomeBlendSmudge ? "rgba(229,169,60,0.2)" : "transparent",
+              color: !worldBiomeEraseMode && !worldBiomeEyedropper && !worldBiomeBlendSmudge ? "#FDE68A" : "var(--text-secondary)",
+              fontSize: 11,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Paint
+          </button>
+          <button
+            type="button"
+            aria-pressed={worldBiomeBlendSmudge && !worldBiomeEraseMode && !worldBiomeEyedropper}
+            title="Soften / Smudge Blend mode — drag across biome borders to feather harsh seams cleanly"
+            onClick={() =>
+              useDocumentStore.getState().setBrushParams({
+                worldBiomeBlendSmudge: !worldBiomeBlendSmudge,
+                worldBiomeEraseMode: false,
+                worldBiomeEyedropper: false,
+              })
+            }
+            style={{
+              height: 24,
+              padding: "0 8px",
+              borderRadius: 6,
+              border: `1px solid ${worldBiomeBlendSmudge && !worldBiomeEraseMode && !worldBiomeEyedropper ? "#34D399CC" : "transparent"}`,
+              background: worldBiomeBlendSmudge && !worldBiomeEraseMode && !worldBiomeEyedropper ? "rgba(52,211,153,0.22)" : "transparent",
+              color: worldBiomeBlendSmudge && !worldBiomeEraseMode && !worldBiomeEyedropper ? "#A7F3D0" : "var(--text-secondary)",
+              fontSize: 11,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Blend
+          </button>
+          <button
+            type="button"
+            aria-pressed={worldBiomeEraseMode}
+            onClick={() =>
+              useDocumentStore.getState().setBrushParams({
+                worldBiomeEraseMode: true,
+                worldBiomeEyedropper: false,
+                worldBiomeBlendSmudge: false,
+              })
+            }
+            style={{
+              height: 24,
+              padding: "0 8px",
+              borderRadius: 6,
+              border: `1px solid ${worldBiomeEraseMode ? "#F43F5ECC" : "transparent"}`,
+              background: worldBiomeEraseMode ? "rgba(244,63,94,0.22)" : "transparent",
+              color: worldBiomeEraseMode ? "#FDA4AF" : "var(--text-secondary)",
+              fontSize: 11,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Eraser
+          </button>
+          <button
+            type="button"
+            aria-pressed={worldBiomeEyedropper}
+            onClick={() =>
+              useDocumentStore.getState().setBrushParams({
+                worldBiomeEyedropper: !worldBiomeEyedropper,
+                worldBiomeEraseMode: false,
+                worldBiomeBlendSmudge: false,
+              })
+            }
+            style={{
+              height: 24,
+              padding: "0 8px",
+              borderRadius: 6,
+              border: `1px solid ${worldBiomeEyedropper ? "#38BDF8CC" : "transparent"}`,
+              background: worldBiomeEyedropper ? "rgba(56,189,248,0.22)" : "transparent",
+              color: worldBiomeEyedropper ? "#BAE6FD" : "var(--text-secondary)",
+              fontSize: 11,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Sample
+          </button>
+          <div style={{ width: 1, height: 16, background: "var(--border-subtle)", margin: "0 2px" }} />
+          {(worldBiomeTarget === "atmosphere"
+            ? [
+                { id: "solid" as const, label: "Soft Veil" },
+                { id: "watercolor_cloud" as const, label: "Cloud" },
+                { id: "vellum_mottle" as const, label: "Mottle" },
+              ]
+            : [
+                { id: "solid" as const, label: "Wash" },
+                { id: "watercolor_cloud" as const, label: "Cloud" },
+                { id: "vellum_mottle" as const, label: "Mottle" },
+                { id: "dry_brush" as const, label: "Dry" },
+                { id: "stipple" as const, label: "Stipple" },
+                { id: "cracked_earth" as const, label: "Cracked" },
+              ]
+          ).map((pt) => {
+            const act = worldBiomePattern === pt.id;
+            return (
+              <button
+                key={pt.id}
+                type="button"
+                aria-pressed={act}
+                onClick={() =>
+                  useDocumentStore.getState().setBrushParams({
+                    worldBiomePattern: pt.id,
+                    worldBiomeBlendSmudge: false,
+                  })
+                }
+                style={{
+                  height: 24,
+                  padding: "0 7px",
+                  borderRadius: 6,
+                  border: `1px solid ${act ? "rgba(167,139,250,0.8)" : "transparent"}`,
+                  background: act ? "rgba(167,139,250,0.22)" : "transparent",
+                  color: act ? "#DDD6FE" : "var(--text-secondary)",
+                  fontSize: 10.5,
+                  fontWeight: act ? 700 : 500,
+                  cursor: "pointer",
+                }}
+              >
+                {pt.label}
+              </button>
+            );
+          })}
+          <div style={{ width: 1, height: 16, background: "var(--border-subtle)", margin: "0 2px" }} />
+          {(
+            [
+              { id: "watercolor" as const, label: "Pigment" },
+              { id: "color_tint" as const, label: "Tint" },
+              { id: "multiply" as const, label: "Mult" },
+              { id: "soft_light" as const, label: "Glaze" },
+              { id: "darken" as const, label: "Dark" },
+              { id: "lighten" as const, label: "Lift" },
+              { id: "opaque" as const, label: "Opaque" },
+            ]
+          ).map((bm) => {
+            const act = worldBiomeBlendMode === bm.id;
+            return (
+              <button
+                key={bm.id}
+                type="button"
+                aria-pressed={act}
+                onClick={() =>
+                  useDocumentStore.getState().setBrushParams({
+                    worldBiomeBlendMode: bm.id,
+                    worldBiomeBlendSmudge: false,
+                  })
+                }
+                style={{
+                  height: 24,
+                  padding: "0 6px",
+                  borderRadius: 6,
+                  border: `1px solid ${act ? "rgba(52,211,153,0.8)" : "transparent"}`,
+                  background: act ? "rgba(52,211,153,0.2)" : "transparent",
+                  color: act ? "#A7F3D0" : "var(--text-secondary)",
+                  fontSize: 10,
+                  fontWeight: act ? 700 : 500,
+                  cursor: "pointer",
+                }}
+              >
+                {bm.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Contextual Floating World River Quick Bar */}
+      {doc.mode === "world" && activeTool === "world_river" && (
+        <div
+          role="toolbar"
+          aria-label="River Style Quick Bar"
+          style={{
+            position: "absolute",
+            top: 52,
+            left: 14,
+            zIndex: 18,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 3,
+            padding: 4,
+            borderRadius: 9,
+            background: "rgba(15, 18, 26, 0.92)",
+            border: "1px solid var(--border-strong)",
+            backdropFilter: "blur(10px)",
+            boxShadow: "0 10px 24px rgba(0, 0, 0, 0.45)",
+          }}
+        >
+          {(
+            [
+              { id: "brook", label: "Brook", start: 0.02, end: 0.08, meander: 0.35, fadeRatio: 0.18 },
+              { id: "river", label: "River", start: 0.03, end: 0.18, meander: 0.45, fadeRatio: 0.22 },
+              { id: "great", label: "Great", start: 0.05, end: 0.36, meander: 0.55, fadeRatio: 0.26 },
+              { id: "delta", label: "Delta", start: 0.06, end: 0.68, meander: 0.65, fadeRatio: 0.34 },
+            ]
+          ).map((rp) => {
+            const act =
+              Math.abs(worldRiverStartWidth - rp.start) < 0.006 &&
+              Math.abs(worldRiverEndWidth - rp.end) < 0.025;
+            return (
+              <button
+                key={rp.id}
+                type="button"
+                aria-pressed={act}
+                onClick={() =>
+                  useDocumentStore.getState().setBrushParams({
+                    worldRiverStartWidth: rp.start,
+                    worldRiverEndWidth: rp.end,
+                    worldRiverMeander: rp.meander,
+                    worldRiverMouthFadeRatio: rp.fadeRatio,
+                    worldRiverFadeSource: true,
+                    worldRiverFadeMouth: true,
+                  })
+                }
+                style={{
+                  height: 24,
+                  padding: "0 8px",
+                  borderRadius: 6,
+                  border: `1px solid ${act ? "#38BDF8CC" : "transparent"}`,
+                  background: act ? "rgba(56,189,248,0.22)" : "transparent",
+                  color: act ? "#E0F2FE" : "var(--text-secondary)",
+                  fontSize: 11,
+                  fontWeight: act ? 700 : 500,
+                  cursor: "pointer",
+                }}
+              >
+                {rp.label}
+              </button>
+            );
+          })}
+          <div style={{ width: 1, height: 16, background: "var(--border-subtle)", margin: "0 2px" }} />
+          <button
+            type="button"
+            aria-pressed={worldRiverCurved}
+            onClick={() =>
+              useDocumentStore.getState().setBrushParams({ worldRiverCurved: !worldRiverCurved })
+            }
+            style={{
+              height: 24,
+              padding: "0 8px",
+              borderRadius: 6,
+              border: `1px solid ${worldRiverCurved ? "#38BDF8CC" : "transparent"}`,
+              background: worldRiverCurved ? "rgba(56,189,248,0.18)" : "transparent",
+              color: worldRiverCurved ? "#BAE6FD" : "var(--text-secondary)",
+              fontSize: 10.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Spline: {worldRiverCurved ? "ON" : "OFF"}
+          </button>
+          <button
+            type="button"
+            aria-pressed={worldRiverClipToLand}
+            onClick={() =>
+              useDocumentStore.getState().setBrushParams({ worldRiverClipToLand: !worldRiverClipToLand })
+            }
+            style={{
+              height: 24,
+              padding: "0 8px",
+              borderRadius: 6,
+              border: `1px solid ${worldRiverClipToLand ? "#34D399CC" : "transparent"}`,
+              background: worldRiverClipToLand ? "rgba(52,211,153,0.18)" : "transparent",
+              color: worldRiverClipToLand ? "#A7F3D0" : "var(--text-secondary)",
+              fontSize: 10.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Clip Coast: {worldRiverClipToLand ? "ON" : "OFF"}
+          </button>
+        </div>
+      )}
+
+      {/* Contextual Floating World Trail Quick Bar */}
+      {doc.mode === "world" && activeTool === "world_trail" && (
+        <div
+          role="toolbar"
+          aria-label="Trail Style Quick Bar"
+          style={{
+            position: "absolute",
+            top: 52,
+            left: 14,
+            zIndex: 18,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 3,
+            padding: 4,
+            borderRadius: 9,
+            background: "rgba(15, 18, 26, 0.92)",
+            border: "1px solid var(--border-strong)",
+            backdropFilter: "blur(10px)",
+            boxShadow: "0 10px 24px rgba(0, 0, 0, 0.45)",
+          }}
+        >
+          {(
+            [
+              { id: "dotted" as const, label: "Dotted" },
+              { id: "dashed" as const, label: "Dashed" },
+              { id: "solid" as const, label: "Solid" },
+              { id: "double_road" as const, label: "Imperial Road" },
+              { id: "sea_lane" as const, label: "Sea Lane" },
+            ]
+          ).map((ts) => {
+            const act = worldTrailStyle === ts.id;
+            return (
+              <button
+                key={ts.id}
+                type="button"
+                aria-pressed={act}
+                onClick={() => useDocumentStore.getState().setBrushParams({ worldTrailStyle: ts.id })}
+                style={{
+                  height: 24,
+                  padding: "0 8px",
+                  borderRadius: 6,
+                  border: `1px solid ${act ? "rgba(229,169,60,0.8)" : "transparent"}`,
+                  background: act ? "rgba(229,169,60,0.2)" : "transparent",
+                  color: act ? "#FDE68A" : "var(--text-secondary)",
+                  fontSize: 11,
+                  fontWeight: act ? 700 : 500,
+                  cursor: "pointer",
+                }}
+              >
+                {ts.label}
+              </button>
+            );
+          })}
+          <div style={{ width: 1, height: 16, background: "var(--border-subtle)", margin: "0 2px" }} />
+          <button
+            type="button"
+            aria-pressed={worldTrailCurved}
+            onClick={() => useDocumentStore.getState().setBrushParams({ worldTrailCurved: !worldTrailCurved })}
+            style={{
+              height: 24,
+              padding: "0 8px",
+              borderRadius: 6,
+              border: `1px solid ${worldTrailCurved ? "rgba(56,189,248,0.8)" : "transparent"}`,
+              background: worldTrailCurved ? "rgba(56,189,248,0.2)" : "transparent",
+              color: worldTrailCurved ? "#BAE6FD" : "var(--text-secondary)",
+              fontSize: 11,
+              fontWeight: worldTrailCurved ? 700 : 500,
+              cursor: "pointer",
+            }}
+          >
+            Curved
+          </button>
+        </div>
+      )}
+
+      {/* Contextual Floating World Label Quick Bar */}
+      {doc.mode === "world" && activeTool === "world_label" && (() => {
+        const selLbl =
+          selection?.kind === "world_label" && doc.world
+            ? doc.world.labels.find((l) => l.id === selection.id) ?? null
+            : null;
+        const effCategory = selLbl ? selLbl.category : worldLabelCategory;
+        const effFontSize = selLbl ? selLbl.fontSizePx : worldLabelFontSize;
+        const effBoxStyle = selLbl ? selLbl.boxStyle : worldLabelBoxStyle;
+        const effBold = selLbl ? selLbl.bold : worldLabelBold;
+        const effItalic = selLbl ? selLbl.italic : worldLabelItalic;
+        const effUpper = selLbl ? selLbl.uppercase : worldLabelUppercase;
+        const applyLabelQuickPatch = (patch: Partial<WorldLabel>, brushPatch: Record<string, unknown>) => {
+          const stNow = useDocumentStore.getState();
+          if (selLbl) {
+            stNow.updateWorldLabel(selLbl.id, patch, true);
+          } else {
+            stNow.setBrushParams(brushPatch as Parameters<typeof stNow.setBrushParams>[0]);
+          }
+        };
+        return (
+        <div
+          role="toolbar"
+          aria-label="World Label Quick Bar"
+          style={{
+            position: "absolute",
+            top: 52,
+            left: 14,
+            zIndex: 18,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 3,
+            padding: 4,
+            borderRadius: 9,
+            background: "rgba(15, 18, 26, 0.92)",
+            border: "1px solid var(--border-strong)",
+            backdropFilter: "blur(10px)",
+            boxShadow: "0 10px 24px rgba(0, 0, 0, 0.45)",
+            flexWrap: "wrap",
+            maxWidth: "calc(100% - 28px)",
+          }}
+        >
+          <button
+            type="button"
+            aria-pressed={worldLabelStampOnly}
+            title={
+              worldLabelStampOnly
+                ? "Stamp Only Mode: every click places a new label. Click to switch back to Smart Mode (click existing labels to select/drag)."
+                : "Smart Mode: click existing labels to select/drag, double-click to edit, click empty space (or Alt+Click) to stamp new."
+            }
+            onClick={() => setWorldLabelStampOnly((v) => !v)}
+            style={{
+              height: 24,
+              padding: "0 8px",
+              borderRadius: 6,
+              border: `1px solid ${worldLabelStampOnly ? "rgba(244,114,182,0.75)" : "rgba(52,211,153,0.7)"}`,
+              background: worldLabelStampOnly ? "rgba(244,114,182,0.18)" : "rgba(52,211,153,0.16)",
+              color: worldLabelStampOnly ? "#FBCFE8" : "#A7F3D0",
+              fontSize: 10,
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            {worldLabelStampOnly ? "Stamp Only" : "Smart"}
+          </button>
+          {selLbl && (
+            <span
+              title={`Style buttons apply live to "${selLbl.text}" — click × to deselect and configure new stamps`}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+                height: 24,
+                padding: "0 6px 0 8px",
+                borderRadius: 6,
+                border: "1px solid rgba(229,169,60,0.68)",
+                background: "rgba(229,169,60,0.16)",
+                color: "#FDE68A",
+                fontSize: 10,
+                fontWeight: 700,
+                maxWidth: 165,
+              }}
+            >
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                Editing: {selLbl.text.replace(/\s+/g, " ")}
+              </span>
+              <button
+                type="button"
+                aria-label="Deselect label"
+                onClick={() => useDocumentStore.getState().setSelection(null)}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  color: "#FDE68A",
+                  padding: 0,
+                  display: "inline-flex",
+                  cursor: "pointer",
+                }}
+              >
+                <X size={11} />
+              </button>
+            </span>
+          )}
+          <div style={{ width: 1, height: 16, background: "var(--border-subtle)", margin: "0 2px" }} />
+          {WORLD_LABEL_STYLE_PRESETS.filter((p) => p.id !== "continent").map((preset) => {
+            const act =
+              effCategory === preset.category &&
+              Math.abs(effFontSize - preset.fontSizePx) < 0.6 &&
+              effBoxStyle === preset.boxStyle;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                aria-pressed={act}
+                onClick={() =>
+                  applyLabelQuickPatch(
+                    {
+                      category: preset.category,
+                      fontFamily: preset.fontFamily ?? "",
+                      fontSizePx: preset.fontSizePx,
+                      bold: preset.bold,
+                      italic: preset.italic,
+                      uppercase: preset.uppercase,
+                      colorHex: preset.colorHex,
+                      outlineColorHex: preset.outlineColorHex,
+                      outlineWidth: preset.outlineWidth,
+                      haloBlur: preset.haloBlur > 0 ? preset.haloBlur : undefined,
+                      letterSpacing: preset.letterSpacing,
+                      boxStyle: preset.boxStyle,
+                      shadowColorHex: preset.shadowColorHex,
+                    },
+                    {
+                      worldLabelCategory: preset.category,
+                      worldLabelFontFamily: preset.fontFamily ?? "",
+                      worldLabelFontSize: preset.fontSizePx,
+                      worldLabelBold: preset.bold,
+                      worldLabelItalic: preset.italic,
+                      worldLabelUppercase: preset.uppercase,
+                      worldLabelColorHex: preset.colorHex,
+                      worldLabelOutlineColorHex: preset.outlineColorHex,
+                      worldLabelOutlineWidth: preset.outlineWidth,
+                      worldLabelHaloBlur: preset.haloBlur,
+                      worldLabelLetterSpacing: preset.letterSpacing,
+                      worldLabelBoxStyle: preset.boxStyle,
+                      worldLabelShadowEnabled: Boolean(preset.shadowColorHex),
+                      worldLabelShadowColorHex: preset.shadowColorHex ?? "rgba(0,0,0,0.45)",
+                    },
+                  )
+                }
+                style={{
+                  height: 24,
+                  padding: "0 7px",
+                  borderRadius: 6,
+                  border: `1px solid ${act ? "rgba(229,169,60,0.8)" : "transparent"}`,
+                  background: act ? "rgba(229,169,60,0.2)" : "transparent",
+                  color: act ? "#FDE68A" : "var(--text-secondary)",
+                  fontSize: 10.5,
+                  fontWeight: act ? 700 : 500,
+                  cursor: "pointer",
+                }}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+          <div style={{ width: 1, height: 16, background: "var(--border-subtle)", margin: "0 2px" }} />
+          <button
+            type="button"
+            aria-pressed={effBold}
+            onClick={() =>
+              applyLabelQuickPatch({ bold: !effBold }, { worldLabelBold: !worldLabelBold })
+            }
+            style={{
+              height: 24,
+              padding: "0 7px",
+              borderRadius: 6,
+              border: `1px solid ${effBold ? "rgba(56,189,248,0.8)" : "transparent"}`,
+              background: effBold ? "rgba(56,189,248,0.2)" : "transparent",
+              color: effBold ? "#BAE6FD" : "var(--text-secondary)",
+              fontSize: 11,
+              fontWeight: 800,
+              cursor: "pointer",
+            }}
+          >
+            B
+          </button>
+          <button
+            type="button"
+            aria-pressed={effItalic}
+            onClick={() =>
+              applyLabelQuickPatch({ italic: !effItalic }, { worldLabelItalic: !worldLabelItalic })
+            }
+            style={{
+              height: 24,
+              padding: "0 7px",
+              borderRadius: 6,
+              border: `1px solid ${effItalic ? "rgba(56,189,248,0.8)" : "transparent"}`,
+              background: effItalic ? "rgba(56,189,248,0.2)" : "transparent",
+              color: effItalic ? "#BAE6FD" : "var(--text-secondary)",
+              fontSize: 11,
+              fontStyle: "italic",
+              cursor: "pointer",
+            }}
+          >
+            I
+          </button>
+          <button
+            type="button"
+            aria-pressed={effUpper}
+            onClick={() =>
+              applyLabelQuickPatch(
+                { uppercase: !effUpper },
+                { worldLabelUppercase: !worldLabelUppercase },
+              )
+            }
+            style={{
+              height: 24,
+              padding: "0 7px",
+              borderRadius: 6,
+              border: `1px solid ${effUpper ? "rgba(56,189,248,0.8)" : "transparent"}`,
+              background: effUpper ? "rgba(56,189,248,0.2)" : "transparent",
+              color: effUpper ? "#BAE6FD" : "var(--text-secondary)",
+              fontSize: 10,
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            AA
+          </button>
+          <div style={{ width: 1, height: 16, background: "var(--border-subtle)", margin: "0 2px" }} />
+          <button
+            type="button"
+            aria-pressed={worldNameAutoRoll}
+            title="Auto-Roll next fantasy name after every click on the map"
+            onClick={() =>
+              useDocumentStore.getState().setBrushParams({ worldNameAutoRoll: !worldNameAutoRoll })
+            }
+            style={{
+              height: 24,
+              padding: "0 7px",
+              borderRadius: 6,
+              border: `1px solid ${worldNameAutoRoll ? "rgba(52,211,153,0.8)" : "transparent"}`,
+              background: worldNameAutoRoll ? "rgba(52,211,153,0.2)" : "transparent",
+              color: worldNameAutoRoll ? "#6EE7B7" : "var(--text-secondary)",
+              fontSize: 10,
+              fontWeight: 700,
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              cursor: "pointer",
+            }}
+          >
+            <Dices size={11} />
+            Auto-Roll
+          </button>
+          <span style={{ fontSize: 10, fontFamily: "var(--font-mono)", color: "var(--text-muted)", padding: "0 4px" }}>
+            {effFontSize}px
+          </span>
+        </div>
+        );
+      })()}
+
+      {/* Double-Click Inline World Label Text Editor */}
+      {doc.mode === "world" && doc.world && inlineLabelEdit && (() => {
+        const editLbl = doc.world.labels.find((l) => l.id === inlineLabelEdit.id);
+        if (!editLbl) return null;
+        const scrX = editLbl.x * camRef.current.cellPx + camRef.current.x;
+        const scrY = editLbl.y * camRef.current.cellPx + camRef.current.y;
+        const scaleFactor = camRef.current.cellPx / 32;
+        const editFontPx = Math.max(12, Math.min(36, editLbl.fontSizePx * scaleFactor));
+        const commitInline = () => {
+          const trimmed = inlineLabelEdit.text.trim();
+          if (trimmed && trimmed !== editLbl.text) {
+            useDocumentStore.getState().updateWorldLabel(editLbl.id, { text: trimmed }, true);
+          }
+          setInlineLabelEdit(null);
+        };
+        return (
+          <div
+            style={{
+              position: "absolute",
+              left: scrX,
+              top: scrY,
+              transform: "translate(-50%, -50%)",
+              zIndex: 40,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 3,
+              pointerEvents: "auto",
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+          >
+            <textarea
+              ref={inlineLabelInputRef}
+              aria-label="Inline Edit Label Text"
+              rows={Math.max(1, inlineLabelEdit.text.split("\n").length)}
+              value={inlineLabelEdit.text}
+              onChange={(e) =>
+                setInlineLabelEdit((prev) => (prev ? { ...prev, text: e.target.value } : null))
+              }
+              onBlur={commitInline}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setInlineLabelEdit(null);
+                } else if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  commitInline();
+                }
+              }}
+              style={{
+                minWidth: 160,
+                maxWidth: 420,
+                padding: "4px 10px",
+                borderRadius: 7,
+                border: "1.5px solid #E5A93C",
+                background: "rgba(18, 21, 30, 0.92)",
+                color: "#FAF4E4",
+                fontFamily: editLbl.fontFamily || doc.world.theme.fontFamilyDisplay,
+                fontSize: editFontPx,
+                fontWeight: editLbl.bold ? 700 : 500,
+                fontStyle: editLbl.italic ? "italic" : "normal",
+                textTransform: editLbl.uppercase ? "uppercase" : "none",
+                textAlign: "center",
+                lineHeight: editLbl.lineHeight ?? 1.15,
+                boxShadow: "0 10px 28px rgba(0, 0, 0, 0.55)",
+                outline: "none",
+                resize: "none",
+              }}
+            />
+            <span
+              style={{
+                fontSize: 9.5,
+                fontFamily: "var(--font-mono)",
+                padding: "2px 6px",
+                borderRadius: 4,
+                background: "rgba(15, 18, 26, 0.92)",
+                border: "1px solid rgba(229, 169, 60, 0.35)",
+                color: "var(--text-secondary)",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Enter save · Shift+Enter line · Esc cancel
+            </span>
+          </div>
+        );
+      })()}
 
       {/* Contextual Floating Terrain Mode Bar (Brush / Smart Flood Fill / Rectangle / Polygon) */}
       {activeTool === "terrain" && (
@@ -9929,10 +19176,125 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
             <Paintbrush size={12} />
             <span>Paint-In</span>
           </button>
+
+          <div style={{ width: 1, height: 16, background: "var(--border-subtle)", margin: "0 2px" }} />
+          <button
+            type="button"
+            aria-pressed={stampFlipX}
+            title="Mirror next stamped prop horizontally (X)"
+            onClick={() =>
+              useDocumentStore.getState().setBrushParams({ stampFlipX: !stampFlipX })
+            }
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              height: 24,
+              padding: "0 7px",
+              borderRadius: 6,
+              border: `1px solid ${stampFlipX ? "rgba(34, 211, 238, 0.78)" : "transparent"}`,
+              background: stampFlipX ? "rgba(34, 211, 238, 0.18)" : "transparent",
+              color: stampFlipX ? "#A5F3FC" : "var(--text-secondary)",
+              fontSize: 11,
+              fontWeight: stampFlipX ? 700 : 500,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            <FlipHorizontal2 size={12} />
+            <span>Flip H</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={stampEraseMode}
+            title="Toggle Prop / Symbol Sweep-Eraser Brush to clear clutter, trees, or props in one Undo step"
+            onClick={() =>
+              useDocumentStore.getState().setBrushParams({ stampEraseMode: !stampEraseMode })
+            }
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              height: 24,
+              padding: "0 8px",
+              borderRadius: 6,
+              border: `1px solid ${stampEraseMode ? "rgba(244, 63, 94, 0.8)" : "transparent"}`,
+              background: stampEraseMode ? "rgba(244, 63, 94, 0.22)" : "transparent",
+              color: stampEraseMode ? "#FDA4AF" : "var(--text-secondary)",
+              fontSize: 11,
+              fontWeight: stampEraseMode ? 700 : 500,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            <Eraser size={12} />
+            <span>Sweep-Erase</span>
+          </button>
+          {doc.mode === "world" && (
+            <>
+              <button
+                type="button"
+                aria-pressed={stampBlendMode === "multiply"}
+                title="Toggle Multiply ink blend mode for parchment-integrated woodcut art"
+                onClick={() =>
+                  useDocumentStore.getState().setBrushParams({
+                    stampBlendMode: stampBlendMode === "multiply" ? "normal" : "multiply",
+                  })
+                }
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  height: 24,
+                  padding: "0 8px",
+                  borderRadius: 6,
+                  border: `1px solid ${stampBlendMode === "multiply" ? "rgba(229, 169, 60, 0.78)" : "transparent"}`,
+                  background: stampBlendMode === "multiply" ? "rgba(229, 169, 60, 0.2)" : "transparent",
+                  color: stampBlendMode === "multiply" ? "#FDE68A" : "var(--text-secondary)",
+                  fontSize: 11,
+                  fontWeight: stampBlendMode === "multiply" ? 700 : 500,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <span>Multiply Ink</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={worldSymbolAutoWash}
+                title="Automatically paint a soft organic watercolor ground wash beneath stamped land symbols"
+                onClick={() =>
+                  useDocumentStore.getState().setBrushParams({
+                    worldSymbolAutoWash: !worldSymbolAutoWash,
+                  })
+                }
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  height: 24,
+                  padding: "0 8px",
+                  borderRadius: 6,
+                  border: `1px solid ${worldSymbolAutoWash ? "rgba(52, 211, 153, 0.78)" : "transparent"}`,
+                  background: worldSymbolAutoWash ? "rgba(16, 185, 129, 0.2)" : "transparent",
+                  color: worldSymbolAutoWash ? "#6EE7B7" : "var(--text-secondary)",
+                  fontSize: 11,
+                  fontWeight: worldSymbolAutoWash ? 700 : 500,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <span>Auto Wash</span>
+              </button>
+            </>
+          )}
         </div>
       )}
 
-      {activeTool === "water" && (
+      {activeTool === "water" && (() => {
+        const activeWaterLayer = findPreferredLayerForKind(doc, "water");
+        const isMeshOn = activeWaterLayer?.waterMeshEnabled !== false;
+        return (
         <div
           role="group"
           aria-label="Water Studio Mode"
@@ -10017,8 +19379,60 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
               </button>
             );
           })}
+          <span style={{ width: 1, height: 16, background: "var(--border-subtle)", margin: "0 2px" }} />
+          <button
+            type="button"
+            aria-pressed={waterCurved}
+            title="Toggle Smooth Curved Shorelines vs Crisp Angular Edges (C)"
+            onClick={() => useDocumentStore.getState().setBrushParams({ waterCurved: !waterCurved })}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              height: 24,
+              padding: "0 7px",
+              borderRadius: 6,
+              border: `1px solid ${waterCurved ? "rgba(34, 211, 238, 0.72)" : "transparent"}`,
+              background: waterCurved ? "rgba(34, 211, 238, 0.16)" : "transparent",
+              color: waterCurved ? "#A5F3FC" : "var(--text-secondary)",
+              fontSize: 10.5,
+              fontWeight: waterCurved ? 700 : 500,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {waterCurved ? "Smooth (C)" : "Crisp (C)"}
+          </button>
+          <button
+            type="button"
+            aria-pressed={isMeshOn}
+            title="Toggle Same-Layer Water Meshing vs Stacked Separate Shorelines"
+            onClick={() => {
+              const st = useDocumentStore.getState();
+              const lyrId = activeWaterLayer?.id ?? st.ensureActiveWaterLayer();
+              if (lyrId) st.updateLayerWaterSettings(lyrId, { waterMeshEnabled: !isMeshOn }, true);
+            }}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              height: 24,
+              padding: "0 7px",
+              borderRadius: 6,
+              border: `1px solid ${isMeshOn ? "rgba(56, 189, 248, 0.72)" : "rgba(229, 169, 60, 0.65)"}`,
+              background: isMeshOn ? "rgba(56, 189, 248, 0.16)" : "rgba(229, 169, 60, 0.16)",
+              color: isMeshOn ? "#BAE6FD" : "#FDE68A",
+              fontSize: 10.5,
+              fontWeight: 700,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            <Layers size={11} />
+            <span>{isMeshOn ? "Mesh" : "Stack"}</span>
+          </button>
         </div>
-      )}
+        );
+      })()}
 
       {activeTool === "wall" && (
         <div
@@ -10395,6 +19809,32 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
                 <PaintBucket size={11} />
                 <span>Auto-Floor</span>
               </button>
+              <button
+                type="button"
+                aria-pressed={wallBlocksLight}
+                title="Toggle VTT Vision & 2D Raycast Light Blocking (turn OFF for low fences, railings & counters)"
+                onClick={() =>
+                  useDocumentStore.getState().setBrushParams({ wallBlocksLight: !wallBlocksLight })
+                }
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  height: 24,
+                  padding: "0 7px",
+                  borderRadius: 6,
+                  border: `1px solid ${wallBlocksLight ? "rgba(229, 169, 60, 0.72)" : "rgba(148, 163, 184, 0.4)"}`,
+                  background: wallBlocksLight ? "rgba(229, 169, 60, 0.16)" : "transparent",
+                  color: wallBlocksLight ? "#FDE68A" : "var(--text-muted)",
+                  fontSize: 10.5,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <Shield size={11} />
+                <span>{wallBlocksLight ? "Blocks Light" : "Low Wall"}</span>
+              </button>
             </>
           )}
         </div>
@@ -10605,10 +20045,737 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
               <span>Ridge 90°</span>
             </button>
           )}
+
+          <span style={{ width: 1, height: 16, background: "var(--border-subtle)", margin: "0 2px" }} />
+          <button
+            type="button"
+            aria-pressed={roofOpacity < 0.7}
+            title="Toggle 45% Roof Peek Opacity to align eaves cleanly over lower-floor walls"
+            onClick={() =>
+              useDocumentStore
+                .getState()
+                .setBrushParams({ roofOpacity: roofOpacity < 0.7 ? 1.0 : 0.45 })
+            }
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              height: 24,
+              padding: "0 7px",
+              borderRadius: 6,
+              border: `1px solid ${roofOpacity < 0.7 ? "rgba(251, 146, 60, 0.78)" : "transparent"}`,
+              background: roofOpacity < 0.7 ? "rgba(251, 146, 60, 0.2)" : "transparent",
+              color: roofOpacity < 0.7 ? "#FED7AA" : "var(--text-secondary)",
+              fontSize: 10.5,
+              fontWeight: roofOpacity < 0.7 ? 700 : 500,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            <Eye size={11} />
+            <span>{roofOpacity < 0.7 ? "Peek 45%" : "Peek"}</span>
+          </button>
         </div>
       )}
 
-      {preferences.showToolHints && (
+      {/* 5 New Contextual Battlemap Floating Quick-Bars (Portal, Path, Templates, Light, DM Notes) */}
+      {activeTool === "portal" && (
+        <div
+          role="toolbar"
+          aria-label="Door & Window Quick Bar"
+          style={{
+            position: "absolute",
+            top: 52,
+            left: 14,
+            zIndex: 18,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 3,
+            padding: 4,
+            borderRadius: 9,
+            background: "rgba(15, 18, 26, 0.92)",
+            border: "1px solid var(--border-strong)",
+            backdropFilter: "blur(10px)",
+            boxShadow: "0 10px 24px rgba(0, 0, 0, 0.45)",
+            flexWrap: "wrap",
+          }}
+        >
+          <button
+            type="button"
+            aria-pressed={activePortalClosed}
+            onClick={() =>
+              useDocumentStore.getState().setBrushParams({ activePortalClosed: !activePortalClosed })
+            }
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              height: 24,
+              padding: "0 8px",
+              borderRadius: 6,
+              border: `1px solid ${activePortalClosed ? "rgba(229, 169, 60, 0.78)" : "rgba(52, 211, 153, 0.72)"}`,
+              background: activePortalClosed ? "rgba(229, 169, 60, 0.18)" : "rgba(16, 185, 129, 0.16)",
+              color: activePortalClosed ? "#FDE68A" : "#6EE7B7",
+              fontSize: 10.5,
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            <DoorOpen size={11} />
+            <span>{activePortalClosed ? "Closed" : "Open"}</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={activePortalSwingInvert}
+            title="Flip Door Swing Inward / Outward (X)"
+            onClick={() =>
+              useDocumentStore
+                .getState()
+                .setBrushParams({ activePortalSwingInvert: !activePortalSwingInvert })
+            }
+            style={{
+              height: 24,
+              padding: "0 7px",
+              borderRadius: 6,
+              border: `1px solid ${activePortalSwingInvert ? "rgba(34, 211, 238, 0.72)" : "transparent"}`,
+              background: activePortalSwingInvert ? "rgba(34, 211, 238, 0.16)" : "transparent",
+              color: activePortalSwingInvert ? "#A5F3FC" : "var(--text-secondary)",
+              fontSize: 10.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            {activePortalSwingInvert ? "Outward (X)" : "Inward (X)"}
+          </button>
+          <button
+            type="button"
+            aria-pressed={activePortalHingeFlip}
+            title="Flip Door Hinge Left / Right (Y)"
+            onClick={() =>
+              useDocumentStore
+                .getState()
+                .setBrushParams({ activePortalHingeFlip: !activePortalHingeFlip })
+            }
+            style={{
+              height: 24,
+              padding: "0 7px",
+              borderRadius: 6,
+              border: `1px solid ${activePortalHingeFlip ? "rgba(34, 211, 238, 0.72)" : "transparent"}`,
+              background: activePortalHingeFlip ? "rgba(34, 211, 238, 0.16)" : "transparent",
+              color: activePortalHingeFlip ? "#A5F3FC" : "var(--text-secondary)",
+              fontSize: 10.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            {activePortalHingeFlip ? "Right Hinge (Y)" : "Left Hinge (Y)"}
+          </button>
+          <button
+            type="button"
+            aria-pressed={activePortalBlocksLight}
+            onClick={() =>
+              useDocumentStore
+                .getState()
+                .setBrushParams({ activePortalBlocksLight: !activePortalBlocksLight })
+            }
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              height: 24,
+              padding: "0 7px",
+              borderRadius: 6,
+              border: `1px solid ${activePortalBlocksLight ? "rgba(229, 169, 60, 0.65)" : "transparent"}`,
+              background: activePortalBlocksLight ? "rgba(229, 169, 60, 0.14)" : "transparent",
+              color: activePortalBlocksLight ? "#FDE68A" : "var(--text-muted)",
+              fontSize: 10.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            <Shield size={11} />
+            <span>{activePortalBlocksLight ? "Blocks Light" : "Clear"}</span>
+          </button>
+          <span
+            style={{
+              fontFamily: "var(--font-mono)",
+              fontSize: 10,
+              color: "var(--text-muted)",
+              padding: "0 6px",
+            }}
+          >
+            {activePortalWidthCells.toFixed(1)} sq
+          </span>
+        </div>
+      )}
+
+      {activeTool === "path" && (
+        <div
+          role="toolbar"
+          aria-label="Spline Path Quick Bar"
+          style={{
+            position: "absolute",
+            top: 52,
+            left: 14,
+            zIndex: 18,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 3,
+            padding: 4,
+            borderRadius: 9,
+            background: "rgba(15, 18, 26, 0.92)",
+            border: "1px solid var(--border-strong)",
+            backdropFilter: "blur(10px)",
+            boxShadow: "0 10px 24px rgba(0, 0, 0, 0.45)",
+            flexWrap: "wrap",
+          }}
+        >
+          <button
+            type="button"
+            aria-pressed={pathCurved}
+            title="Toggle Straight vs Curved Next Section (C)"
+            onClick={() => useDocumentStore.getState().setBrushParams({ pathCurved: !pathCurved })}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              height: 24,
+              padding: "0 8px",
+              borderRadius: 6,
+              border: `1px solid ${pathCurved ? "rgba(192, 132, 252, 0.78)" : "rgba(229, 169, 60, 0.65)"}`,
+              background: pathCurved ? "rgba(192, 132, 252, 0.2)" : "rgba(229, 169, 60, 0.14)",
+              color: pathCurved ? "#E9D5FF" : "#FDE68A",
+              fontSize: 10.5,
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            <Spline size={11} />
+            <span>{pathCurved ? "Curved (C)" : "Straight (C)"}</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={pathFlipSide}
+            onClick={() =>
+              useDocumentStore.getState().setBrushParams({ pathFlipSide: !pathFlipSide })
+            }
+            style={{
+              height: 24,
+              padding: "0 7px",
+              borderRadius: 6,
+              border: `1px solid ${pathFlipSide ? "rgba(34, 211, 238, 0.72)" : "transparent"}`,
+              background: pathFlipSide ? "rgba(34, 211, 238, 0.16)" : "transparent",
+              color: pathFlipSide ? "#A5F3FC" : "var(--text-secondary)",
+              fontSize: 10.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Flip Side
+          </button>
+          <button
+            type="button"
+            aria-pressed={pathTaperEnds}
+            onClick={() =>
+              useDocumentStore.getState().setBrushParams({ pathTaperEnds: !pathTaperEnds })
+            }
+            style={{
+              height: 24,
+              padding: "0 7px",
+              borderRadius: 6,
+              border: `1px solid ${pathTaperEnds ? "rgba(229, 169, 60, 0.72)" : "transparent"}`,
+              background: pathTaperEnds ? "rgba(229, 169, 60, 0.16)" : "transparent",
+              color: pathTaperEnds ? "#FDE68A" : "var(--text-secondary)",
+              fontSize: 10.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Taper
+          </button>
+          <button
+            type="button"
+            aria-pressed={pathFadeEnds}
+            onClick={() =>
+              useDocumentStore.getState().setBrushParams({ pathFadeEnds: !pathFadeEnds })
+            }
+            style={{
+              height: 24,
+              padding: "0 7px",
+              borderRadius: 6,
+              border: `1px solid ${pathFadeEnds ? "rgba(229, 169, 60, 0.72)" : "transparent"}`,
+              background: pathFadeEnds ? "rgba(229, 169, 60, 0.16)" : "transparent",
+              color: pathFadeEnds ? "#FDE68A" : "var(--text-secondary)",
+              fontSize: 10.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Fade
+          </button>
+          <button
+            type="button"
+            aria-pressed={pathBlocksScatter}
+            onClick={() =>
+              useDocumentStore.getState().setBrushParams({ pathBlocksScatter: !pathBlocksScatter })
+            }
+            style={{
+              height: 24,
+              padding: "0 7px",
+              borderRadius: 6,
+              border: `1px solid ${pathBlocksScatter ? "rgba(52, 211, 153, 0.65)" : "transparent"}`,
+              background: pathBlocksScatter ? "rgba(16, 185, 129, 0.14)" : "transparent",
+              color: pathBlocksScatter ? "#6EE7B7" : "var(--text-muted)",
+              fontSize: 10.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Clear Scatter
+          </button>
+          <span
+            style={{
+              fontFamily: "var(--font-mono)",
+              fontSize: 10,
+              color: "var(--text-muted)",
+              padding: "0 6px",
+            }}
+          >
+            {pathWidthCells.toFixed(1)} sq
+          </span>
+        </div>
+      )}
+
+      {activeTool === "template" && (
+        <div
+          role="toolbar"
+          aria-label="Object Template Transform Bar"
+          style={{
+            position: "absolute",
+            top: 52,
+            left: 14,
+            zIndex: 18,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 3,
+            padding: 4,
+            borderRadius: 9,
+            background: "rgba(15, 18, 26, 0.92)",
+            border: "1px solid var(--border-strong)",
+            backdropFilter: "blur(10px)",
+            boxShadow: "0 10px 24px rgba(0, 0, 0, 0.45)",
+          }}
+        >
+          <button
+            type="button"
+            title="Rotate Template -45° (Q)"
+            onClick={() =>
+              useDocumentStore
+                .getState()
+                .setTemplateTransform({ rotationRad: templateRotationRad - Math.PI / 4 })
+            }
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 3,
+              height: 24,
+              padding: "0 7px",
+              borderRadius: 6,
+              border: "1px solid transparent",
+              background: "transparent",
+              color: "var(--text-secondary)",
+              fontSize: 10.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            <RotateCcw size={11} />
+            <span>-45°</span>
+          </button>
+          <button
+            type="button"
+            title="Rotate Template +45° (E)"
+            onClick={() =>
+              useDocumentStore
+                .getState()
+                .setTemplateTransform({ rotationRad: templateRotationRad + Math.PI / 4 })
+            }
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 3,
+              height: 24,
+              padding: "0 7px",
+              borderRadius: 6,
+              border: "1px solid transparent",
+              background: "transparent",
+              color: "var(--text-secondary)",
+              fontSize: 10.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            <RotateCw size={11} />
+            <span>+45°</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={templateFlipX}
+            onClick={() =>
+              useDocumentStore.getState().setTemplateTransform({ flipX: !templateFlipX })
+            }
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              height: 24,
+              padding: "0 7px",
+              borderRadius: 6,
+              border: `1px solid ${templateFlipX ? "rgba(34, 211, 238, 0.72)" : "transparent"}`,
+              background: templateFlipX ? "rgba(34, 211, 238, 0.16)" : "transparent",
+              color: templateFlipX ? "#A5F3FC" : "var(--text-secondary)",
+              fontSize: 10.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            <FlipHorizontal2 size={11} />
+            <span>Flip H</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={templateFlipY}
+            onClick={() =>
+              useDocumentStore.getState().setTemplateTransform({ flipY: !templateFlipY })
+            }
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              height: 24,
+              padding: "0 7px",
+              borderRadius: 6,
+              border: `1px solid ${templateFlipY ? "rgba(34, 211, 238, 0.72)" : "transparent"}`,
+              background: templateFlipY ? "rgba(34, 211, 238, 0.16)" : "transparent",
+              color: templateFlipY ? "#A5F3FC" : "var(--text-secondary)",
+              fontSize: 10.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            <FlipVertical2 size={11} />
+            <span>Flip V</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              useDocumentStore
+                .getState()
+                .setTemplateTransform({ rotationRad: 0, scale: 1, flipX: false, flipY: false })
+            }
+            style={{
+              height: 24,
+              padding: "0 7px",
+              borderRadius: 6,
+              border: "1px solid var(--border-subtle)",
+              background: "transparent",
+              color: "var(--text-muted)",
+              fontSize: 10,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Reset
+          </button>
+          <span
+            style={{
+              fontFamily: "var(--font-mono)",
+              fontSize: 10,
+              color: "var(--accent-gold)",
+              padding: "0 6px",
+            }}
+          >
+            {Math.round(templateScale * 100)}% ·{" "}
+            {Math.round((((templateRotationRad * 180) / Math.PI) % 360 + 360) % 360)}°
+          </span>
+        </div>
+      )}
+
+      {activeTool === "light" && (
+        <div
+          role="toolbar"
+          aria-label="Lighting Quick Bar"
+          style={{
+            position: "absolute",
+            top: 52,
+            left: 14,
+            zIndex: 18,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 3,
+            padding: 4,
+            borderRadius: 9,
+            background: "rgba(15, 18, 26, 0.92)",
+            border: "1px solid var(--border-strong)",
+            backdropFilter: "blur(10px)",
+            boxShadow: "0 10px 24px rgba(0, 0, 0, 0.45)",
+            flexWrap: "wrap",
+          }}
+        >
+          <button
+            type="button"
+            aria-pressed={doc.lighting.enabled}
+            onClick={() =>
+              useDocumentStore
+                .getState()
+                .setLightingSettings({ enabled: !doc.lighting.enabled })
+            }
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              height: 24,
+              padding: "0 8px",
+              borderRadius: 6,
+              border: `1px solid ${doc.lighting.enabled ? "rgba(229, 169, 60, 0.8)" : "var(--border-subtle)"}`,
+              background: doc.lighting.enabled ? "rgba(229, 169, 60, 0.2)" : "transparent",
+              color: doc.lighting.enabled ? "#FDE68A" : "var(--text-muted)",
+              fontSize: 10.5,
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            <Lightbulb size={11} />
+            <span>{doc.lighting.enabled ? "Lighting ON" : "Lighting OFF"}</span>
+          </button>
+          <span style={{ width: 1, height: 16, background: "var(--border-subtle)", margin: "0 2px" }} />
+          {([360, 90, 60] as const).map((deg) => (
+            <button
+              key={deg}
+              type="button"
+              aria-pressed={activeLightConeDeg === deg}
+              onClick={() =>
+                useDocumentStore.getState().setBrushParams({ activeLightConeDeg: deg })
+              }
+              style={{
+                height: 24,
+                padding: "0 7px",
+                borderRadius: 6,
+                border: `1px solid ${activeLightConeDeg === deg ? "rgba(34, 211, 238, 0.78)" : "transparent"}`,
+                background: activeLightConeDeg === deg ? "rgba(34, 211, 238, 0.18)" : "transparent",
+                color: activeLightConeDeg === deg ? "#A5F3FC" : "var(--text-secondary)",
+                fontSize: 10.5,
+                fontWeight: activeLightConeDeg === deg ? 700 : 500,
+                cursor: "pointer",
+              }}
+            >
+              {deg === 360 ? "360° Point" : `${deg}° Cone`}
+            </button>
+          ))}
+          <button
+            type="button"
+            aria-pressed={activeLightCastShadows}
+            onClick={() =>
+              useDocumentStore
+                .getState()
+                .setBrushParams({ activeLightCastShadows: !activeLightCastShadows })
+            }
+            style={{
+              height: 24,
+              padding: "0 7px",
+              borderRadius: 6,
+              border: `1px solid ${activeLightCastShadows ? "rgba(229, 169, 60, 0.72)" : "transparent"}`,
+              background: activeLightCastShadows ? "rgba(229, 169, 60, 0.16)" : "transparent",
+              color: activeLightCastShadows ? "#FDE68A" : "var(--text-muted)",
+              fontSize: 10.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Shadows
+          </button>
+          <button
+            type="button"
+            aria-pressed={activeLightFlicker}
+            onClick={() =>
+              useDocumentStore
+                .getState()
+                .setBrushParams({ activeLightFlicker: !activeLightFlicker })
+            }
+            style={{
+              height: 24,
+              padding: "0 7px",
+              borderRadius: 6,
+              border: `1px solid ${activeLightFlicker ? "rgba(251, 146, 60, 0.78)" : "transparent"}`,
+              background: activeLightFlicker ? "rgba(251, 146, 60, 0.18)" : "transparent",
+              color: activeLightFlicker ? "#FED7AA" : "var(--text-muted)",
+              fontSize: 10.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Flicker
+          </button>
+          <span
+            style={{
+              fontFamily: "var(--font-mono)",
+              fontSize: 10,
+              color: "var(--text-muted)",
+              padding: "0 6px",
+            }}
+          >
+            {activeLightRadiusCells.toFixed(1)} sq
+          </span>
+          <span style={{ width: 1, height: 16, background: "var(--border-subtle)", margin: "0 2px" }} />
+          {(() => {
+            const pendingCount = activeFloorAutoLightPlan?.totalNewLights ?? 0;
+            const totalEmitters = activeFloorAutoLightPlan?.totalEmitters ?? 0;
+            const allLit = pendingCount === 0 && totalEmitters > 0;
+            return (
+              <button
+                type="button"
+                disabled={pendingCount === 0}
+                onClick={() =>
+                  useDocumentStore.getState().autoLightPropsOnScope({ scope: "floor" })
+                }
+                title={
+                  pendingCount > 0
+                    ? `Auto-place ${pendingCount} matching 2D light${pendingCount === 1 ? "" : "s"} on this floor in one undoable step (Ctrl+Z to undo · use Lighting panel on the right for All Floors or By Floor)`
+                    : allLit
+                      ? `All ${totalEmitters} detected emissive props on this floor are already lit`
+                      : "No unlit lamps, hearths, braziers, or glowing magic props detected on this floor"
+                }
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  height: 24,
+                  padding: "0 8px",
+                  borderRadius: 6,
+                  border: `1px solid ${
+                    pendingCount > 0
+                      ? "rgba(229, 169, 60, 0.55)"
+                      : allLit
+                        ? "rgba(16, 185, 129, 0.38)"
+                        : "var(--border-subtle)"
+                  }`,
+                  background:
+                    pendingCount > 0
+                      ? "rgba(229, 169, 60, 0.14)"
+                      : allLit
+                        ? "rgba(16, 185, 129, 0.1)"
+                        : "transparent",
+                  color:
+                    pendingCount > 0
+                      ? "#FDE68A"
+                      : allLit
+                        ? "#6EE7B7"
+                        : "var(--text-muted)",
+                  fontSize: 10.5,
+                  fontWeight: 600,
+                  opacity: pendingCount === 0 && !allLit ? 0.55 : 1,
+                  cursor: pendingCount > 0 ? "pointer" : "default",
+                }}
+              >
+                {allLit ? <Check size={11} /> : <Sparkles size={11} />}
+                <span>
+                  {pendingCount > 0
+                    ? `Auto-Light Floor (+${pendingCount})`
+                    : allLit
+                      ? `All Lit (${totalEmitters})`
+                      : "Auto-Light Floor"}
+                </span>
+              </button>
+            );
+          })()}
+        </div>
+      )}
+
+      {activeTool === "dm_note" && (
+        <div
+          role="toolbar"
+          aria-label="DM Notes Badge & Display Bar"
+          style={{
+            position: "absolute",
+            top: 52,
+            left: 14,
+            zIndex: 18,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 3,
+            padding: 4,
+            borderRadius: 9,
+            background: "rgba(15, 18, 26, 0.92)",
+            border: "1px solid var(--border-strong)",
+            backdropFilter: "blur(10px)",
+            boxShadow: "0 10px 24px rgba(0, 0, 0, 0.45)",
+            flexWrap: "wrap",
+            maxWidth: "calc(100% - 28px)",
+          }}
+        >
+          {DM_NOTE_BADGES.map((b) => {
+            const bm = DM_NOTE_BADGE_META[b];
+            const active = dmNoteDefaultBadge === b;
+            return (
+              <button
+                key={b}
+                type="button"
+                aria-pressed={active}
+                title={`${bm.label} (${bm.hotkey})`}
+                onClick={() =>
+                  useDocumentStore.getState().setDmNoteDefaults({
+                    badge: b,
+                    colorHex: bm.defaultColorHex,
+                  })
+                }
+                style={{
+                  height: 23,
+                  padding: "0 6px",
+                  borderRadius: 6,
+                  border: `1px solid ${active ? bm.defaultColorHex : "transparent"}`,
+                  background: active ? `${bm.defaultColorHex}2A` : "transparent",
+                  color: active ? bm.defaultColorHex : "var(--text-secondary)",
+                  fontSize: 9.5,
+                  fontWeight: 800,
+                  cursor: "pointer",
+                }}
+              >
+                {bm.shortLabel}
+              </button>
+            );
+          })}
+          <span style={{ width: 1, height: 16, background: "var(--border-subtle)", margin: "0 2px" }} />
+          {(
+            [
+              { id: "pill" as const, label: "Pills" },
+              { id: "numbered" as const, label: "#Keys" },
+              { id: "icon" as const, label: "Dots" },
+            ]
+          ).map((stOpt) => (
+            <button
+              key={stOpt.id}
+              type="button"
+              aria-pressed={dmPinDisplayStyle === stOpt.id}
+              onClick={() => useDocumentStore.getState().setDmPinDisplayStyle(stOpt.id)}
+              style={{
+                height: 23,
+                padding: "0 6px",
+                borderRadius: 6,
+                border: `1px solid ${dmPinDisplayStyle === stOpt.id ? "rgba(229, 169, 60, 0.78)" : "transparent"}`,
+                background: dmPinDisplayStyle === stOpt.id ? "rgba(229, 169, 60, 0.18)" : "transparent",
+                color: dmPinDisplayStyle === stOpt.id ? "#FDE68A" : "var(--text-muted)",
+                fontSize: 9.5,
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              {stOpt.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {preferences.showToolHints && !referenceAlignState && (
         <div className="dc-canvas-hint-pill">
           {eyedropperTarget
             ? "Eyedropper Active · Click anywhere on the map to sample a color · Press Esc to cancel"
@@ -10649,13 +20816,15 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
                       ? "Lake Brush → ISLAND / ERASE (Alt Held) · Drag to carve dry islands or trim shorelines · Release Alt to paint"
                       : "Lake Brush (1) · Drag to paint or seamlessly extend matching water · Hold Alt (or E) to carve islands/trim shores · [ / ] resizes"
               : activeTool === "terrain"
-              ? terrainMode === "flood"
-                ? "Smart Room Fill (K) · Click inside any walled room or open yard to fill cleanly to the walls · Pick texture in Vault"
-                : terrainMode === "rect"
-                  ? "Rectangle Fill (R) · Click & drag corner-to-corner to fill crisp buildings or plazas · Hold Alt for free snap"
-                  : terrainMode === "polygon"
-                    ? "Polygon Fill · Click corners of any custom area · Click start dot, Double-click, or Enter to fill · Backspace undoes corner"
-                    : TOOL_HINTS.terrain
+              ? terrainEyedropper
+                ? "Sample Floor Eyedropper · Click any floor tile to sample texture, angle, scale & slope shade · Esc cancels"
+                : terrainMode === "flood"
+                  ? "Smart Room Fill (K) · Click inside any walled room or open yard to fill cleanly to the walls · Pick texture in Vault"
+                  : terrainMode === "rect"
+                    ? "Rectangle Fill (R) · Click & drag corner-to-corner to fill crisp buildings or plazas · Hold Alt for free snap"
+                    : terrainMode === "polygon"
+                      ? "Polygon Fill · Click corners of any custom area · Click start dot, Double-click, or Enter to fill · Backspace undoes corner"
+                      : TOOL_HINTS.terrain
               : activeTool === "cave"
                 ? caveDrawMode === "entrance"
                   ? "Entrance / Exit (5) · Click wall to open with fade-to-terrain · Drag gold knobs for Width, cyan arrow for Fade, or center dot to slide"
@@ -10668,9 +20837,207 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
                         : altDown
                           ? "Cave Brush → ERASE (Alt Held) · Drag to carve back rock/pillars · Add Shift for crisp rectangle · Release Alt to paint"
                           : "Cave Brush (1) · Drag organic chambers & tunnels · Hold Alt (or press E) to Erase · [ / ] or Alt+Wheel resizes"
-                : TOOL_HINTS[activeTool]}
+                : doc.mode === "world" && activeTool === "measure"
+                  ? "Overland Travel Ruler (M) · Click to drop multi-waypoint route legs · Shift+Click any Trail to time it · Esc clears · Save as Trail in Inspector"
+                  : doc.mode !== "world" && activeTool === "measure"
+                    ? tacticalMeasureShape === "line"
+                      ? "Tactical Path Ruler (M) · Click to drop multi-waypoint movement legs around corners · Choose Exact / 5e / PF2e in Inspector · Esc clears"
+                      : `Spell AoE ${tacticalMeasureShape.toUpperCase()} (M) · Click & drag from origin to sweep template & highlight affected squares · Esc clears`
+                    : doc.mode === "world" && activeTool === "select"
+                      ? "Select & Navigate (V) · Click symbols, labels, rivers, roads, or realms · Drag empty space to Marquee Multi-Select · Shift+Click to add/remove"
+                      : activeTool === "stamp" && stampEraseMode
+                        ? "Sweep-Eraser · Drag across props or symbols to erase matching items in one Undo step · [ / ] or Alt+Wheel resizes eraser ring"
+                        : doc.mode === "world" && activeTool === "world_biome" && worldBiomeEraseMode
+                            ? worldBiomeTarget === "atmosphere"
+                              ? "Fog / Mist Eraser · Drag to carve peaks or erase localized overhead fog without touching land or ocean · [ / ] or Alt+Wheel resizes"
+                              : "Biome Local Eraser · Drag to erase painted biome strokes inside brush ring · [ / ] or Alt+Wheel resizes"
+                            : doc.mode === "world" && activeTool === "world_biome" && worldBiomeEyedropper
+                              ? "Biome Eyedropper · Click anywhere on land or ocean to sample painted color into your brush · Esc cancels"
+                              : doc.mode === "world" && activeTool === "world_biome" && worldBiomeBlendSmudge
+                                ? "Biome Soften Blend · Drag across biome borders to pull & feather harsh seams with a soft watercolor glaze · [ / ] or Alt+Wheel resizes"
+                                : doc.mode === "world" && activeTool === "world_biome" && worldBiomeTarget === "atmosphere"
+                                  ? "Drag to paint overhead Fog / Mist above mountains & coastlines (beneath labels) · [ / ] or Alt+Wheel resizes"
+                                  : doc.mode === "world" && activeTool === "world_biome" && worldBiomeTarget === "ocean"
+                                    ? "Drag to paint ocean-clipped seas & trenches (never bleeds onto land) · [ / ] or Alt+Wheel resizes"
+                                    : doc.mode === "world" && activeTool === "world_biome" && worldBiomeTarget === "both"
+                                      ? "Drag to paint ground washes freely across both land & ocean · [ / ] or Alt+Wheel resizes"
+                                      : TOOL_HINTS[activeTool]}
         </div>
       )}
+
+      {/* Floating Universal Reference & Trace Overlay Studio HUD (DM / Editor Mode only) */}
+      {dmViewMode && <ReferenceOverlayPanel />}
+
+      {/* Guided 2-Point Landmark Auto-Align Top Banner */}
+      {dmViewMode && referenceAlignState && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          style={{
+            position: "absolute",
+            top: 52,
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 52,
+            background: "rgba(11, 14, 22, 0.96)",
+            border: "1px solid rgba(52, 211, 153, 0.65)",
+            borderRadius: 10,
+            padding: "8px 14px",
+            boxShadow: "0 12px 32px rgba(0, 0, 0, 0.6)",
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            fontSize: 12,
+            color: "#ECFDF5",
+            whiteSpace: "nowrap",
+          }}
+        >
+          <span
+            style={{
+              background:
+                referenceAlignState.step === "refA" || referenceAlignState.step === "refB"
+                  ? "rgba(56, 189, 248, 0.22)"
+                  : "rgba(251, 191, 36, 0.22)",
+              color:
+                referenceAlignState.step === "refA" || referenceAlignState.step === "refB"
+                  ? "#7DD3FC"
+                  : "#FDE68A",
+              fontWeight: 700,
+              fontSize: 10.5,
+              padding: "2px 7px",
+              borderRadius: 5,
+              fontFamily: "var(--font-mono)",
+            }}
+          >
+            {referenceAlignState.step === "refA"
+              ? "STEP 1 / 4 · REFERENCE"
+              : referenceAlignState.step === "mapA"
+                ? "STEP 2 / 4 · LIVE MAP"
+                : referenceAlignState.step === "refB"
+                  ? "STEP 3 / 4 · REFERENCE"
+                  : "STEP 4 / 4 · LIVE MAP"}
+          </span>
+          <span>
+            {referenceAlignState.step === "refA"
+              ? "Click a crisp mainland coastline corner (A) on the REFERENCE (bright)"
+              : referenceAlignState.step === "mapA"
+                ? "Click that exact same coastline corner (A) on your LIVE MAP (reference dimmed)"
+                : referenceAlignState.step === "refB"
+                  ? "Click a far opposite coastline corner (B) on the REFERENCE (bright)"
+                  : "Click that exact same coastline corner (B) on your LIVE MAP to lock 1:1"}
+          </span>
+          {referenceAlignState.step !== "refA" && (
+            <button
+              type="button"
+              className="dc-btn dc-btn-ghost"
+              style={{ height: 22, padding: "0 8px", fontSize: 10.5, color: "#BAE6FD" }}
+              onClick={() => useDocumentStore.getState().stepBackReferenceAlign()}
+              title="Undo previous alignment click (Backspace)"
+            >
+              ← Back
+            </button>
+          )}
+          <button
+            type="button"
+            className="dc-btn dc-btn-ghost"
+            style={{ height: 22, padding: "0 8px", fontSize: 10.5, color: "#FCA5A5" }}
+            onClick={() => useDocumentStore.getState().cancelReferenceTwoPointAlign()}
+          >
+            Cancel (Esc)
+          </button>
+        </div>
+      )}
+
+      {/* Hover-to-Read Tabletop DM Note Card (DM View, non-blocking tooltip while gliding mouse over pins) */}
+      {dmViewMode &&
+        hoveredDmNote &&
+        dragRef.current.mode === "none" &&
+        dmNoteEditorTarget?.id !== hoveredDmNote.id &&
+        (() => {
+          const lyr = doc.layers.find((l) => l.id === hoveredDmNote.layerId);
+          const note = lyr?.dmNotes?.find((n) => n.id === hoveredDmNote.id);
+          if (!lyr || !note || !lyr.visible) return null;
+          const wrap = wrapRef.current;
+          const cam = camRef.current;
+          const anchorScreen = {
+            x: cam.x + note.x * cam.cellPx,
+            y: cam.y + note.y * cam.cellPx,
+          };
+          const viewportSize = {
+            w: wrap?.clientWidth ?? 1200,
+            h: wrap?.clientHeight ?? 800,
+          };
+          const lv = doc.levels.find((x) => x.id === lyr.levelId);
+          const pinNum = buildDmNoteNumberMap(doc).get(note.id);
+          return (
+            <DmNoteHoverCard
+              note={note}
+              pinNumber={pinNum}
+              levelCode={doc.mode === "world" ? "ATLAS" : lv?.shortCode}
+              anchorScreen={anchorScreen}
+              viewportSize={viewportSize}
+            />
+          );
+        })()}
+
+      {/* World Sub-Region Crop Action Popover (Region / City / Battlemap / Link / Undoable Crop) */}
+      {doc.mode === "world" &&
+        pendingWorldCropRect &&
+        (() => {
+          const wrap = wrapRef.current;
+          const cam = camRef.current;
+          const anchorScreen = {
+            x: cam.x + pendingWorldCropRect.x1 * cam.cellPx,
+            y: cam.y + ((pendingWorldCropRect.y0 + pendingWorldCropRect.y1) * 0.5) * cam.cellPx,
+          };
+          const viewportSize = {
+            w: wrap?.clientWidth ?? 1200,
+            h: wrap?.clientHeight ?? 800,
+          };
+          return (
+            <WorldCropActionPopover
+              bounds={pendingWorldCropRect}
+              anchorScreen={anchorScreen}
+              viewportSize={viewportSize}
+              onClose={() => {
+                setPendingWorldCropRect(null);
+                bumpRender();
+              }}
+            />
+          );
+        })()}
+
+      {/* Floating On-Canvas Quick-Edit Popover (auto-opens on pin drop or double-click) */}
+      {dmViewMode &&
+        dmNoteEditorTarget &&
+        (() => {
+          const lyr = doc.layers.find((l) => l.id === dmNoteEditorTarget.layerId);
+          const note = lyr?.dmNotes?.find((n) => n.id === dmNoteEditorTarget.id);
+          if (!lyr || !note) return null;
+          const wrap = wrapRef.current;
+          const cam = camRef.current;
+          const anchorScreen = {
+            x: cam.x + note.x * cam.cellPx,
+            y: cam.y + note.y * cam.cellPx,
+          };
+          const viewportSize = {
+            w: wrap?.clientWidth ?? 1200,
+            h: wrap?.clientHeight ?? 800,
+          };
+          const pinNum = buildDmNoteNumberMap(doc).get(note.id);
+          return (
+            <DmNoteQuickEditorPopover
+              note={note}
+              layerId={lyr.id}
+              pinNumber={pinNum}
+              levels={doc.levels}
+              currentLevelId={lyr.levelId}
+              isWorld={doc.mode === "world"}
+              anchorScreen={anchorScreen}
+              viewportSize={viewportSize}
+              onClose={() => useDocumentStore.getState().openDmNoteEditor(null)}
+            />
+          );
+        })()}
     </div>
   );
 });

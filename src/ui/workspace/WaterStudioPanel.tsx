@@ -1,7 +1,14 @@
-import React from "react";
-import { Droplets, Eraser, Layers, Pentagon, RotateCcw, Sparkles, Trash2, Waves } from "lucide-react";
+import React, { useState } from "react";
+import { ArrowLeftRight, BookmarkPlus, Copy, Droplets, Eraser, Layers, Pentagon, RotateCcw, Sparkles, Trash2, Waves, X } from "lucide-react";
 import { findPreferredLayerForKind } from "@/engine/layerMeta";
-import { WATER_BIOME_PRESETS } from "@/engine/waterEngine";
+import {
+  WATER_BIOME_PRESETS,
+  deleteCustomWaterPreset,
+  loadCustomWaterPresets,
+  saveCustomWaterPreset,
+  type WaterBiomePreset,
+} from "@/engine/waterEngine";
+import { requestConfirm } from "@/store/confirmStore";
 import { useDocumentStore } from "@/store/documentStore";
 import { useVaultStore } from "@/store/vaultStore";
 import { SectionCurveEditorCard } from "@/ui/workspace/SectionCurveEditorCard";
@@ -55,6 +62,7 @@ export const WaterStudioPanel: React.FC<WaterStudioPanelProps> = ({ selectedWate
   const waterDepthFeather = useDocumentStore((s) => s.waterDepthFeather);
   const waterShoreBankIntensity = useDocumentStore((s) => s.waterShoreBankIntensity);
   const waterOrganicRoughness = useDocumentStore((s) => s.waterOrganicRoughness);
+  const [customPresets, setCustomPresets] = useState<WaterBiomePreset[]>(() => loadCustomWaterPresets());
 
   const st = useDocumentStore.getState();
   const reg = selectedWater?.region ?? null;
@@ -141,15 +149,37 @@ export const WaterStudioPanel: React.FC<WaterStudioPanelProps> = ({ selectedWate
                 Click edge or Shift+Drag / Double-Click + to curve 1 section · Drag + to insert
               </span>
             </div>
-            <button
-              type="button"
-              className="dc-btn dc-btn-ghost dc-btn-icon"
-              title="Delete Selected Water Body (Del)"
-              onClick={() => st.deleteSelection()}
-              style={{ color: "#FCA5A5" }}
-            >
-              <Trash2 size={13} />
-            </button>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 3, flexShrink: 0 }}>
+              {reg?.shape === "river" && (
+                <button
+                  type="button"
+                  className="dc-btn dc-btn-ghost dc-btn-icon"
+                  title="Reverse River Flow Direction"
+                  onClick={() => st.reverseWaterRiver(selectedWater.layerId, selectedWater.region.id)}
+                  style={{ color: "#7DD3FC" }}
+                >
+                  <ArrowLeftRight size={13} />
+                </button>
+              )}
+              <button
+                type="button"
+                className="dc-btn dc-btn-ghost dc-btn-icon"
+                title="Duplicate Water Body (Ctrl+D)"
+                onClick={() => st.duplicateSelection(1, 1)}
+                style={{ color: "#E0F2FE" }}
+              >
+                <Copy size={12} />
+              </button>
+              <button
+                type="button"
+                className="dc-btn dc-btn-ghost dc-btn-icon"
+                title="Delete Selected Water Body (Del)"
+                onClick={() => st.deleteSelection()}
+                style={{ color: "#FCA5A5" }}
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
           </div>
           <SectionCurveEditorCard
             selection={{
@@ -266,19 +296,60 @@ export const WaterStudioPanel: React.FC<WaterStudioPanelProps> = ({ selectedWate
         </div>
       )}
 
-      {/* 8 Curated Water Biome Presets */}
+      {/* 8 Curated Water Biome Presets + Saved Custom Water Presets */}
       <div>
         <div
           style={{
-            fontSize: 10,
-            fontWeight: 700,
-            letterSpacing: "0.06em",
-            color: "var(--text-muted)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
             marginBottom: 5,
-            textTransform: "uppercase",
           }}
         >
-          Water Biome Presets
+          <span
+            style={{
+              fontSize: 10,
+              fontWeight: 700,
+              letterSpacing: "0.06em",
+              color: "var(--text-muted)",
+              textTransform: "uppercase",
+            }}
+          >
+            Water Biome Presets
+          </span>
+          <button
+            type="button"
+            className="dc-chip"
+            style={{ height: 19, fontSize: 9, padding: "0 6px", gap: 3 }}
+            title="Save current water colors, caustics, ripples & texture as a reusable preset"
+            onClick={() => {
+              const name = window.prompt("Save custom water preset name:", "Custom Cove");
+              if (!name?.trim()) return;
+              const clean = name.trim();
+              const id = `custom-water-${Date.now()}`;
+              const next = saveCustomWaterPreset({
+                id,
+                name: clean,
+                shortLabel: clean.slice(0, 16),
+                kind: curKind,
+                textureAssetId: curTex,
+                deepColorHex: curDeep,
+                shallowColorHex: curShallow,
+                rimColorHex: curRim,
+                opacity: curOpacity,
+                rippleIntensity: curRipple,
+                causticsIntensity: curCaustics,
+                depthFeather: curFeather,
+                shoreBankIntensity: curBank,
+                organicRoughness: curRough,
+              });
+              setCustomPresets(next);
+              st.pushToast(`Saved water preset "${clean}"`, "success");
+            }}
+          >
+            <BookmarkPlus size={10} />
+            <span>Save Preset</span>
+          </button>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
           {WATER_BIOME_PRESETS.map((preset) => {
@@ -318,6 +389,86 @@ export const WaterStudioPanel: React.FC<WaterStudioPanelProps> = ({ selectedWate
                   {preset.shortLabel}
                 </span>
               </button>
+            );
+          })}
+          {customPresets.map((preset) => {
+            const isSel = curPreset === preset.id;
+            return (
+              <div
+                key={preset.id}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 4,
+                  padding: "3px 5px",
+                  borderRadius: 6,
+                  border: `1px solid ${isSel ? "rgba(229, 169, 60, 0.85)" : "var(--border-subtle)"}`,
+                  background: isSel ? "rgba(229, 169, 60, 0.14)" : "var(--bg-panel)",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => st.applyWaterPreset(preset.id)}
+                  title={`${preset.name} (Saved Custom Preset)`}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 5,
+                    background: "transparent",
+                    border: "none",
+                    padding: "2px 0",
+                    color: isSel ? "#FDE68A" : "var(--text-secondary)",
+                    fontSize: 10.5,
+                    fontWeight: isSel ? 700 : 500,
+                    cursor: "pointer",
+                    textAlign: "left",
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 12,
+                      height: 12,
+                      borderRadius: 3,
+                      flexShrink: 0,
+                      background: `linear-gradient(135deg, ${preset.shallowColorHex} 0%, ${preset.deepColorHex} 100%)`,
+                      border: `1px solid ${preset.rimColorHex}`,
+                    }}
+                  />
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {preset.shortLabel}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Delete custom preset ${preset.name}`}
+                  title="Delete Saved Preset"
+                  onClick={() =>
+                    requestConfirm({
+                      title: `Delete water preset "${preset.name}"?`,
+                      message: "Permanently remove this custom water preset from your studio library?",
+                      hint: "Existing water bodies already painted on maps keep their current styling.",
+                      confirmLabel: "Delete Preset",
+                      tone: "danger",
+                      onConfirm: () => {
+                        setCustomPresets(deleteCustomWaterPreset(preset.id));
+                        st.pushToast(`Deleted custom water preset "${preset.name}"`);
+                      },
+                    })
+                  }
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: "var(--text-muted)",
+                    cursor: "pointer",
+                    padding: 2,
+                    display: "inline-flex",
+                  }}
+                >
+                  <X size={10} />
+                </button>
+              </div>
             );
           })}
         </div>

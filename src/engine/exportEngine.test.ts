@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { createFunicularShowcaseMap } from "@/data/funicularShowcaseMap";
+import { createBlankMap, createFunicularShowcaseMap } from "@/data/funicularShowcaseMap";
+import { createWorldShowcaseMap } from "@/data/worldShowcaseMap";
+import { DEFAULT_GHOST_OPTIONS } from "@/engine/layerMeta";
 import {
   buildExportFolderTreePreview,
   computeExportDimensions,
   createLevelSnapshotDoc,
+  isTransparentFloorLevel,
   resolveBatchJobs,
   resolveDaylightPresetId,
   resolveExportEntry,
+  resolveGhostLevelForExportJob,
   sanitizePathSegment,
   sortLevelsBottomUp,
   type ExportJobConfig,
@@ -258,5 +262,158 @@ describe("exportEngine — Upscale, Aspect Ratio & Batch Variants", () => {
       new Blob(["png-bytes"]),
     );
     expect(writtenFiles.has("Berlin_Magirail_Station/DM_Reference/Berlin_1F_DM.png")).toBe(true);
+  });
+
+  it("emits mirrored Player & DM Ghost batch variants into dedicated Ghost_Reference/ with source-tagged filenames", () => {
+    const baseDoc = createFunicularShowcaseMap();
+    const upperLevel = baseDoc.levels.find((l) => l.shortCode === "2F")!;
+    const docOn2F = { ...baseDoc, activeLevelId: upperLevel.id };
+
+    const cfg: ExportJobConfig = {
+      ...BASE_CONFIG,
+      preset: "image",
+      variantPlayer: true,
+      variantDm: true,
+      variantGhost: true,
+      ghostOptions: { ...DEFAULT_GHOST_OPTIONS, showBadge: false, opacity: 0.75 },
+      outputMode: "zip",
+      folderStructure: "by_role",
+      includeMapRootFolder: true,
+    };
+
+    const jobs = resolveBatchJobs(docOn2F, cfg);
+    expect(jobs.map((j) => j.suffix)).toEqual([
+      "_Player",
+      "_DM_Reference",
+      "_Player_Ghost_1F",
+      "_DM_Reference_Ghost_1F",
+    ]);
+    expect(jobs[2].includeGhost).toBe(true);
+    expect(jobs[2].dmView).toBe(false);
+    expect(jobs[2].ghostOptions?.opacity).toBe(0.75);
+    expect(jobs[3].includeGhost).toBe(true);
+    expect(jobs[3].dmView).toBe(true);
+
+    // Clean Player/ and DM_Reference/ stay pure; Ghost files go to Ghost_Reference/
+    const tree = buildExportFolderTreePreview(docOn2F, cfg);
+    expect(tree.groups.map((g) => g.folderPath)).toEqual([
+      "Berlin_Magipunk_Funicular_4K_55in/Player/",
+      "Berlin_Magipunk_Funicular_4K_55in/DM_Reference/",
+      "Berlin_Magipunk_Funicular_4K_55in/Ghost_Reference/",
+    ]);
+    expect(tree.groups[0].files).toEqual(["Berlin_Magipunk_Funicular_4K_55in_Player.png"]);
+    expect(tree.groups[1].files).toEqual(["Berlin_Magipunk_Funicular_4K_55in_DM_Reference.png"]);
+    expect(tree.groups[2].files).toEqual([
+      "Berlin_Magipunk_Funicular_4K_55in_Player_Ghost_1F.png",
+      "Berlin_Magipunk_Funicular_4K_55in_DM_Reference_Ghost_1F.png",
+    ]);
+
+    // When neither Player nor DM is checked, Ghost-only emits a single clean _Ghost_<SRC> file
+    const ghostOnlyJobs = resolveBatchJobs(docOn2F, {
+      ...cfg,
+      variantPlayer: false,
+      variantDm: false,
+    });
+    expect(ghostOnlyJobs).toHaveLength(1);
+    expect(ghostOnlyJobs[0].suffix).toBe("_Ghost_1F");
+    expect(ghostOnlyJobs[0].dmView).toBe(false);
+    expect(ghostOnlyJobs[0].role).toBe("ghost");
+  });
+
+  it("handles single-level docs cleanly and resolves multi-realm World exports with pinned self-ghost guard", () => {
+    // 1. Single-level battlemap emits zero Ghost jobs even if variantGhost=true
+    const singleDoc = createBlankMap("Single Floor Tavern");
+    const singleOnlyGround = {
+      ...singleDoc,
+      levels: [singleDoc.levels[0]],
+      activeLevelId: singleDoc.levels[0].id,
+    };
+    const singleJobs = resolveBatchJobs(singleOnlyGround, {
+      ...BASE_CONFIG,
+      preset: "image",
+      variantPlayer: true,
+      variantGhost: true,
+    });
+    expect(singleJobs).toHaveLength(1);
+    expect(singleJobs[0].includeGhost).toBeUndefined();
+
+    // 2. Multi-Realm World Atlas (MAP Surface + UND Underworld)
+    const worldDoc = createWorldShowcaseMap();
+    const surfaceLv = worldDoc.levels[0];
+    const underLv = {
+      id: "lvl-world-und",
+      name: "UnterWelt",
+      shortCode: "UND",
+      kind: "underground" as const,
+      elevationFt: -120,
+      visible: false,
+      accentColorHex: "#A78BFA",
+    };
+    const underWorldData = {
+      ...worldDoc.world!,
+      themeId: "obsidian_night" as const,
+      labels: [],
+    };
+    const twoRealmDoc = {
+      ...worldDoc,
+      activeLevelId: underLv.id,
+      levels: [surfaceLv, underLv],
+      world: underWorldData,
+      worldRealms: {
+        [surfaceLv.id]: worldDoc.world!,
+        [underLv.id]: underWorldData,
+      },
+    };
+
+    // World Realms are always opaque full-canvas maps
+    expect(isTransparentFloorLevel({ ...surfaceLv, kind: "sky" }, "world")).toBe(false);
+
+    // createLevelSnapshotDoc binds target Realm's world data cleanly
+    const snapSurface = createLevelSnapshotDoc(twoRealmDoc, surfaceLv.id);
+    expect(snapSurface.activeLevelId).toBe(surfaceLv.id);
+    expect(snapSurface.world?.themeId).toBe(worldDoc.world!.themeId);
+
+    // Pinned source = MAP skips self-ghosting on MAP while ghosting MAP onto UND
+    expect(
+      resolveGhostLevelForExportJob(twoRealmDoc, surfaceLv.id, {
+        ...DEFAULT_GHOST_OPTIONS,
+        targetLevelId: surfaceLv.id,
+      }),
+    ).toBeNull();
+    expect(
+      resolveGhostLevelForExportJob(twoRealmDoc, underLv.id, {
+        ...DEFAULT_GHOST_OPTIONS,
+        targetLevelId: surfaceLv.id,
+      })?.shortCode,
+    ).toBe(surfaceLv.shortCode);
+
+    const pinnedAllRealmJobs = resolveBatchJobs(twoRealmDoc, {
+      ...BASE_CONFIG,
+      preset: "image",
+      floorScope: "all_stacked",
+      variantPlayer: true,
+      variantDm: false,
+      variantGhost: true,
+      ghostOptions: { ...DEFAULT_GHOST_OPTIONS, targetLevelId: surfaceLv.id },
+    });
+    // 2 clean Player maps (UND + MAP) + 1 Ghost map (UND with MAP ghosted; MAP skips self-ghost)
+    expect(pinnedAllRealmJobs).toHaveLength(3);
+    const ghostJobs = pinnedAllRealmJobs.filter((j) => j.includeGhost);
+    expect(ghostJobs).toHaveLength(1);
+    expect(ghostJobs[0].levelShortCode).toBe("UND");
+    expect(ghostJobs[0].ghostSourceShortCode).toBe(surfaceLv.shortCode);
+    expect(ghostJobs[0].suffix).toContain(`_Player_Ghost_${sanitizePathSegment(surfaceLv.shortCode)}`);
+
+    // Auto source resolves UND -> MAP and MAP -> UND across both Realms
+    const autoAllRealmJobs = resolveBatchJobs(twoRealmDoc, {
+      ...BASE_CONFIG,
+      preset: "image",
+      floorScope: "all_stacked",
+      variantPlayer: true,
+      variantDm: false,
+      variantGhost: true,
+      ghostOptions: { ...DEFAULT_GHOST_OPTIONS, targetLevelId: null },
+    });
+    expect(autoAllRealmJobs.filter((j) => j.includeGhost)).toHaveLength(2);
   });
 });

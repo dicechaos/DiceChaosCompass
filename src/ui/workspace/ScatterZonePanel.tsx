@@ -1,7 +1,40 @@
 import React, { useMemo, useState } from "react";
-import { Check, Plus, RefreshCw, Search, Sparkles, Trash2, X } from "lucide-react";
+import {
+  Check,
+  Compass,
+  Copy,
+  Layers,
+  Palette,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Sparkles,
+  Sun,
+  Trash2,
+  X,
+} from "lucide-react";
+import {
+  DOOR_BEHAVIOR_LABELS,
+  FRONT_DIR_LABELS,
+  PLACEMENT_ROLE_LABELS,
+  resolveAssetPlacementProfile,
+} from "@/engine/assetPlacementProfile";
+import {
+  ROOM_ARCHETYPES,
+  SCATTER_COLOR_PALETTES,
+  summarizeScatterRoles,
+} from "@/engine/smartScatterEngine";
 import { useVaultStore } from "@/store/vaultStore";
-import type { VaultAsset } from "@/types/map";
+import type {
+  AssetDoorBehavior,
+  AssetFrontDir,
+  AssetPlacementRole,
+  ScatterDrawMode,
+  ScatterLayoutMode,
+  ScatterPlacement,
+  VaultAsset,
+} from "@/types/map";
 
 export interface ScatterPreset {
   id: string;
@@ -196,10 +229,10 @@ export const SCATTER_PRESETS: ScatterPreset[] = [
     ],
   },
 
-  // --- INDOOR SCATTER PRESETS ---
+  // --- INDOOR CLUTTER SCATTER PRESETS ---
   {
     id: "indoor-tavern",
-    label: "Tavern & Dining",
+    label: "Tavern Clutter",
     group: "indoor",
     spacing: 1.35,
     minScale: 0.8,
@@ -399,40 +432,129 @@ export const SCATTER_PRESETS: ScatterPreset[] = [
 
 const QUICK_FILTERS = [
   { id: "all", label: "All" },
-  { id: "ship", label: "Ships" },
+  { id: "furniture", label: "Furniture" },
+  { id: "rug", label: "Rugs" },
   { id: "tree", label: "Trees" },
   { id: "bush", label: "Bushes" },
   { id: "rock", label: "Rocks" },
-  { id: "flower", label: "Flora" },
   { id: "crate", label: "Crates" },
   { id: "food", label: "Food" },
   { id: "office", label: "Study" },
   { id: "medical", label: "Clinic" },
   { id: "arcane", label: "Arcane" },
-  { id: "decal", label: "Decals" },
+  { id: "ship", label: "Ships" },
 ];
+
+const LAYOUT_MODE_OPTIONS: Array<{
+  id: ScatterLayoutMode;
+  label: string;
+  hint: string;
+}> = [
+  {
+    id: "smart_room",
+    label: "Room",
+    hint: "Rugs → Wall-hugging furniture facing inward + paired desk chairs/bed trunks → Tables + chairs → Corners → Tabletop clutter",
+  },
+  {
+    id: "wall_perimeter",
+    label: "Wall Hug",
+    hint: "Snap selected props flush along straight or curved walls and corners facing inward (skips doors)",
+  },
+  {
+    id: "surface_dress",
+    label: "Tabletop",
+    hint: "Sprinkle mugs, food, books & clutter strictly on top of existing tables/desks/counters",
+  },
+  {
+    id: "courtyard_quad",
+    label: "Courtyard",
+    hint: "Focal monument/fountain → Radial inward benches → Perimeter planters/lampposts → Corner trees → Fallen leaves",
+  },
+  {
+    id: "organic",
+    label: "Organic",
+    hint: "Classic Poisson-disc scatter for forests, rocks, alley debris & water flora",
+  },
+];
+
+const FRONT_DIRS: AssetFrontDir[] = ["south", "north", "east", "west", "none"];
+const ROLES: AssetPlacementRole[] = [
+  "wall_hug",
+  "center_anchor",
+  "satellite",
+  "floor_overlay",
+  "corner_hug",
+  "surface_clutter",
+  "free_organic",
+];
+const DOOR_BEHAVIORS: AssetDoorBehavior[] = ["strict_clear", "avoid_swing", "allow"];
 
 interface ScatterZonePanelProps {
   mode: "edit" | "tool";
   name: string;
   assetIds: string[];
+  drawMode?: ScatterDrawMode;
+  layoutMode?: ScatterLayoutMode;
+  roomArchetypeId?: string | null;
+  roomPersonality?: string;
+  colorPaletteId?: string;
   minSpacingCells: number;
   minScale: number;
   maxScale: number;
   avoidWalls: boolean;
   avoidPaths: boolean;
+  avoidWater?: boolean;
+  avoidObjects?: boolean;
+  orderliness?: number;
+  clutterDensity?: number;
+  respectDoorsAndWindows?: boolean;
+  pairSeating?: boolean;
+  dressSurfaces?: boolean;
+  placements?: ScatterPlacement[];
+  sourceWallId?: string;
   placedCount?: number;
   seed?: number;
   onChangeName?: (name: string) => void;
-  onChangeAssets: (nextAssetIds: string[], presetLabel?: string) => void;
+  onChangeDrawMode?: (mode: ScatterDrawMode) => void;
+  onChangeAssets: (
+    nextAssetIds: string[],
+    presetLabel?: string,
+    extra?: {
+      layoutMode?: ScatterLayoutMode;
+      roomArchetypeId?: string | null;
+      roomPersonality?: string;
+      colorPaletteId?: string;
+      minSpacingCells?: number;
+      minScale?: number;
+      maxScale?: number;
+      orderliness?: number;
+      clutterDensity?: number;
+    },
+  ) => void;
   onChangeSettings: (partial: {
+    layoutMode?: ScatterLayoutMode;
+    roomPersonality?: string;
+    colorPaletteId?: string;
     minSpacingCells?: number;
     minScale?: number;
     maxScale?: number;
     avoidWalls?: boolean;
     avoidPaths?: boolean;
+    avoidWater?: boolean;
+    avoidObjects?: boolean;
+    orderliness?: number;
+    clutterDensity?: number;
+    respectDoorsAndWindows?: boolean;
+    pairSeating?: boolean;
+    dressSurfaces?: boolean;
   }) => void;
+  onPlacementOverrideChanged?: () => void;
   onReseed?: () => void;
+  onReseedAllFloor?: () => void;
+  onAddMatchingLights?: () => void;
+  onResyncWalls?: () => void;
+  onBakeToObjects?: () => void;
+  onDuplicate?: () => void;
   onDelete?: () => void;
 }
 
@@ -440,25 +562,52 @@ export const ScatterZonePanel: React.FC<ScatterZonePanelProps> = ({
   mode,
   name,
   assetIds,
+  drawMode = "room_fill",
+  layoutMode = "organic",
+  roomArchetypeId = null,
+  roomPersonality = "auto",
+  colorPaletteId = "auto",
   minSpacingCells,
   minScale,
   maxScale,
   avoidWalls,
   avoidPaths,
+  avoidWater = true,
+  avoidObjects = true,
+  orderliness = 0.78,
+  clutterDensity = 0.55,
+  respectDoorsAndWindows = true,
+  pairSeating = true,
+  dressSurfaces = true,
+  placements,
+  sourceWallId,
   placedCount,
   seed,
   onChangeName,
+  onChangeDrawMode,
   onChangeAssets,
   onChangeSettings,
+  onPlacementOverrideChanged,
   onReseed,
+  onReseedAllFloor,
+  onAddMatchingLights,
+  onResyncWalls,
+  onBakeToObjects,
+  onDuplicate,
   onDelete,
 }) => {
   const [search, setSearch] = useState("");
   const [quickFilter, setQuickFilter] = useState("all");
-  const [presetTab, setPresetTab] = useState<"outdoor" | "indoor">("outdoor");
+  const [presetTab, setPresetTab] = useState<"rooms" | "outdoor" | "indoor">(
+    layoutMode === "organic" ? "outdoor" : "rooms",
+  );
+  const [editingPropId, setEditingPropId] = useState<string | null>(null);
 
   const allAssets = useVaultStore((s) => s.assets);
   const selectedVaultAssetId = useVaultStore((s) => s.selectedAssetId);
+  const placementOverrides = useVaultStore((s) => s.placementOverrides);
+  const setAssetPlacementOverride = useVaultStore((s) => s.setAssetPlacementOverride);
+  const clearAssetPlacementOverride = useVaultStore((s) => s.clearAssetPlacementOverride);
 
   const objectAssets = useMemo(
     () => allAssets.filter((a) => a.category === "object"),
@@ -478,13 +627,40 @@ export const ScatterZonePanel: React.FC<ScatterZonePanelProps> = ({
     return found && found.category === "object" ? found : null;
   }, [assetById, selectedVaultAssetId]);
 
+  const roleBreakdown = useMemo(
+    () => (placements && placements.length > 0 ? summarizeScatterRoles(placements) : ""),
+    [placements],
+  );
+
   const pickerList = useMemo(() => {
     const q = search.trim().toLowerCase();
     const filtered = objectAssets.filter((a) => {
       const hay = `${a.displayName} ${a.id} ${a.tags.join(" ")}`.toLowerCase();
       if (quickFilter !== "all") {
-        if (quickFilter === "flower") {
-          if (!["flower", "flora", "fern", "mushroom", "reeds", "plant"].some((k) => hay.includes(k))) {
+        if (quickFilter === "furniture") {
+          if (
+            ![
+              "bed",
+              "table",
+              "chair",
+              "stool",
+              "sofa",
+              "desk",
+              "bookcase",
+              "bookshelf",
+              "wardrobe",
+              "cabinet",
+              "hearth",
+              "bar",
+              "counter",
+              "bench",
+              "altar",
+            ].some((k) => hay.includes(k))
+          ) {
+            return false;
+          }
+        } else if (quickFilter === "rug") {
+          if (!["rug", "carpet", "mat", "runner"].some((k) => hay.includes(k))) {
             return false;
           }
         } else if (quickFilter === "crate") {
@@ -492,19 +668,35 @@ export const ScatterZonePanel: React.FC<ScatterZonePanelProps> = ({
             return false;
           }
         } else if (quickFilter === "food") {
-          if (!["food", "bakery", "kitchen", "tavern", "bread", "cake", "pie", "drink", "tea", "tableware"].some((k) => hay.includes(k))) {
+          if (
+            !["food", "bakery", "kitchen", "tavern", "bread", "cake", "pie", "drink", "tea", "tableware"].some((k) =>
+              hay.includes(k),
+            )
+          ) {
             return false;
           }
         } else if (quickFilter === "office") {
-          if (!["post_office", "study", "school", "courtroom", "book", "ledger", "letter", "paper", "quill"].some((k) => hay.includes(k))) {
+          if (
+            !["post_office", "study", "school", "courtroom", "book", "ledger", "letter", "paper", "quill"].some((k) =>
+              hay.includes(k),
+            )
+          ) {
             return false;
           }
         } else if (quickFilter === "medical") {
-          if (!["doctor", "clinic", "medical", "apothecary", "bandage", "surgical", "herb"].some((k) => hay.includes(k))) {
+          if (
+            !["doctor", "clinic", "medical", "apothecary", "bandage", "surgical", "herb"].some((k) =>
+              hay.includes(k),
+            )
+          ) {
             return false;
           }
         } else if (quickFilter === "arcane") {
-          if (!["arcane", "alchemy", "magic", "potion", "crystal", "rune", "grimoire", "scroll"].some((k) => hay.includes(k))) {
+          if (
+            !["arcane", "alchemy", "magic", "potion", "crystal", "rune", "grimoire", "scroll"].some((k) =>
+              hay.includes(k),
+            )
+          ) {
             return false;
           }
         } else if (!hay.includes(quickFilter)) {
@@ -514,7 +706,6 @@ export const ScatterZonePanel: React.FC<ScatterZonePanelProps> = ({
       if (q && !hay.includes(q)) return false;
       return true;
     });
-    // Sort: built-in CC0 modular/core props first so curated new assets surface immediately!
     filtered.sort((a, b) => {
       const aMod = a.id.startsWith("modular-suite/") ? 0 : a.sourceKind === "dcpack" ? 1 : 2;
       const bMod = b.id.startsWith("modular-suite/") ? 0 : b.sourceKind === "dcpack" ? 1 : 2;
@@ -526,15 +717,59 @@ export const ScatterZonePanel: React.FC<ScatterZonePanelProps> = ({
 
   const toggleAsset = (id: string) => {
     if (activeSet.has(id)) {
-      if (assetIds.length <= 1) return; // Always keep at least 1 prop in the scatter list
+      if (assetIds.length <= 1) return;
+      if (editingPropId === id) setEditingPropId(null);
       onChangeAssets(assetIds.filter((x) => x !== id));
     } else {
       onChangeAssets([...assetIds, id]);
     }
   };
 
+  const editingAsset =
+    editingPropId && activeSet.has(editingPropId) ? assetById.get(editingPropId) : null;
+  const editingProfile = editingAsset
+    ? resolveAssetPlacementProfile(editingAsset, placementOverrides[editingAsset.id])
+    : null;
+  const hasUserOverride = Boolean(editingPropId && placementOverrides[editingPropId]);
+  const isSmartMode = layoutMode !== "organic";
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {/* Tool-mode Draw Method Switcher (1-Click Fill Room vs. Draw Polygon) */}
+      {mode === "tool" && onChangeDrawMode && (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            gap: 4,
+            padding: 3,
+            borderRadius: 6,
+            background: "var(--bg-canvas)",
+            border: "1px solid var(--border-subtle)",
+          }}
+        >
+          <button
+            type="button"
+            className={`dc-chip ${drawMode === "room_fill" ? "active" : ""}`}
+            style={{ justifyContent: "center", height: 24, fontSize: 10 }}
+            onClick={() => onChangeDrawMode("room_fill")}
+            title="Click inside any walled room to auto-detect its walls & doors and furnish it in 1 click"
+          >
+            1-Click Room Fill
+          </button>
+          <button
+            type="button"
+            className={`dc-chip ${drawMode === "polygon" ? "active" : ""}`}
+            style={{ justifyContent: "center", height: 24, fontSize: 10 }}
+            onClick={() => onChangeDrawMode("polygon")}
+            title="Click custom polygon points on the map (double-click or Enter to finish)"
+          >
+            Draw Polygon
+          </button>
+        </div>
+      )}
+
+      {/* Edit-mode Name, Live Stats & Re-Seed Bar */}
       {mode === "edit" && (
         <>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -550,39 +785,215 @@ export const ScatterZonePanel: React.FC<ScatterZonePanelProps> = ({
           <div
             style={{
               display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              padding: "5px 8px",
+              flexDirection: "column",
+              gap: 4,
+              padding: "6px 8px",
               borderRadius: 6,
               background: "var(--bg-panel)",
               border: "1px solid var(--border-subtle)",
               fontSize: 11,
             }}
           >
-            <span style={{ color: "var(--text-secondary)" }}>
-              <strong style={{ color: "var(--accent-gold)", fontFamily: "var(--font-mono)" }}>
-                {placedCount ?? 0}
-              </strong>{" "}
-              props ·{" "}
-              <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-muted)" }}>
-                #{seed}
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4, flexWrap: "wrap" }}>
+              <span style={{ color: "var(--text-secondary)" }}>
+                <strong style={{ color: "var(--accent-gold)", fontFamily: "var(--font-mono)" }}>
+                  {placedCount ?? 0}
+                </strong>{" "}
+                props ·{" "}
+                <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-muted)" }}>
+                  #{seed}
+                </span>
               </span>
-            </span>
-            <button
-              type="button"
-              className="dc-chip active"
-              style={{ height: 22, fontSize: 10, gap: 4 }}
-              onClick={onReseed}
-              title="Generate a fresh Poisson-disc arrangement"
-            >
-              <RefreshCw size={11} />
-              <span>Re-Seed</span>
-            </button>
+              <div style={{ display: "inline-flex", gap: 3, flexWrap: "wrap" }}>
+                {onAddMatchingLights && (
+                  <button
+                    type="button"
+                    className="dc-chip"
+                    style={{ height: 22, fontSize: 9.5, gap: 3, padding: "0 5px" }}
+                    onClick={onAddMatchingLights}
+                    title="Auto-place warm or arcane 2D lights on hearths, lamps, braziers & crystals in this zone"
+                  >
+                    <Sun size={10} />
+                    <span>+ Lights</span>
+                  </button>
+                )}
+                {sourceWallId && onResyncWalls && (
+                  <button
+                    type="button"
+                    className="dc-chip"
+                    style={{ height: 22, fontSize: 9.5, gap: 3, padding: "0 5px" }}
+                    onClick={onResyncWalls}
+                    title="Re-fit scatter zone polygon to the linked room's current walls"
+                  >
+                    <span>Re-Fit</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="dc-chip active"
+                  style={{ height: 22, fontSize: 9.5, gap: 3, padding: "0 6px" }}
+                  onClick={onReseed}
+                  title="Generate a fresh arrangement with a new seed"
+                >
+                  <RefreshCw size={10} />
+                  <span>Re-Seed</span>
+                </button>
+                {onReseedAllFloor && (
+                  <button
+                    type="button"
+                    className="dc-chip"
+                    style={{ height: 22, fontSize: 9.5, padding: "0 5px" }}
+                    onClick={onReseedAllFloor}
+                    title="Re-seed every Smart Scatter Zone on this floor with sibling diversity"
+                  >
+                    <span>All</span>
+                  </button>
+                )}
+              </div>
+            </div>
+            {roleBreakdown && (
+              <div style={{ fontSize: 9.5, color: "#93C5FD", fontFamily: "var(--font-mono)" }}>
+                {roleBreakdown}
+              </div>
+            )}
           </div>
         </>
       )}
 
-      {/* 1. Curated Scatter Presets (Outdoor / Indoor Switcher) */}
+      {/* Layout Mode 5-Way Segmented Selector */}
+      <div>
+        <div
+          style={{
+            fontSize: 10,
+            fontWeight: 700,
+            letterSpacing: "0.06em",
+            textTransform: "uppercase",
+            color: "var(--text-muted)",
+            marginBottom: 4,
+          }}
+        >
+          Layout Intelligence
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 3 }}>
+          {LAYOUT_MODE_OPTIONS.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              className={`dc-chip ${layoutMode === opt.id ? "active" : ""}`}
+              style={{ height: 23, fontSize: 9, padding: "0 2px", justifyContent: "center" }}
+              title={opt.hint}
+              onClick={() => onChangeSettings({ layoutMode: opt.id })}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Room Personality & House Color Palette (Smart Scatter v2 Diversity Controls) */}
+      {isSmartMode && (() => {
+        const activeArch = roomArchetypeId
+          ? ROOM_ARCHETYPES.find((a) => a.id === roomArchetypeId)
+          : undefined;
+        const personalities = activeArch?.personalities ?? [];
+        return (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {personalities.length > 0 && (
+              <div>
+                <div
+                  style={{
+                    fontSize: 9.5,
+                    fontWeight: 700,
+                    letterSpacing: "0.06em",
+                    textTransform: "uppercase",
+                    color: "var(--text-muted)",
+                    marginBottom: 4,
+                  }}
+                >
+                  Room Personality (Sibling Diversity)
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 3 }}>
+                  <button
+                    type="button"
+                    className={`dc-chip ${!roomPersonality || roomPersonality === "auto" ? "active" : ""}`}
+                    style={{ height: 20, fontSize: 9.5, padding: "0 6px" }}
+                    title="Automatically picks an unused personality across sibling rooms on this floor"
+                    onClick={() => onChangeSettings({ roomPersonality: "auto" })}
+                  >
+                    Auto
+                  </button>
+                  {personalities.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={`dc-chip ${roomPersonality === p.id ? "active" : ""}`}
+                      style={{ height: 20, fontSize: 9.5, padding: "0 6px" }}
+                      title={p.description}
+                      onClick={() => onChangeSettings({ roomPersonality: p.id })}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div>
+              <div
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  fontSize: 9.5,
+                  fontWeight: 700,
+                  letterSpacing: "0.06em",
+                  textTransform: "uppercase",
+                  color: "var(--text-muted)",
+                  marginBottom: 4,
+                }}
+              >
+                <Palette size={10} />
+                <span>House / Room Palette</span>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 3 }}>
+                <button
+                  type="button"
+                  className={`dc-chip ${!colorPaletteId || colorPaletteId === "auto" ? "active" : ""}`}
+                  style={{ height: 20, fontSize: 9.5, padding: "0 6px" }}
+                  title="Automatically rotates palettes across sibling rooms so adjacent dorms never look identical"
+                  onClick={() => onChangeSettings({ colorPaletteId: "auto" })}
+                >
+                  Auto
+                </button>
+                {SCATTER_COLOR_PALETTES.map((pal) => (
+                  <button
+                    key={pal.id}
+                    type="button"
+                    className={`dc-chip ${colorPaletteId === pal.id ? "active" : ""}`}
+                    style={{ height: 20, fontSize: 9.5, padding: "0 5px", gap: 4 }}
+                    title={pal.label}
+                    onClick={() => onChangeSettings({ colorPaletteId: pal.id })}
+                  >
+                    <span
+                      style={{
+                        width: 9,
+                        height: 9,
+                        borderRadius: "50%",
+                        background: `linear-gradient(135deg, ${pal.primaryHex} 50%, ${pal.accentHex} 50%)`,
+                        border: "1px solid rgba(255,255,255,0.35)",
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span>{pal.shortLabel}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* 1. Curated Presets (Room Archetypes / Outdoor / Indoor Clutter) */}
       <div>
         <div
           style={{
@@ -590,13 +1001,14 @@ export const ScatterZonePanel: React.FC<ScatterZonePanelProps> = ({
             alignItems: "center",
             justifyContent: "space-between",
             marginBottom: 5,
+            gap: 4,
           }}
         >
           <span
             style={{
               display: "inline-flex",
               alignItems: "center",
-              gap: 5,
+              gap: 4,
               fontSize: 10,
               fontWeight: 700,
               letterSpacing: "0.06em",
@@ -605,50 +1017,83 @@ export const ScatterZonePanel: React.FC<ScatterZonePanelProps> = ({
             }}
           >
             <Sparkles size={11} />
-            <span>Scatter Presets</span>
+            <span>Presets</span>
           </span>
           <div style={{ display: "inline-flex", gap: 3 }}>
             <button
               type="button"
+              className={`dc-chip ${presetTab === "rooms" ? "active" : ""}`}
+              style={{ height: 19, fontSize: 9, padding: "0 5px" }}
+              onClick={() => setPresetTab("rooms")}
+            >
+              Rooms ({ROOM_ARCHETYPES.length})
+            </button>
+            <button
+              type="button"
               className={`dc-chip ${presetTab === "outdoor" ? "active" : ""}`}
-              style={{ height: 19, fontSize: 9.5, padding: "0 6px" }}
+              style={{ height: 19, fontSize: 9, padding: "0 5px" }}
               onClick={() => setPresetTab("outdoor")}
             >
-              Outdoor (8)
+              Outdoor ({SCATTER_PRESETS.filter((p) => p.group === "outdoor").length})
             </button>
             <button
               type="button"
               className={`dc-chip ${presetTab === "indoor" ? "active" : ""}`}
-              style={{ height: 19, fontSize: 9.5, padding: "0 6px" }}
+              style={{ height: 19, fontSize: 9, padding: "0 5px" }}
               onClick={() => setPresetTab("indoor")}
             >
-              Indoor (10)
+              Clutter ({SCATTER_PRESETS.filter((p) => p.group === "indoor").length})
             </button>
           </div>
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-          {SCATTER_PRESETS.filter((p) => p.group === presetTab).map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              className="dc-chip"
-              style={{ height: 22, fontSize: 10, padding: "0 7px" }}
-              onClick={() => {
-                onChangeAssets([...preset.assetIds], preset.label);
-                onChangeSettings({
-                  minSpacingCells: preset.spacing,
-                  minScale: preset.minScale,
-                  maxScale: preset.maxScale,
-                });
-              }}
-            >
-              {preset.label}
-            </button>
-          ))}
+          {presetTab === "rooms"
+            ? ROOM_ARCHETYPES.map((arch) => (
+                <button
+                  key={arch.id}
+                  type="button"
+                  className={`dc-chip ${roomArchetypeId === arch.id ? "active" : ""}`}
+                  style={{ height: 22, fontSize: 10, padding: "0 7px" }}
+                  title={arch.description}
+                  onClick={() => {
+                    onChangeAssets([...arch.assetIds], arch.label, {
+                      layoutMode: arch.defaultLayoutMode ?? "smart_room",
+                      roomArchetypeId: arch.id,
+                      roomPersonality: "auto",
+                      minSpacingCells: arch.spacing,
+                      minScale: arch.minScale,
+                      maxScale: arch.maxScale,
+                      orderliness: arch.orderliness,
+                      clutterDensity: arch.clutterDensity,
+                    });
+                  }}
+                >
+                  {arch.shortLabel}
+                </button>
+              ))
+            : SCATTER_PRESETS.filter((p) => p.group === presetTab).map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className="dc-chip"
+                  style={{ height: 22, fontSize: 10, padding: "0 7px" }}
+                  onClick={() => {
+                    onChangeAssets([...preset.assetIds], preset.label, {
+                      layoutMode: presetTab === "indoor" && layoutMode === "surface_dress" ? "surface_dress" : "organic",
+                      roomArchetypeId: null,
+                      minSpacingCells: preset.spacing,
+                      minScale: preset.minScale,
+                      maxScale: preset.maxScale,
+                    });
+                  }}
+                >
+                  {preset.label}
+                </button>
+              ))}
         </div>
       </div>
 
-      {/* 2. Active Prop Palette inside this Scatter Zone */}
+      {/* 2. Active Prop Palette + Inline Tier-2 Front/Role Override */}
       <div>
         <div
           style={{
@@ -701,10 +1146,24 @@ export const ScatterZonePanel: React.FC<ScatterZonePanelProps> = ({
               : id.startsWith("core-fantasy/")
                 ? `/assets/core-fantasy-cc0/${id.slice("core-fantasy/".length)}`
                 : `/assets/starter-cc0/${id}`;
+            const prof = meta ? resolveAssetPlacementProfile(meta, placementOverrides[id]) : null;
+            const isEditing = editingPropId === id;
+            const hasOv = Boolean(placementOverrides[id]);
+            const arrowBadge =
+              prof?.frontDir === "south"
+                ? "↓"
+                : prof?.frontDir === "north"
+                  ? "↑"
+                  : prof?.frontDir === "east"
+                    ? "→"
+                    : prof?.frontDir === "west"
+                      ? "←"
+                      : "○";
             return (
               <div
                 key={id}
-                title={`${meta?.displayName ?? id} — Click × to remove`}
+                title={`${meta?.displayName ?? id}${prof ? ` · ${PLACEMENT_ROLE_LABELS[prof.role]} · Front: ${FRONT_DIR_LABELS[prof.frontDir]}` : ""} — Click tile to tweak Front/Role`}
+                onClick={() => setEditingPropId(isEditing ? null : id)}
                 style={{
                   position: "relative",
                   display: "flex",
@@ -712,8 +1171,17 @@ export const ScatterZonePanel: React.FC<ScatterZonePanelProps> = ({
                   alignItems: "center",
                   padding: "4px 2px 3px",
                   borderRadius: 5,
-                  background: "rgba(229, 169, 60, 0.1)",
-                  border: "1px solid rgba(229, 169, 60, 0.45)",
+                  cursor: "pointer",
+                  background: isEditing
+                    ? "rgba(56, 189, 248, 0.22)"
+                    : "rgba(229, 169, 60, 0.1)",
+                  border: `1px solid ${
+                    isEditing
+                      ? "#38BDF8"
+                      : hasOv
+                        ? "rgba(56, 189, 248, 0.65)"
+                        : "rgba(229, 169, 60, 0.45)"
+                  }`,
                 }}
               >
                 <img
@@ -735,11 +1203,29 @@ export const ScatterZonePanel: React.FC<ScatterZonePanelProps> = ({
                 >
                   {meta?.displayName ?? id.split("/").pop()?.replace(".png", "")}
                 </span>
+                {isSmartMode && prof && (
+                  <span
+                    style={{
+                      position: "absolute",
+                      top: 1,
+                      left: 2,
+                      fontSize: 8,
+                      fontWeight: 700,
+                      color: hasOv ? "#38BDF8" : "var(--text-muted)",
+                      lineHeight: 1,
+                    }}
+                  >
+                    {arrowBadge}
+                  </span>
+                )}
                 {assetIds.length > 1 && (
                   <button
                     type="button"
                     aria-label={`Remove ${meta?.displayName ?? id}`}
-                    onClick={() => toggleAsset(id)}
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      toggleAsset(id);
+                    }}
                     style={{
                       position: "absolute",
                       top: -4,
@@ -764,9 +1250,139 @@ export const ScatterZonePanel: React.FC<ScatterZonePanelProps> = ({
             );
           })}
         </div>
+
+        {/* Inline Tier-2 Prop Orientation & Rule Override Drawer */}
+        {editingAsset && editingProfile && (
+          <div
+            style={{
+              marginTop: 5,
+              padding: "7px 8px",
+              borderRadius: 6,
+              background: "rgba(15, 23, 42, 0.85)",
+              border: "1px solid rgba(56, 189, 248, 0.45)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  fontSize: 10,
+                  fontWeight: 700,
+                  color: "#7DD3FC",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <Compass size={11} />
+                <span>{editingAsset.displayName}</span>
+              </span>
+              <div style={{ display: "inline-flex", gap: 4 }}>
+                {hasUserOverride && (
+                  <button
+                    type="button"
+                    className="dc-chip"
+                    style={{ height: 18, fontSize: 9, padding: "0 5px", gap: 3 }}
+                    onClick={() => {
+                      clearAssetPlacementOverride(editingAsset.id);
+                      onPlacementOverrideChanged?.();
+                    }}
+                    title="Reset orientation & placement rules back to auto-inferred defaults"
+                  >
+                    <RotateCcw size={9} />
+                    <span>Auto</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="dc-chip"
+                  style={{ height: 18, fontSize: 9, padding: "0 4px" }}
+                  aria-label="Close prop override editor"
+                  onClick={() => setEditingPropId(null)}
+                >
+                  <X size={10} />
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div style={{ fontSize: 9, color: "var(--text-muted)", marginBottom: 3 }}>
+                Front Direction (Which edge faces INTO the room?)
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 3 }}>
+                {FRONT_DIRS.map((dir) => (
+                  <button
+                    key={dir}
+                    type="button"
+                    className={`dc-chip ${editingProfile.frontDir === dir ? "active" : ""}`}
+                    style={{ height: 20, fontSize: 9, padding: "0 2px", justifyContent: "center" }}
+                    onClick={() => {
+                      setAssetPlacementOverride(editingAsset.id, { frontDir: dir });
+                      onPlacementOverrideChanged?.();
+                    }}
+                  >
+                    {FRONT_DIR_LABELS[dir]}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div style={{ fontSize: 9, color: "var(--text-muted)", marginBottom: 3 }}>
+                Placement Role
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 3 }}>
+                {ROLES.map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    className={`dc-chip ${editingProfile.role === r ? "active" : ""}`}
+                    style={{ height: 19, fontSize: 9, padding: "0 5px" }}
+                    onClick={() => {
+                      setAssetPlacementOverride(editingAsset.id, {
+                        role: r,
+                        ...(r === "floor_overlay" ? { doorBehavior: "allow" } : {}),
+                      });
+                      onPlacementOverrideChanged?.();
+                    }}
+                  >
+                    {PLACEMENT_ROLE_LABELS[r]}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div style={{ fontSize: 9, color: "var(--text-muted)", marginBottom: 3 }}>
+                Doorway Rule
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 3 }}>
+                {DOOR_BEHAVIORS.map((db) => (
+                  <button
+                    key={db}
+                    type="button"
+                    className={`dc-chip ${editingProfile.doorBehavior === db ? "active" : ""}`}
+                    style={{ height: 19, fontSize: 8.5, padding: "0 3px", justifyContent: "center" }}
+                    onClick={() => {
+                      setAssetPlacementOverride(editingAsset.id, { doorBehavior: db });
+                      onPlacementOverrideChanged?.();
+                    }}
+                  >
+                    {DOOR_BEHAVIOR_LABELS[db]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* 3. Interactive Visual Prop Picker (click any tile to toggle into scatter palette!) */}
+      {/* 3. Interactive Visual Prop Picker */}
       <div>
         <div
           style={{
@@ -784,7 +1400,7 @@ export const ScatterZonePanel: React.FC<ScatterZonePanelProps> = ({
           <Search size={11} style={{ color: "var(--text-muted)", flexShrink: 0 }} />
           <input
             type="search"
-            placeholder="Search trees, bushes, crates, rocks…"
+            placeholder="Search beds, tables, rugs, trees, crates…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             style={{ fontSize: 10 }}
@@ -809,7 +1425,7 @@ export const ScatterZonePanel: React.FC<ScatterZonePanelProps> = ({
             display: "grid",
             gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
             gap: 4,
-            maxHeight: 158,
+            maxHeight: 146,
             overflowY: "auto",
             padding: 4,
             borderRadius: 6,
@@ -884,8 +1500,81 @@ export const ScatterZonePanel: React.FC<ScatterZonePanelProps> = ({
         </div>
       </div>
 
-      {/* 4. Density, Scale & Collision Controls */}
+      {/* 4. Smart Room Sliders + Density, Scale & Collision Controls */}
       <div style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: 6 }}>
+        {isSmartMode && (
+          <>
+            <div className="dc-field-row">
+              <span className="dc-field-label">
+                Orderliness ({Math.round(orderliness * 100)}%)
+              </span>
+              <input
+                type="range"
+                className="dc-range"
+                style={{ width: 112 }}
+                min={0}
+                max={1}
+                step={0.05}
+                value={orderliness}
+                onChange={(e) => onChangeSettings({ orderliness: Number(e.target.value) })}
+              />
+            </div>
+            {(layoutMode === "smart_room" || layoutMode === "surface_dress") && (
+              <div className="dc-field-row">
+                <span className="dc-field-label">
+                  Clutter Richness ({Math.round(clutterDensity * 100)}%)
+                </span>
+                <input
+                  type="range"
+                  className="dc-range"
+                  style={{ width: 112 }}
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={clutterDensity}
+                  onChange={(e) => onChangeSettings({ clutterDensity: Number(e.target.value) })}
+                />
+              </div>
+            )}
+            <div className="dc-field-row">
+              <span className="dc-field-label">Clear Doors &amp; Windows</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={respectDoorsAndWindows}
+                className="dc-switch"
+                onClick={() =>
+                  onChangeSettings({ respectDoorsAndWindows: !respectDoorsAndWindows })
+                }
+              />
+            </div>
+            {layoutMode === "smart_room" && (
+              <>
+                <div className="dc-field-row">
+                  <span className="dc-field-label">Auto-Pair Chairs to Tables</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={pairSeating}
+                    className="dc-switch"
+                    onClick={() => onChangeSettings({ pairSeating: !pairSeating })}
+                  />
+                </div>
+                <div className="dc-field-row">
+                  <span className="dc-field-label">Dress Tabletops &amp; Counters</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={dressSurfaces}
+                    className="dc-switch"
+                    onClick={() => onChangeSettings({ dressSurfaces: !dressSurfaces })}
+                  />
+                </div>
+              </>
+            )}
+          </>
+        )}
+
         <div className="dc-field-row">
           <span className="dc-field-label">Spacing ({minSpacingCells.toFixed(1)} sq)</span>
           <input
@@ -951,23 +1640,74 @@ export const ScatterZonePanel: React.FC<ScatterZonePanelProps> = ({
             onClick={() => onChangeSettings({ avoidPaths: !avoidPaths })}
           />
         </div>
+        <div className="dc-field-row">
+          <span className="dc-field-label">Avoid Water &amp; Chasms</span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={avoidWater}
+            className="dc-switch"
+            onClick={() => onChangeSettings({ avoidWater: !avoidWater })}
+          />
+        </div>
+        <div className="dc-field-row">
+          <span className="dc-field-label">Avoid Existing Props</span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={avoidObjects}
+            className="dc-switch"
+            onClick={() => onChangeSettings({ avoidObjects: !avoidObjects })}
+          />
+        </div>
       </div>
 
-      {mode === "edit" && onDelete && (
-        <button
-          type="button"
-          className="dc-btn"
-          style={{
-            width: "100%",
-            color: "#fca5a5",
-            borderColor: "rgba(239, 68, 68, 0.45)",
-            fontSize: 11,
-          }}
-          onClick={onDelete}
-        >
-          <Trash2 size={12} />
-          <span>Delete Scatter Zone</span>
-        </button>
+      {mode === "edit" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+          {onBakeToObjects && (
+            <button
+              type="button"
+              className="dc-btn dc-btn-primary"
+              style={{ width: "100%", justifyContent: "center", fontSize: 11, height: 28, gap: 5 }}
+              disabled={(placedCount ?? 0) === 0}
+              title="Convert every procedural scatter placement into real selectable, rotatable Object Stamps preserving true aspect ratio & z-order (Undo restores zone)"
+              onClick={onBakeToObjects}
+            >
+              <Layers size={12} />
+              <span>Bake {placedCount ?? 0} Props to Editable Objects</span>
+            </button>
+          )}
+          <div style={{ display: "grid", gridTemplateColumns: onDuplicate && onDelete ? "1fr 1fr" : "1fr", gap: 5 }}>
+            {onDuplicate && (
+              <button
+                type="button"
+                className="dc-btn"
+                style={{ justifyContent: "center", fontSize: 11 }}
+                onClick={onDuplicate}
+                title="Duplicate Scatter Zone (Ctrl+D)"
+              >
+                <Copy size={12} />
+                <span>Duplicate</span>
+              </button>
+            )}
+            {onDelete && (
+              <button
+                type="button"
+                className="dc-btn"
+                style={{
+                  justifyContent: "center",
+                  color: "#fca5a5",
+                  borderColor: "rgba(239, 68, 68, 0.45)",
+                  fontSize: 11,
+                }}
+                onClick={onDelete}
+              >
+                <Trash2 size={12} />
+                <span>Delete</span>
+              </button>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

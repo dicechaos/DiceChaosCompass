@@ -4,6 +4,7 @@ import {
   ArrowUpToLine,
   Circle,
   Compass,
+  Copy,
   FlipHorizontal2,
   Home,
   Layers,
@@ -236,7 +237,8 @@ export const RoofStudioPanel: React.FC<RoofStudioPanelProps> = ({ selectedRoof }
   const openRoofDetailVault = (query: string, subGroup: "roofs" | null = null) => {
     const vs = useVaultStore.getState();
     vs.setActiveCategory("object");
-    vs.setActiveSubGroup(subGroup);
+    vs.setActiveThemeId(null);
+    vs.setActiveCategoryFacet(subGroup === "roofs" ? "stairs_roofs" : null);
     vs.setSearchQuery(query);
     st.setVaultDrawerOpen(true);
     st.setActiveTool("stamp");
@@ -274,16 +276,28 @@ export const RoofStudioPanel: React.FC<RoofStudioPanelProps> = ({ selectedRoof }
                   : "Drag amber edge pills for span · Shift+Drag cyan + to bend"}
               </span>
             </div>
-            <button
-              type="button"
-              className="dc-btn dc-btn-ghost dc-btn-icon"
-              title="Delete Selected Roof (Del)"
-              aria-label="Delete Selected Roof"
-              onClick={() => st.deleteSelection()}
-              style={{ color: "#FCA5A5", flexShrink: 0 }}
-            >
-              <Trash2 size={13} />
-            </button>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 3, flexShrink: 0 }}>
+              <button
+                type="button"
+                className="dc-btn dc-btn-ghost dc-btn-icon"
+                title="Duplicate Selected Roof (Ctrl+D)"
+                aria-label="Duplicate Selected Roof"
+                onClick={() => st.duplicateSelection(1, 1)}
+                style={{ color: "#FED7AA" }}
+              >
+                <Copy size={12} />
+              </button>
+              <button
+                type="button"
+                className="dc-btn dc-btn-ghost dc-btn-icon"
+                title="Delete Selected Roof (Del)"
+                aria-label="Delete Selected Roof"
+                onClick={() => st.deleteSelection()}
+                style={{ color: "#FCA5A5" }}
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4 }}>

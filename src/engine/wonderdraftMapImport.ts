@@ -29,6 +29,7 @@ import {
 } from "@/engine/draftMapDecoder";
 import { encodeMaskB64 } from "@/engine/worldEngine";
 import { getWorldThemeById } from "@/engine/worldThemes";
+import { vectorizeFreshwaterMask } from "@/engine/worldVectorizeEngine";
 import {
   DEFAULT_RECOLOR,
   type DcMapDocument,
@@ -46,7 +47,7 @@ import {
 } from "@/types/map";
 
 export interface ExternalImportSummary {
-  sourceFormat: "wonderdraft" | "dungeondraft";
+  sourceFormat: "wonderdraft" | "dungeondraft" | "image_atlas";
   sourceFileName: string;
   originalWidthPx: number;
   originalHeightPx: number;
@@ -58,6 +59,8 @@ export interface ExternalImportSummary {
     labels: number;
     trailsOrPaths: number;
     rivers: number;
+    lakes?: number;
+    islands?: number;
     walls: number;
     portals: number;
     lights: number;
@@ -80,6 +83,8 @@ export interface WonderdraftImportOptions {
   importLabels?: boolean;
   importPaths?: boolean;
   importGroundPaint?: boolean;
+  /** Automatically separate lakes and vectorize rivers from Wonderdraft's mask.R channel (default true) */
+  vectorizeRivers?: boolean;
   targetWidthCells?: number;
   /** Manual user asset overrides keyed by original sourceRef -> target VaultAsset.id */
   overrides?: Record<string, string>;
@@ -143,14 +148,26 @@ function channelsPerPixel(format: string, byteLength: number, pixelCount: number
 /**
  * Downsamples Wonderdraft's RGBA8 `mask` image (`A` = landmass heightfield, `R` = freshwater
  * rivers & lakes) into our crisp `WorldMapData` masks.
- * Uses box-averaging for the landmass heightfield and max-pooling for freshwater so hairline
- * rivers stay 100% continuous!
+ * When `vectorizeRivers` is enabled (default), feeds zero-skip max-pooled `mask.R` through
+ * `vectorizeFreshwaterMask()` so lakes remain sharp in `freshwaterB64` while rivers become
+ * clean, individually editable tapered `WorldRiver[]` splines!
  */
 function extractMasksFromWonderdraft(
   rawData: Record<string, unknown>,
   mapW: number,
   mapH: number,
-): { gridW: number; gridH: number; heightmapB64: string; freshwaterB64?: string; hasHeightmap: boolean } {
+  widthCells: number,
+  heightCells: number,
+  opts?: { vectorizeRivers?: boolean; riverColorHex?: string; bankColorHex?: string },
+): {
+  gridW: number;
+  gridH: number;
+  heightmapB64: string;
+  freshwaterB64?: string;
+  vectorizedRivers: WorldRiver[];
+  lakeCount: number;
+  hasHeightmap: boolean;
+} {
   const aspect = Math.max(0.4, Math.min(3.5, mapW / Math.max(1, mapH)));
   const gridW = Math.min(640, Math.max(240, Math.round(Math.min(mapW, 4800) / 7)));
   const gridH = Math.max(120, Math.round(gridW / aspect));
@@ -206,11 +223,73 @@ function extractMasksFromWonderdraft(
       }
     }
 
+    // Run Stages 2-5 lake/river separation & vectorization at high working res (<=1600px)
+    // using zero-skip max-pooling on `mask.R` so even 1px hairline rivers stay 100% continuous!
+    if (hasFreshwaterCh && fwCount > 0 && opts?.vectorizeRivers !== false) {
+      const workScale = Math.min(1, 1600 / Math.max(sw, sh));
+      const workW = Math.max(gridW, Math.round(sw * workScale));
+      const workH = Math.max(gridH, Math.round(sh * workScale));
+      const fwBin = new Uint8Array(workW * workH);
+      const landBin = new Uint8Array(workW * workH);
+      const rx = sw / workW;
+      const ry = sh / workH;
+
+      for (let y = 0; y < workH; y++) {
+        const sy0 = Math.floor(y * ry);
+        const sy1 = Math.min(sh, Math.max(sy0 + 1, Math.ceil((y + 1) * ry)));
+        const wRow = y * workW;
+        for (let x = 0; x < workW; x++) {
+          const sx0 = Math.floor(x * rx);
+          const sx1 = Math.min(sw, Math.max(sx0 + 1, Math.ceil((x + 1) * rx)));
+          let maxR = 0;
+          let sumA = 0;
+          let n = 0;
+          for (let sy = sy0; sy < sy1; sy++) {
+            const sRow = sy * sw;
+            for (let sx = sx0; sx < sx1; sx++) {
+              const p = (sRow + sx) * cpp;
+              const r = data[p];
+              if (r > maxR) maxR = r;
+              sumA += data[p + landCh];
+              n++;
+            }
+          }
+          const avgA = n > 0 ? sumA / n : 0;
+          if (avgA >= 80) {
+            landBin[wRow + x] = 1;
+            if (maxR >= 64) fwBin[wRow + x] = 1;
+          }
+        }
+      }
+
+      const vec = vectorizeFreshwaterMask(fwBin, landBin, {
+        width: workW,
+        height: workH,
+        gridW,
+        gridH,
+        cellBounds: { x0: 0, y0: 0, x1: widthCells, y1: heightCells },
+        riverColorHex: opts?.riverColorHex,
+        bankColorHex: opts?.bankColorHex,
+      });
+
+      return {
+        gridW,
+        gridH,
+        heightmapB64: encodeMaskB64(hm),
+        freshwaterB64: vec.freshwaterB64,
+        vectorizedRivers: vec.rivers,
+        lakeCount: vec.lakeCount,
+        hasHeightmap: true,
+      };
+    }
+
     return {
       gridW,
       gridH,
       heightmapB64: encodeMaskB64(hm),
       freshwaterB64: fwCount > 0 ? encodeMaskB64(fw) : undefined,
+      vectorizedRivers: [],
+      lakeCount: 0,
       hasHeightmap: true,
     };
   }
@@ -221,6 +300,8 @@ function extractMasksFromWonderdraft(
     gridW,
     gridH,
     heightmapB64: encodeMaskB64(empty),
+    vectorizedRivers: [],
+    lakeCount: 0,
     hasHeightmap: false,
   };
 }
@@ -478,14 +559,7 @@ export function importWonderdraftMapData(
   const overrides = options.overrides ?? {};
   const assetById = new Map(vaultAssets.map((a) => [a.id, a]));
 
-  // 1. Landmass Heightmap & Freshwater Mask
-  const masks = extractMasksFromWonderdraft(rawData, origW, origH);
-
-  // 2. Ground Painted Biome Raster
-  const biomeRasterB64 =
-    options.importGroundPaint !== false ? encodeGroundPaintRaster(rawData) : undefined;
-
-  // 3. Theme Extraction
+  // 1. Theme Extraction (first so vectorized rivers inherit exact Wonderdraft water/bank colors!)
   const wdTheme = asRecord(rawData.theme);
   const wdTexName = typeof wdTheme?.water_texture === "string" ? wdTheme.water_texture.toLowerCase() : "";
   const baseThemeId =
@@ -521,6 +595,17 @@ export function importWonderdraftMapData(
     vignetteStrength: Math.max(0.24, Math.min(0.88, asNum(wdTheme?.vignette_strength, 0.65) * 0.85)),
     defaultTrailColorHex: pathCol?.hex ?? baseTheme.defaultTrailColorHex,
   };
+
+  // 2. Landmass Heightmap, Pure Lake Freshwater Mask & Auto-Vectorized Rivers
+  const masks = extractMasksFromWonderdraft(rawData, origW, origH, widthCells, heightCells, {
+    vectorizeRivers: options.vectorizeRivers !== false,
+    riverColorHex: theme.freshwaterColorHex,
+    bankColorHex: theme.coastlineInkHex,
+  });
+
+  // 3. Ground Painted Biome Raster
+  const biomeRasterB64 =
+    options.importGroundPaint !== false ? encodeGroundPaintRaster(rawData) : undefined;
 
   // 4. Paths / Trails (Godot Line2D objects or plain JSON paths)
   const trails: WorldTrail[] = [];
@@ -584,6 +669,11 @@ export function importWonderdraftMapData(
       fadeSource: true,
       clipToLand: true,
     });
+  }
+  // Standard .wonderdraft_map files paint rivers into mask.R rather than a separate rivers array;
+  // populate with our auto-vectorized Zhang-Suen tapered splines!
+  if (rivers.length === 0 && masks.vectorizedRivers.length > 0) {
+    rivers.push(...masks.vectorizedRivers);
   }
 
   // 6. Labels (201+ exact campaign place names!)
@@ -970,6 +1060,7 @@ export function importWonderdraftMapData(
         labels: labels.length,
         trailsOrPaths: trails.length,
         rivers: rivers.length,
+        lakes: masks.lakeCount,
         walls: 0,
         portals: 0,
         lights: 0,

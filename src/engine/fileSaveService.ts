@@ -6,6 +6,8 @@
  * localStorage while exposing clean metadata (fileName) per document tab.
  */
 
+import type { OpenFileFilterPreset } from "@/engine/importRouting";
+
 export interface SaveFileHandleLike {
   name: string;
   createWritable: () => Promise<{
@@ -103,8 +105,90 @@ export async function pickSaveFileLocation(
   }
 }
 
-export async function pickOpenMapFile(): Promise<
-  | { status: "picked"; handle: SaveFileHandleLike; fileName: string; bytes: Uint8Array; text?: string }
+function buildOpenPickerTypes(filterPreset: OpenFileFilterPreset): Array<{
+  description?: string;
+  accept: Record<string, string[]>;
+}> {
+  switch (filterPreset) {
+    case "dcmap":
+      return [
+        {
+          description: "Dice Chaos Map Project (.dcmap)",
+          accept: { "application/json": [".dcmap", ".json"] },
+        },
+      ];
+    case "wonderdraft":
+      return [
+        {
+          description: "Wonderdraft World Map (.wonderdraft_map)",
+          accept: {
+            "application/octet-stream": [".wonderdraft_map"],
+            "application/json": [".json"],
+          },
+        },
+      ];
+    case "dungeondraft":
+      return [
+        {
+          description: "Dungeondraft Battlemap (.dungeondraft_map)",
+          accept: {
+            "application/json": [".dungeondraft_map", ".json"],
+          },
+        },
+      ];
+    case "image":
+      return [
+        {
+          description: "Map or Reference Images (.png, .jpg, .webp, .bmp)",
+          accept: {
+            "image/png": [".png"],
+            "image/jpeg": [".jpg", ".jpeg"],
+            "image/webp": [".webp"],
+            "image/bmp": [".bmp"],
+          },
+        },
+      ];
+    case "asset_zip":
+      return [
+        {
+          description: "Wonderdraft / Custom Asset Pack (.zip)",
+          accept: {
+            "application/zip": [".zip"],
+            "application/x-zip-compressed": [".zip"],
+          },
+        },
+      ];
+    case "all":
+    default:
+      return [
+        {
+          description:
+            "All Supported Studio Files (.dcmap, .wonderdraft_map, .dungeondraft_map, Images, .zip)",
+          accept: {
+            "application/json": [".dcmap", ".json", ".dungeondraft_map"],
+            "application/octet-stream": [".wonderdraft_map"],
+            "image/jpeg": [".jpg", ".jpeg"],
+            "image/png": [".png"],
+            "image/webp": [".webp"],
+            "image/bmp": [".bmp"],
+            "application/zip": [".zip"],
+          },
+        },
+      ];
+  }
+}
+
+export async function pickOpenMapFile(
+  filterPreset: OpenFileFilterPreset = "all",
+): Promise<
+  | {
+      status: "picked";
+      handle: SaveFileHandleLike;
+      file: File;
+      fileName: string;
+      bytes: Uint8Array;
+      text?: string;
+    }
   | { status: "cancelled" }
   | { status: "unsupported" }
 > {
@@ -115,15 +199,7 @@ export async function pickOpenMapFile(): Promise<
   try {
     const [handle] = await win.showOpenFilePicker({
       multiple: false,
-      types: [
-        {
-          description: "Maps (.dcmap, .wonderdraft_map, .dungeondraft_map)",
-          accept: {
-            "application/json": [".dcmap", ".json", ".dungeondraft_map"],
-            "application/octet-stream": [".wonderdraft_map"],
-          },
-        },
-      ],
+      types: buildOpenPickerTypes(filterPreset),
     });
     if (!handle || !handle.getFile) return { status: "cancelled" };
     const file = await handle.getFile();
@@ -132,7 +208,7 @@ export async function pickOpenMapFile(): Promise<
     const bytes = new Uint8Array(buf);
     const isDcMap = /\.dcmap$/i.test(fileName);
     const text = isDcMap ? new TextDecoder("utf-8").decode(bytes) : undefined;
-    return { status: "picked", handle, fileName, bytes, text };
+    return { status: "picked", handle, file, fileName, bytes, text };
   } catch (err) {
     if ((err as { name?: string })?.name === "AbortError") {
       return { status: "cancelled" };

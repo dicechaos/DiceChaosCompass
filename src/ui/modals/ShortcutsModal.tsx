@@ -50,11 +50,14 @@ const SHORTCUT_GROUPS = [
       ["D", "Snapping Door / Window Portal"],
       ["P", "Textured Spline Path"],
       ["O", "Roof Studio (1–4 Modes: Ridge / Box / Turret / Auto-Room)"],
-      ["S", "Object Stamp Tool"],
-      ["Z", "Smart Scatter Zone"],
-      ["G", "2D Raycast Light"],
-      ["N", "DM-Only Secret Note"],
-      ["M", "Tactical Ruler"],
+      ["S", "Object Stamp Tool (Place / Sweep-Eraser)"],
+      ["T", "Object Templates (Saved Premade Groups)"],
+      ["Z", "Smart Scatter Zone (Poisson Foliage / Clutter)"],
+      ["G", "2D Raycast Light (Battlemap) · Biomes & Oceans Brush (World)"],
+      ["A (World)", "Atmosphere, Fog & Weather Brush (Overhead Mist & Clouds)"],
+      ["N", "DM-Only Secret Note Pin (1–8 Badges)"],
+      ["M", "Tactical Ruler & AoE Spell Templates (or Overland Ruler)"],
+      ["\\", "Reference & Trace Image Overlay (Quick-Blink / Open)"],
     ],
   },
   {
@@ -84,9 +87,12 @@ const SHORTCUT_GROUPS = [
       ["U (in Stamp)", "Toggle Place Next Asset Above / Below on Same Layer"],
       ["X / Y", "Flip Selected Horizontal / Vertical"],
       ["Ctrl + Z / Ctrl + Y", "Undo / Redo (Per-Tab History)"],
+      ["Ctrl + O / Ctrl + Shift + O", "Open & Import Studio Hub / Quick OS File Picker"],
       ["Ctrl + S / Ctrl + Shift + S", "Save (Pick Location + Auto-Save) / Save As…"],
       ["Ctrl + C / Ctrl + V / Ctrl + D", "Copy / Paste / Duplicate"],
       ["Del / Backspace", "Delete Selected Prop / Wall / Line / Door / Light / Note"],
+      ["Ctrl + N", "New Map Studio (VTT / Tabletop TV / Print / Custom / World Atlas)"],
+      ["Ctrl + Shift + R", "Resize Canvas Mid-Build (Expand / Crop / Fit to Content)"],
       ["Ctrl + E / Ctrl + ,", "Export Studio / Preferences"],
     ],
   },
@@ -174,7 +180,7 @@ export const ShortcutsModal: React.FC = () => {
             DICE CHAOS TABLETOP SUITE
           </span>
           <span style={{ fontSize: 10.5, fontFamily: "var(--font-mono)", color: "var(--text-muted)" }}>
-            Dice Chaos Compass v1.0.0-beta.1 (Public Beta) · GPL-3.0
+            Dice Chaos Compass v1.0.0-beta.2 (Public Beta) · GPL-3.0
           </span>
         </div>
         <div

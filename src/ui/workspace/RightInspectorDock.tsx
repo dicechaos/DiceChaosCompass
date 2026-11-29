@@ -1,17 +1,24 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
+  ArrowLeftRight,
   ArrowUp,
+  BookmarkPlus,
   BrickWall,
   Check,
   ChevronDown,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  CloudFog,
   Copy,
   Droplets,
+  Eraser,
   Eye,
   EyeOff,
+  Flag,
+  FlipHorizontal2,
+  FlipVertical2,
   Folder,
   GripVertical,
   Home,
@@ -19,10 +26,16 @@ import {
   Lightbulb,
   Lock,
   MapPin,
+  Maximize2,
   Mountain,
   Paintbrush,
   Pencil,
+  Pipette,
   Plus,
+  RotateCcw,
+  RotateCw,
+  Route,
+  Ruler,
   Search,
   Shield,
   ShieldAlert,
@@ -32,29 +45,56 @@ import {
   Stamp,
   Sun,
   Trash2,
+  Type,
+  Undo2,
   Unlock,
+  Waves,
   X,
 } from "lucide-react";
 import { cleanSourceRefLabel } from "@/engine/assetSwapEngine";
 import { CAVE_THEME_PRESETS } from "@/engine/caveEngine";
 import { getWallSegmentCount } from "@/engine/geometry";
+import { computeVisualLayerDropTarget, type VisualLayerRowMetric } from "@/engine/layerDragMath";
+import {
+  clampObjectMorphOffset,
+  hasActiveObjectMorph,
+  resolveObjectMorphAxis,
+} from "@/engine/objectMorphEngine";
 import { resolveAssetUrl } from "@/engine/sceneRenderer";
+import { resolveActiveStampAssetId } from "@/engine/vaultToolSync";
+import {
+  TACTICAL_LIGHT_PRESETS,
+  computeTacticalAoEMetrics,
+  computeTacticalPathMetrics,
+} from "@/engine/tacticalMeasure";
 import { findWorldSymbolFamilyVariants, pickNextWorldVariant } from "@/engine/worldEngine";
 import {
   describeLayerContents,
   findPreferredLayerForKind,
   getLayerKindMeta,
+  getMoveTargetLayers,
   getNextDefaultLayerName,
+  getNextDefaultWorldLayerName,
   getOnionSkinReferenceLevel,
+  getWorldLayerBandMeta,
+  isWorldCartographyLayerKind,
+  resolveWorldLayerBand,
   suggestLayerNameFromContents,
   summarizeLevel,
 } from "@/engine/layerMeta";
+import { countLayerEntities } from "@/engine/destructiveImpact";
 import { summarizeUsedTerrains } from "@/engine/terrainFill";
 import { describeSelection } from "@/engine/selectionInfo";
+import { requestConfirm } from "@/store/confirmStore";
 import { sortLevelsTopDown, useDocumentStore } from "@/store/documentStore";
 import { useVaultStore } from "@/store/vaultStore";
 import type { ContextMenuEntry } from "@/ui/common/ContextMenu";
+import { AutoLightPropsCard } from "@/ui/workspace/AutoLightPropsCard";
 import { ColorStudioPanel } from "@/ui/workspace/ColorStudioPanel";
+import {
+  DmNoteSelectedInspector,
+  DmNotesStudioPanel,
+} from "@/ui/workspace/DmNotesStudioPanel";
 import { RoofStudioPanel } from "@/ui/workspace/RoofStudioPanel";
 import { ScatterZonePanel } from "@/ui/workspace/ScatterZonePanel";
 import { SectionCurveEditorCard } from "@/ui/workspace/SectionCurveEditorCard";
@@ -63,11 +103,16 @@ import { WaterStudioPanel } from "@/ui/workspace/WaterStudioPanel";
 import { WorldStudioPanel } from "@/ui/workspace/WorldStudioPanel";
 import {
   DEFAULT_RECOLOR,
+  type BattlemapSelectionFilter,
   type BlendModeName,
+  type CaveDrawMode,
   type CaveThresholdStyle,
   type LayerKind,
   type MapLayer,
+  type PortalNode,
   type StampRotateMode,
+  type TacticalDiagonalRule,
+  type TacticalMeasureShape,
   type TerrainEraseShape,
   type TerrainMode,
   type TerrainReplaceScope,
@@ -97,6 +142,18 @@ function renderLayerKindIcon(kind: LayerKind): React.ReactNode {
       return <Sparkles size={12} />;
     case "lights":
       return <Lightbulb size={12} />;
+    case "world_biomes":
+      return <Paintbrush size={12} />;
+    case "world_regions":
+      return <Flag size={12} />;
+    case "world_rivers":
+      return <Waves size={12} />;
+    case "world_trails":
+      return <Route size={12} />;
+    case "world_fog":
+      return <CloudFog size={12} />;
+    case "world_labels":
+      return <Type size={12} />;
     case "dm_notes":
       return <MapPin size={12} />;
     case "group":
@@ -131,11 +188,16 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
   );
   const activeTool = useDocumentStore((s) => s.activeTool);
   const selection = useDocumentStore((s) => s.selection);
+  const multiSelectedObjects = useDocumentStore((s) => s.multiSelectedObjects);
+  const groupRotateMode = useDocumentStore((s) => s.groupRotateMode);
+  const battlemapSelectFilter = useDocumentStore((s) => s.battlemapSelectFilter);
+  const terrainEyedropper = useDocumentStore((s) => s.terrainEyedropper);
   const snapMode = useDocumentStore((s) => s.snapMode);
   const activeRecolor = useDocumentStore((s) => s.activeRecolor);
   const toolRecolors = useDocumentStore((s) => s.toolRecolors);
   const copiedRecolor = useDocumentStore((s) => s.copiedRecolor);
   const terrainMode = useDocumentStore((s) => s.terrainMode);
+  const worldBiomeTarget = useDocumentStore((s) => s.worldBiomeTarget);
   const caveDrawMode = useDocumentStore((s) => s.caveDrawMode);
   const caveThemeId = useDocumentStore((s) => s.caveThemeId);
   const caveBrushRadiusCells = useDocumentStore((s) => s.caveBrushRadiusCells);
@@ -183,7 +245,13 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
   const pathCurved = useDocumentStore((s) => s.pathCurved);
   const pathFlipSide = useDocumentStore((s) => s.pathFlipSide);
   const pathTaperEnds = useDocumentStore((s) => s.pathTaperEnds);
+  const pathFadeEnds = useDocumentStore((s) => s.pathFadeEnds);
+  const pathOpacity = useDocumentStore((s) => s.pathOpacity);
+  const pathBlocksScatter = useDocumentStore((s) => s.pathBlocksScatter);
   const stampScale = useDocumentStore((s) => s.stampScale);
+  const stampRotationRad = useDocumentStore((s) => s.stampRotationRad);
+  const stampFlipX = useDocumentStore((s) => s.stampFlipX);
+  const stampFlipY = useDocumentStore((s) => s.stampFlipY);
   const stampPlacementOrder = useDocumentStore((s) => s.stampPlacementOrder);
   const stampPaintDrag = useDocumentStore((s) => s.stampPaintDrag);
   const stampPaintSpacingCells = useDocumentStore((s) => s.stampPaintSpacingCells);
@@ -194,21 +262,45 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
   const stampRandomFlipX = useDocumentStore((s) => s.stampRandomFlipX);
   const stampRandomJitter = useDocumentStore((s) => s.stampRandomJitter);
   const stampColorJitter = useDocumentStore((s) => s.stampColorJitter);
+  const stampBlendMode = useDocumentStore((s) => s.stampBlendMode);
+  const stampOpacity = useDocumentStore((s) => s.stampOpacity);
+  const stampCastsShadow = useDocumentStore((s) => s.stampCastsShadow);
+  const stampEraseMode = useDocumentStore((s) => s.stampEraseMode);
+  const stampEraseRadiusCells = useDocumentStore((s) => s.stampEraseRadiusCells);
+  const stampEraseFilter = useDocumentStore((s) => s.stampEraseFilter);
+  const worldSymbolTargetBand = useDocumentStore((s) => s.worldSymbolTargetBand);
   const worldSymbolAvoidWater = useDocumentStore((s) => s.worldSymbolAvoidWater);
   const worldSymbolSampleBiome = useDocumentStore((s) => s.worldSymbolSampleBiome);
   const worldSymbolMultiVariant = useDocumentStore((s) => s.worldSymbolMultiVariant);
+  const worldSymbolAutoWash = useDocumentStore((s) => s.worldSymbolAutoWash);
+  const worldSymbolWashOpacity = useDocumentStore((s) => s.worldSymbolWashOpacity);
+  const worldSymbolWashRadiusMult = useDocumentStore((s) => s.worldSymbolWashRadiusMult);
   const activeLightColorHex = useDocumentStore((s) => s.activeLightColorHex);
   const activeLightRadiusCells = useDocumentStore((s) => s.activeLightRadiusCells);
   const activeLightIntensity = useDocumentStore((s) => s.activeLightIntensity);
   const activeLightCastShadows = useDocumentStore((s) => s.activeLightCastShadows);
   const activeLightConeDeg = useDocumentStore((s) => s.activeLightConeDeg);
+  const activeLightFlicker = useDocumentStore((s) => s.activeLightFlicker);
+  const activeLightDirectionRad = useDocumentStore((s) => s.activeLightDirectionRad);
   const scatterPresetName = useDocumentStore((s) => s.scatterPresetName);
   const scatterAssetIds = useDocumentStore((s) => s.scatterAssetIds);
+  const scatterDrawMode = useDocumentStore((s) => s.scatterDrawMode);
+  const scatterLayoutMode = useDocumentStore((s) => s.scatterLayoutMode);
+  const scatterArchetypeId = useDocumentStore((s) => s.scatterArchetypeId);
+  const scatterRoomPersonality = useDocumentStore((s) => s.scatterRoomPersonality);
+  const scatterColorPaletteId = useDocumentStore((s) => s.scatterColorPaletteId);
   const scatterMinSpacing = useDocumentStore((s) => s.scatterMinSpacing);
   const scatterMinScale = useDocumentStore((s) => s.scatterMinScale);
   const scatterMaxScale = useDocumentStore((s) => s.scatterMaxScale);
   const scatterAvoidWalls = useDocumentStore((s) => s.scatterAvoidWalls);
   const scatterAvoidPaths = useDocumentStore((s) => s.scatterAvoidPaths);
+  const scatterAvoidWater = useDocumentStore((s) => s.scatterAvoidWater);
+  const scatterAvoidObjects = useDocumentStore((s) => s.scatterAvoidObjects);
+  const scatterOrderliness = useDocumentStore((s) => s.scatterOrderliness);
+  const scatterClutterDensity = useDocumentStore((s) => s.scatterClutterDensity);
+  const scatterRespectDoorsAndWindows = useDocumentStore((s) => s.scatterRespectDoorsAndWindows);
+  const scatterPairSeating = useDocumentStore((s) => s.scatterPairSeating);
+  const scatterDressSurfaces = useDocumentStore((s) => s.scatterDressSurfaces);
   const activeWallAssetId = useDocumentStore((s) => s.activeWallAssetId);
   const activePathAssetId = useDocumentStore((s) => s.activePathAssetId);
   const activePortalAssetId = useDocumentStore((s) => s.activePortalAssetId);
@@ -218,11 +310,24 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
   const activePortalClosed = useDocumentStore((s) => s.activePortalClosed);
   const activePortalSwingInvert = useDocumentStore((s) => s.activePortalSwingInvert);
   const activePortalHingeFlip = useDocumentStore((s) => s.activePortalHingeFlip);
+  const activePortalKind = useDocumentStore((s) => s.activePortalKind);
+  const activePortalBlocksLight = useDocumentStore((s) => s.activePortalBlocksLight);
+  const activePortalLocked = useDocumentStore((s) => s.activePortalLocked);
+  const tacticalMeasureShape = useDocumentStore((s) => s.tacticalMeasureShape);
+  const tacticalDiagonalRule = useDocumentStore((s) => s.tacticalDiagonalRule);
+  const tacticalMoveSpeedUnits = useDocumentStore((s) => s.tacticalMoveSpeedUnits);
+  const tacticalMeasureWaypoints = useDocumentStore((s) => s.tacticalMeasureWaypoints);
+  const tacticalAoEOrigin = useDocumentStore((s) => s.tacticalAoEOrigin);
+  const tacticalAoETarget = useDocumentStore((s) => s.tacticalAoETarget);
   const filterLayersByFloor = useDocumentStore((s) => s.filterLayersByFloor);
   const soloLayerId = useDocumentStore((s) => s.soloLayerId);
   const lockLowerFloors = useDocumentStore((s) => s.lockLowerFloors);
+  const activeMorphObjectId = useDocumentStore((s) => s.activeMorphObjectId);
 
-  const sortedLevels = useMemo(() => sortLevelsTopDown(doc.levels), [doc.levels]);
+  const sortedLevels = useMemo(
+    () => sortLevelsTopDown(doc.levels, doc.mode),
+    [doc.levels, doc.mode],
+  );
   const levelById = useMemo(() => new Map(doc.levels.map((lv) => [lv.id, lv])), [doc.levels]);
   const activeLevel = levelById.get(doc.activeLevelId) ?? sortedLevels[0];
 
@@ -258,12 +363,16 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
   const layerDragRef = useRef<{
     layerId: string;
     layerName: string;
+    levelId: string;
+    pointerId: number;
     startX: number;
     startY: number;
+    lastClientY: number;
     active: boolean;
   } | null>(null);
   const [draggingLayerId, setDraggingLayerId] = useState<string | null>(null);
   const [dragGhost, setDragGhost] = useState<{ name: string; x: number; y: number } | null>(null);
+  const [layerReorderAnnouncement, setLayerReorderAnnouncement] = useState("");
   const [layerDropTarget, setLayerDropTarget] = useState<
     | { kind: "layer"; targetLayerId: string; placement: "above" | "below" }
     | { kind: "floor"; targetLevelId: string }
@@ -282,19 +391,14 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
   }, [doc.activeLevelId]);
 
   useEffect(() => {
-    const computeDropTarget = (clientY: number) => {
+    let autoScrollRafId = 0;
+    let lastAutoScrollTs = 0;
+
+    const computeDropTarget = (clientY: number, sourceLayerId: string, sourceLevelId: string) => {
       const container = layerListRef.current;
       if (!container) return null;
 
-      // Auto-scroll smoothly when dragging near top or bottom of the layers list
-      const cRect = container.getBoundingClientRect();
-      if (clientY < cRect.top + 26) {
-        container.scrollTop = Math.max(0, container.scrollTop - 8);
-      } else if (clientY > cRect.bottom - 26) {
-        container.scrollTop += 8;
-      }
-
-      // Check floor accordion headers first so users can drop a layer directly onto a collapsed floor
+      // Check floor/realm accordion headers first so users can drop a layer directly onto another floor/realm
       const headers = Array.from(
         container.querySelectorAll<HTMLElement>(".dc-floor-group-summary[data-floor-drop-id]"),
       );
@@ -303,52 +407,40 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
         if (!lvlId) continue;
         const rect = hdr.getBoundingClientRect();
         if (rect.height > 0 && clientY >= rect.top && clientY <= rect.bottom) {
+          if (lvlId === sourceLevelId) return null;
           return { kind: "floor" as const, targetLevelId: lvlId };
         }
       }
 
-      const rows = Array.from(
+      const rowEls = Array.from(
         container.querySelectorAll<HTMLElement>(".dc-layer-row[data-layer-id]"),
-      ).filter((r) => r.getBoundingClientRect().height > 0);
-      if (rows.length === 0) return null;
-
-      for (const row of rows) {
+      );
+      const metrics: VisualLayerRowMetric[] = [];
+      for (const row of rowEls) {
         const id = row.dataset.layerId;
         if (!id) continue;
         const rect = row.getBoundingClientRect();
-        const midY = rect.top + rect.height / 2;
-        if (clientY < midY) {
-          return { kind: "layer" as const, targetLayerId: id, placement: "above" as const };
-        }
+        if (rect.height <= 0) continue;
+        metrics.push({
+          id,
+          kind: row.dataset.layerKind,
+          levelId: row.dataset.layerLevelId,
+          top: rect.top,
+          bottom: rect.bottom,
+        });
       }
-      const lastId = rows[rows.length - 1]?.dataset.layerId;
-      return lastId
-        ? { kind: "layer" as const, targetLayerId: lastId, placement: "below" as const }
-        : null;
+      if (metrics.length === 0) return null;
+
+      const decision = computeVisualLayerDropTarget(metrics, sourceLayerId, clientY);
+      return decision ? { kind: "layer" as const, ...decision } : null;
     };
 
-    const clearDrag = () => {
-      layerDragRef.current = null;
-      layerDropTargetRef.current = null;
-      setDraggingLayerId(null);
-      setDragGhost(null);
-      setLayerDropTarget(null);
-      document.body.style.cursor = "";
-    };
-
-    const onPointerMove = (e: PointerEvent) => {
-      const d = layerDragRef.current;
-      if (!d) return;
-      if (!d.active) {
-        if (Math.abs(e.clientY - d.startY) < 4 && Math.abs(e.clientX - d.startX) < 4) {
-          return;
-        }
-        d.active = true;
-        setDraggingLayerId(d.layerId);
-        document.body.style.cursor = "grabbing";
-      }
-      setDragGhost({ name: d.layerName, x: e.clientX, y: e.clientY });
-      const nextTarget = computeDropTarget(e.clientY);
+    const applyDropTarget = (
+      nextTarget:
+        | { kind: "layer"; targetLayerId: string; placement: "above" | "below" }
+        | { kind: "floor"; targetLevelId: string }
+        | null,
+    ) => {
       layerDropTargetRef.current = nextTarget;
       setLayerDropTarget((prev) => {
         if (prev === nextTarget) return prev;
@@ -371,11 +463,89 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
       });
     };
 
-    const onPointerUp = () => {
+    const stopAutoScroll = () => {
+      if (autoScrollRafId) {
+        window.cancelAnimationFrame(autoScrollRafId);
+        autoScrollRafId = 0;
+      }
+      lastAutoScrollTs = 0;
+    };
+
+    const stepAutoScroll = (ts: number) => {
+      autoScrollRafId = 0;
       const d = layerDragRef.current;
-      if (!d) return;
+      const container = layerListRef.current;
+      if (!d?.active || !container) {
+        lastAutoScrollTs = 0;
+        return;
+      }
+
+      const dtSec = lastAutoScrollTs ? Math.min(0.05, (ts - lastAutoScrollTs) / 1000) : 1 / 60;
+      lastAutoScrollTs = ts;
+
+      const cRect = container.getBoundingClientRect();
+      const edgeZonePx = 36;
+      let velocityPxPerSec = 0;
+      if (d.lastClientY < cRect.top + edgeZonePx) {
+        const proximity = Math.min(1, Math.max(0, (cRect.top + edgeZonePx - d.lastClientY) / edgeZonePx));
+        velocityPxPerSec = -(60 + proximity * 260);
+      } else if (d.lastClientY > cRect.bottom - edgeZonePx) {
+        const proximity = Math.min(1, Math.max(0, (d.lastClientY - (cRect.bottom - edgeZonePx)) / edgeZonePx));
+        velocityPxPerSec = 60 + proximity * 260;
+      }
+
+      if (velocityPxPerSec !== 0) {
+        const prevTop = container.scrollTop;
+        container.scrollTop = prevTop + velocityPxPerSec * dtSec;
+        if (container.scrollTop !== prevTop) {
+          applyDropTarget(computeDropTarget(d.lastClientY, d.layerId, d.levelId));
+        }
+      }
+
+      autoScrollRafId = window.requestAnimationFrame(stepAutoScroll);
+    };
+
+    const ensureAutoScrollLoop = () => {
+      if (!autoScrollRafId) {
+        lastAutoScrollTs = 0;
+        autoScrollRafId = window.requestAnimationFrame(stepAutoScroll);
+      }
+    };
+
+    const clearDrag = () => {
+      stopAutoScroll();
+      layerDragRef.current = null;
+      layerDropTargetRef.current = null;
+      setDraggingLayerId(null);
+      setDragGhost(null);
+      setLayerDropTarget(null);
+      document.body.style.cursor = "";
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      const d = layerDragRef.current;
+      if (!d || e.pointerId !== d.pointerId) return;
+      d.lastClientY = e.clientY;
+      if (!d.active) {
+        if (Math.abs(e.clientY - d.startY) < 4 && Math.abs(e.clientX - d.startX) < 4) {
+          return;
+        }
+        d.active = true;
+        setDraggingLayerId(d.layerId);
+        document.body.style.cursor = "grabbing";
+        window.getSelection()?.removeAllRanges();
+        ensureAutoScrollLoop();
+      }
+      setDragGhost({ name: d.layerName, x: e.clientX, y: e.clientY });
+      applyDropTarget(computeDropTarget(e.clientY, d.layerId, d.levelId));
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      const d = layerDragRef.current;
+      if (!d || e.pointerId !== d.pointerId) return;
       const wasActive = d.active;
       const sourceId = d.layerId;
+      const sourceName = d.layerName;
       const target = layerDropTargetRef.current;
       clearDrag();
       if (wasActive) {
@@ -383,30 +553,55 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
         window.setTimeout(() => {
           suppressLayerClickRef.current = false;
         }, 0);
+        const store = useDocumentStore.getState();
+        const beforeDoc = store.getActiveDoc();
+        const beforeSig = beforeDoc.layers.map((l) => `${l.id}:${l.levelId}`).join("|");
         if (target?.kind === "floor") {
-          useDocumentStore.getState().setLayerLevel(sourceId, target.targetLevelId);
+          store.setLayerLevel(sourceId, target.targetLevelId);
         } else if (target?.kind === "layer" && target.targetLayerId !== sourceId) {
-          useDocumentStore
-            .getState()
-            .moveLayerRelative(sourceId, target.targetLayerId, target.placement);
+          store.moveLayerRelative(sourceId, target.targetLayerId, target.placement);
+        }
+        const afterDoc = useDocumentStore.getState().getActiveDoc();
+        const afterSig = afterDoc.layers.map((l) => `${l.id}:${l.levelId}`).join("|");
+        if (afterSig !== beforeSig) {
+          if (target?.kind === "floor") {
+            const destLv = afterDoc.levels.find((lv) => lv.id === target.targetLevelId);
+            setLayerReorderAnnouncement(
+              `Moved ${sourceName} to ${destLv?.name ?? destLv?.shortCode ?? "target group"}.`,
+            );
+          } else if (target?.kind === "layer") {
+            const destLayer = afterDoc.layers.find((l) => l.id === target.targetLayerId);
+            setLayerReorderAnnouncement(
+              `Moved ${sourceName} ${target.placement} ${destLayer?.name ?? "target layer"}.`,
+            );
+          }
         }
       }
     };
 
+    const onPointerCancel = (e: PointerEvent) => {
+      const d = layerDragRef.current;
+      if (!d || e.pointerId !== d.pointerId) return;
+      clearDrag();
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && layerDragRef.current?.active) {
+        const cancelledName = layerDragRef.current.layerName;
         clearDrag();
+        setLayerReorderAnnouncement(`Cancelled moving ${cancelledName}.`);
       }
     };
 
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
-    window.addEventListener("pointercancel", clearDrag);
+    window.addEventListener("pointercancel", onPointerCancel);
     window.addEventListener("keydown", onKeyDown);
     return () => {
+      stopAutoScroll();
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
-      window.removeEventListener("pointercancel", clearDrag);
+      window.removeEventListener("pointercancel", onPointerCancel);
       window.removeEventListener("keydown", onKeyDown);
       document.body.style.cursor = "";
     };
@@ -414,6 +609,12 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
   const allVaultAssets = useVaultStore((s) => s.assets);
   const vaultById = useVaultStore((s) => s.assetById);
   const selectedVaultAssetId = useVaultStore((s) => s.selectedAssetId);
+  const activeStampAssetId = useVaultStore((s) => s.activeStampAssetId);
+  const activeWorldSymbolAssetId = useVaultStore((s) => s.activeWorldSymbolAssetId);
+  const activeStampOrSymbolId = resolveActiveStampAssetId(
+    { activeStampAssetId, activeWorldSymbolAssetId, selectedAssetId: selectedVaultAssetId },
+    doc.mode,
+  );
   const { wallAssets, pathAssets, portalAssets, terrainAssets } = useMemo(() => {
     const walls: VaultAsset[] = [];
     const paths: VaultAsset[] = [];
@@ -501,7 +702,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
               type="button"
               onClick={() => {
                 onPick(item.id);
-                useVaultStore.getState().setSelectedAssetId(item.id);
+                useVaultStore.getState().recordRecentAsset(item.id);
               }}
               style={{
                 display: "flex",
@@ -568,11 +769,11 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
   );
   const displayLayers = useMemo(() => {
     const base =
-      doc.mode === "world" || !filterLayersByFloor || normalizedLayerQuery
+      !filterLayersByFloor || normalizedLayerQuery
         ? [...doc.layers].reverse()
         : activeFloorLayers;
     return normalizedLayerQuery ? base.filter(matchesLayerQuery) : base;
-  }, [doc.mode, doc.layers, filterLayersByFloor, normalizedLayerQuery, activeFloorLayers, matchesLayerQuery]);
+  }, [doc.layers, filterLayersByFloor, normalizedLayerQuery, activeFloorLayers, matchesLayerQuery]);
 
   // Auto-scroll active layer row into view on floor/layer switches
   useEffect(() => {
@@ -769,10 +970,29 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
     (l) => l.kind === "caves" && l.levelId === doc.activeLevelId && l.caveSystem,
   );
 
-  // All lights on the active floor (for the Lighting & Atmosphere quick-select list)
-  const floorLights = doc.layers
-    .filter((l) => l.levelId === doc.activeLevelId && (l.lights?.length ?? 0) > 0)
-    .flatMap((l) => (l.lights ?? []).map((light) => ({ layerId: l.id, layerVisible: l.visible, light })));
+  // All lights on the active floor (memoized so unrelated edits skip rebuilding the list!)
+  const floorLights = useMemo(
+    () =>
+      doc.layers
+        .filter((l) => l.levelId === doc.activeLevelId && (l.lights?.length ?? 0) > 0)
+        .flatMap((l) =>
+          (l.lights ?? []).map((light) => ({ layerId: l.id, layerVisible: l.visible, light })),
+        ),
+    [doc.layers, doc.activeLevelId],
+  );
+
+  // Memoized count of imported objects sharing the selected prop's source reference
+  const selectedImportedRef = selectedObject?.importedSourceRef ?? null;
+  const selectedImportedMatchCount = useMemo(() => {
+    if (!selectedImportedRef) return 0;
+    let count = 0;
+    for (const lyr of doc.layers) {
+      for (const o of lyr.objects ?? []) {
+        if (o.importedSourceRef === selectedImportedRef) count++;
+      }
+    }
+    return count;
+  }, [doc.layers, selectedImportedRef]);
 
   const renderSceneAtmosphereFields = () => (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -790,13 +1010,13 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
         <span className="dc-field-label">Lighting Preset</span>
         <select
           className="dc-select"
-          value={doc.lighting.activePresetId}
+          value={doc.lighting.activePresetId ?? ""}
           onChange={(e) => {
             st.applyLightingPreset(e.target.value);
             if (!doc.lighting.enabled) st.setLightingSettings({ enabled: true });
           }}
         >
-          {doc.lighting.presets.map((p) => (
+          {(doc.lighting.presets ?? []).map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
             </option>
@@ -830,7 +1050,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
       </div>
       <div className="dc-field-row" style={{ marginBottom: 0 }}>
         <span className="dc-field-label">
-          Shadow Softness ({Math.round(doc.lighting.shadowSoftness * 100)}%)
+          Shadow Softness ({Math.round((doc.lighting.shadowSoftness ?? 0.5) * 100)}%)
         </span>
         <input
           type="range"
@@ -839,7 +1059,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
           min={0}
           max={1}
           step={0.05}
-          value={doc.lighting.shadowSoftness}
+          value={doc.lighting.shadowSoftness ?? 0.5}
           onChange={(e) =>
             st.setLightingSettings({ shadowSoftness: Number(e.target.value) })
           }
@@ -869,8 +1089,38 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
         >
           Scene Lights ({floorLights.length})
         </span>
-        <span style={{ fontSize: 10, color: "var(--text-muted)" }}>Click to select</span>
+        <span style={{ fontSize: 10, color: "var(--text-muted)" }}>Click to jump</span>
       </div>
+      {floorLights.length > 0 && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, marginBottom: 6 }}>
+          {(() => {
+            const allShadowsOn = floorLights.every((f) => f.light.castShadows);
+            const allFlickerOn = floorLights.every((f) => f.light.flicker);
+            return (
+              <>
+                <button
+                  type="button"
+                  className={`dc-chip ${allShadowsOn ? "active" : ""}`}
+                  style={{ justifyContent: "center", height: 22, fontSize: 9.5 }}
+                  onClick={() => st.updateFloorLightsBulk({ castShadows: !allShadowsOn })}
+                  title="Toggle 2D Shadow Casting across every light on this floor"
+                >
+                  {allShadowsOn ? "All Shadows: ON" : "All Shadows: OFF"}
+                </button>
+                <button
+                  type="button"
+                  className={`dc-chip ${allFlickerOn ? "active" : ""}`}
+                  style={{ justifyContent: "center", height: 22, fontSize: 9.5 }}
+                  onClick={() => st.updateFloorLightsBulk({ flicker: !allFlickerOn })}
+                  title="Toggle Torch Flicker across every light on this floor"
+                >
+                  {allFlickerOn ? "All Flicker: ON" : "All Flicker: OFF"}
+                </button>
+              </>
+            );
+          })()}
+        </div>
+      )}
       {floorLights.length === 0 ? (
         <div
           style={{
@@ -902,7 +1152,14 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
             return (
               <div
                 key={light.id}
-                onClick={() => st.setSelection({ kind: "light", layerId, id: light.id })}
+                onClick={() => {
+                  st.setSelection({ kind: "light", layerId, id: light.id });
+                  window.dispatchEvent(
+                    new CustomEvent("dc-pan-to-cell", {
+                      detail: { x: light.x, y: light.y, minZoomPct: 90 },
+                    }),
+                  );
+                }}
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -1004,75 +1261,130 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
         checked: layer.dmOnly,
         onSelect: () => st.toggleLayerDmOnly(layer.id),
       },
+      { type: "separator" },
+      ...(sortedLevels.length > 1 && layer.kind !== "world_biomes"
+        ? [
+            {
+              type: "submenu" as const,
+              id: "lyr-floor",
+              label: doc.mode === "world" ? "Move to Realm" : "Move to Floor / Roof",
+              items: sortedLevels.map((lv) => ({
+                id: `flr-${lv.id}`,
+                label:
+                  doc.mode === "world"
+                    ? `${lv.shortCode} · ${lv.name}`
+                    : `${lv.shortCode} · ${lv.name} (${lv.elevationFt > 0 ? `+${lv.elevationFt}` : lv.elevationFt} ft)`,
+                checked: layer.levelId === lv.id,
+                onSelect: () => st.setLayerLevel(layer.id, lv.id),
+              })),
+            },
+          ]
+        : []),
       {
         type: "submenu",
-        id: "lyr-floor",
-        label: "Move Layer to Floor / Roof",
-        items: sortedLevels.map((lv) => ({
-          id: `flr-${lv.id}`,
-          label: `${lv.shortCode} · ${lv.name} (${lv.elevationFt > 0 ? `+${lv.elevationFt}` : lv.elevationFt} ft)`,
-          checked: layer.levelId === lv.id,
-          onSelect: () => st.setLayerLevel(layer.id, lv.id),
-        })),
+        id: "lyr-arrange-rename",
+        label: "Arrange & Rename",
+        items: [
+          ...(layer.kind !== "world_biomes"
+            ? [
+                {
+                  id: "lyr-up",
+                  label: doc.mode === "world" ? "Move Layer Up (Within Realm)" : "Move Layer Up (Within Floor)",
+                  onSelect: () => st.reorderLayer(layer.id, "up"),
+                },
+                {
+                  id: "lyr-down",
+                  label: doc.mode === "world" ? "Move Layer Down (Within Realm)" : "Move Layer Down (Within Floor)",
+                  onSelect: () => st.reorderLayer(layer.id, "down"),
+                },
+                { type: "separator" as const },
+                {
+                  id: "lyr-dup",
+                  label: "Duplicate Layer",
+                  onSelect: () => st.duplicateLayer(layer.id),
+                },
+              ]
+            : []),
+          {
+            id: "lyr-ren",
+            label: "Rename Layer",
+            shortcut: "F2",
+            onSelect: () => beginLayerRename(layer),
+          },
+          {
+            id: "lyr-auto-name",
+            label: "Auto-Name from Contents",
+            onSelect: () => {
+              const suggested = suggestLayerNameFromContents(layer, vaultById);
+              if (suggested !== layer.name) {
+                st.renameLayer(layer.id, suggested);
+                st.pushToast(`Renamed layer to "${suggested}"`, "success");
+              } else {
+                st.pushToast(`Layer name already matches contents ("${suggested}")`);
+              }
+            },
+          },
+        ],
       },
       { type: "separator" },
-      {
-        type: "item",
-        id: "lyr-up",
-        label: "Move Layer Up (Within Floor)",
-        onSelect: () => st.reorderLayer(layer.id, "up"),
-      },
-      {
-        type: "item",
-        id: "lyr-down",
-        label: "Move Layer Down (Within Floor)",
-        onSelect: () => st.reorderLayer(layer.id, "down"),
-      },
-      {
-        type: "item",
-        id: "lyr-dup",
-        label: "Duplicate Layer",
-        onSelect: () => st.duplicateLayer(layer.id),
-      },
-      {
-        type: "item",
-        id: "lyr-ren",
-        label: "Rename Layer",
-        shortcut: "F2",
-        onSelect: () => beginLayerRename(layer),
-      },
-      {
-        type: "item",
-        id: "lyr-auto-name",
-        label: "Auto-Name from Contents",
-        onSelect: () => {
-          const suggested = suggestLayerNameFromContents(layer, vaultById);
-          if (suggested !== layer.name) {
-            st.renameLayer(layer.id, suggested);
-            st.pushToast(`Renamed layer to "${suggested}"`, "success");
-          } else {
-            st.pushToast(`Layer name already matches contents ("${suggested}")`);
-          }
-        },
-      },
-      { type: "separator" },
-      {
-        type: "item",
-        id: "lyr-del",
-        label: "Delete Layer",
-        danger: true,
-        disabled: doc.layers.length <= 1,
-        onSelect: () => st.deleteLayer(layer.id),
-      },
+      ...(() => {
+        const deleteImpact = countLayerEntities(layer, doc);
+        const isBaseBiomes = layer.kind === "world_biomes";
+        return [
+          {
+            type: "item" as const,
+            id: "lyr-del",
+            label: isBaseBiomes
+              ? "Pinned Base Layer (Cannot Delete)"
+              : deleteImpact.total > 0
+                ? "Delete Layer…"
+                : "Delete Layer",
+            danger: !isBaseBiomes,
+            disabled: doc.layers.length <= 1 || isBaseBiomes,
+            onSelect: () => {
+              if (deleteImpact.total === 0) {
+                st.deleteLayer(layer.id);
+                return;
+              }
+              requestConfirm({
+                title: `Delete layer "${layer.name}"?`,
+                message: `This layer contains ${deleteImpact.parts.join(", ")}.`,
+                hint: "You can undo this with Ctrl+Z.",
+                confirmLabel: "Delete Layer",
+                tone: "warning",
+                onConfirm: () => useDocumentStore.getState().deleteLayer(layer.id),
+              });
+            },
+          },
+        ];
+      })(),
     ]);
   };
 
-  const getFloorBadgeColors = (lv: { shortCode: string; kind: string } | undefined) => {
+  const getFloorBadgeColors = (
+    lv: { shortCode: string; kind: string; accentColorHex?: string } | undefined,
+  ) => {
+    if (doc.mode === "world" && lv?.accentColorHex) {
+      const hex = lv.accentColorHex.replace("#", "").trim();
+      const full = hex.length === 3 ? hex.split("").map((c) => c + c).join("") : hex;
+      if (full.length === 6) {
+        const r = parseInt(full.slice(0, 2), 16);
+        const g = parseInt(full.slice(2, 4), 16);
+        const b = parseInt(full.slice(4, 6), 16);
+        if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
+          return { text: lv.shortCode, col: lv.accentColorHex, bg: `rgba(${r},${g},${b},0.18)` };
+        }
+      }
+    }
     if (lv?.kind === "sky") return { text: lv.shortCode, col: "#38BDF8", bg: "rgba(56,189,248,0.20)" };
     if (lv?.kind === "roof") return { text: lv.shortCode, col: "#C4B5FD", bg: "rgba(139,92,246,0.18)" };
     if (lv?.kind === "upper") return { text: lv.shortCode, col: "#22D3EE", bg: "rgba(34,211,238,0.14)" };
     if (lv?.kind === "underground") return { text: lv.shortCode, col: "#A5B4FC", bg: "rgba(99,102,241,0.20)" };
-    return { text: lv?.shortCode ?? "1F", col: "#E5A93C", bg: "rgba(229,169,60,0.14)" };
+    return {
+      text: lv?.shortCode ?? (doc.mode === "world" ? "MAP" : "1F"),
+      col: "#E5A93C",
+      bg: "rgba(229,169,60,0.14)",
+    };
   };
 
   const openMoveLayerFloorMenu = (
@@ -1080,17 +1392,36 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
     y: number,
     layer: MapLayer,
   ) => {
+    const isWorldDoc = doc.mode === "world";
     onOpenContextMenu(
       x,
       y,
-      `Move "${layer.name}" to Floor`,
-      sortedLevels.map((lv) => ({
-        type: "item" as const,
-        id: `move-flr-${lv.id}`,
-        label: `${lv.shortCode} · ${lv.name} (${lv.elevationFt > 0 ? `+${lv.elevationFt}` : lv.elevationFt}ft)`,
-        checked: layer.levelId === lv.id,
-        onSelect: () => st.setLayerLevel(layer.id, lv.id),
-      })),
+      isWorldDoc ? `Move "${layer.name}" to Realm` : `Move "${layer.name}" to Floor`,
+      [
+        ...sortedLevels.map((lv) => ({
+          type: "item" as const,
+          id: `move-flr-${lv.id}`,
+          label: isWorldDoc
+            ? `${lv.shortCode} · ${lv.name}`
+            : `${lv.shortCode} · ${lv.name} (${lv.elevationFt > 0 ? `+${lv.elevationFt}` : lv.elevationFt}ft)`,
+          checked: layer.levelId === lv.id,
+          onSelect: () => st.setLayerLevel(layer.id, lv.id),
+        })),
+        ...(isWorldDoc
+          ? [
+              { type: "separator" as const },
+              {
+                type: "item" as const,
+                id: "move-flr-new-realm",
+                label: "+ Add New Custom Realm…",
+                onSelect: () =>
+                  window.dispatchEvent(
+                    new CustomEvent("dc-open-create-realm", { detail: { placement: "below" } }),
+                  ),
+              },
+            ]
+          : []),
+      ],
     );
   };
 
@@ -1110,24 +1441,37 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
     const lv = levelById.get(layer.levelId);
     const flrStyle = getFloorBadgeColors(lv);
     const kindMeta = getLayerKindMeta(layer.kind);
-    const contentInfo = describeLayerContents(layer);
+    const contentInfo = describeLayerContents(layer, doc);
     const isEditing = editingLayerId === layer.id;
     const renameInputId = `${renameInputBaseId}-${layer.id}`;
     return (
       <div
         key={layer.id}
         data-layer-id={layer.id}
+        data-layer-kind={layer.kind}
+        data-layer-level-id={layer.levelId}
+        draggable={false}
         tabIndex={-1}
         title={isEditing ? undefined : `${contentInfo.tooltip}\nDouble-click or F2 to rename · Alt+Click Eye to Solo`}
         className={`dc-layer-row ${isActive ? "active" : ""} ${isEditing ? "editing" : ""} ${layer.dmOnly ? "dm-only" : ""} ${isDragging ? "dragging" : ""} ${dropClass}`}
+        onDragStart={(e) => e.preventDefault()}
         onPointerDown={(e) => {
-          if (e.button !== 0 || isEditing) return;
-          if ((e.target as HTMLElement).closest("button, input, form")) return;
+          if (e.button !== 0 || isEditing || layer.kind === "world_biomes" || layerDragRef.current) return;
+          const targetEl = e.target as HTMLElement;
+          if (targetEl.closest("button, input, form")) return;
+          const onGrip = Boolean(targetEl.closest(".dc-layer-grip"));
+          if (e.pointerType === "touch" && !onGrip) return;
+          if (onGrip) {
+            e.preventDefault();
+          }
           layerDragRef.current = {
             layerId: layer.id,
             layerName: layer.name,
+            levelId: layer.levelId,
+            pointerId: e.pointerId,
             startX: e.clientX,
             startY: e.clientY,
+            lastClientY: e.clientY,
             active: false,
           };
         }}
@@ -1141,13 +1485,28 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
         }}
       >
         {!isEditing && (
-          <span
-            className="dc-layer-grip"
-            title="Drag to reorder layer (or drop on any floor header to move floors)"
-            aria-hidden="true"
-          >
-            <GripVertical size={12} />
-          </span>
+          layer.kind === "world_biomes" ? (
+            <span
+              className="dc-layer-grip"
+              style={{ opacity: 0.25, cursor: "default" }}
+              title="Pinned base wash layer (always composites directly on landmass parchment)"
+              aria-hidden="true"
+            >
+              <Layers size={11} />
+            </span>
+          ) : (
+            <span
+              className="dc-layer-grip"
+              title={
+                doc.mode === "world"
+                  ? "Drag to reorder layer Z-order (or drop on any Realm header to move Realms)"
+                  : "Drag to reorder layer (or drop on any floor header to move floors)"
+              }
+              aria-hidden="true"
+            >
+              <GripVertical size={12} />
+            </span>
+          )
         )}
         <button
           type="button"
@@ -1305,10 +1664,32 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                 DM
               </span>
             )}
-            {showFloorPill && doc.mode !== "world" && (
+            {doc.mode === "world" &&
+              (layer.kind === "objects" || isWorldCartographyLayerKind(layer.kind)) &&
+              !layer.dmOnly && (() => {
+              const bandMeta = getWorldLayerBandMeta(resolveWorldLayerBand(layer));
+              return (
+                <span
+                  className="dc-world-band-pill"
+                  style={{
+                    color: bandMeta.color,
+                    background: bandMeta.bg,
+                    borderColor: `${bandMeta.color}44`,
+                  }}
+                  title={`World Layer Band: ${bandMeta.label}`}
+                >
+                  {bandMeta.shortLabel}
+                </span>
+              );
+            })()}
+            {showFloorPill && (
               <button
                 type="button"
-                title={`Assigned to ${lv?.name ?? "1F"} — Click to move to another floor`}
+                title={
+                  doc.mode === "world"
+                    ? `Assigned to ${lv?.name ?? "Realm"} — Click to move to another Realm`
+                    : `Assigned to ${lv?.name ?? "1F"} — Click to move to another floor`
+                }
                 onClick={(e) => {
                   e.stopPropagation();
                   const rect = e.currentTarget.getBoundingClientRect();
@@ -1410,7 +1791,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
             <Layers size={13} style={{ flexShrink: 0 }} />
             <span>Layers</span>
             <span className="dc-section-count-badge">
-              {doc.mode !== "world" && filterLayersByFloor && !normalizedLayerQuery
+              {filterLayersByFloor && !normalizedLayerQuery
                 ? activeFloorLayers.length
                 : displayLayers.length}
             </span>
@@ -1443,7 +1824,11 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
             <button
               type="button"
               className={`dc-mini-icon-btn ${layerSearchOpen || normalizedLayerQuery ? "accent-gold" : ""}`}
-              title="Filter layers by name, type, or floor"
+              title={
+                doc.mode === "world"
+                  ? "Filter layers by name, band, or realm"
+                  : "Filter layers by name, type, or floor"
+              }
               aria-label="Filter Layers"
               aria-pressed={layerSearchOpen}
               onClick={() => {
@@ -1460,7 +1845,11 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
             <button
               type="button"
               className="dc-mini-icon-btn"
-              title="Move Active Layer Up (Within Current Floor)"
+              title={
+                doc.mode === "world"
+                  ? "Move Active Layer Up (Within Current Realm)"
+                  : "Move Active Layer Up (Within Current Floor)"
+              }
               aria-label="Move Layer Up"
               onClick={() => st.reorderLayer(activeLayer.id, "up")}
             >
@@ -1469,7 +1858,11 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
             <button
               type="button"
               className="dc-mini-icon-btn"
-              title="Move Active Layer Down (Within Current Floor)"
+              title={
+                doc.mode === "world"
+                  ? "Move Active Layer Down (Within Current Realm)"
+                  : "Move Active Layer Down (Within Current Floor)"
+              }
               aria-label="Move Layer Down"
               onClick={() => st.reorderLayer(activeLayer.id, "down")}
             >
@@ -1478,12 +1871,152 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
             <button
               type="button"
               className="dc-mini-icon-btn"
-              title={`Add Layer to ${activeLevel?.shortCode ?? "Active Floor"} or Add New Floor`}
+              title={
+                doc.mode === "world"
+                  ? `Add Layer to ${activeLevel?.shortCode ?? "Active Realm"} or Create New Realm`
+                  : `Add Layer to ${activeLevel?.shortCode ?? "Active Floor"} or Add New Floor`
+              }
               aria-label="Add Layer"
               onClick={(e) => {
                 const rect = e.currentTarget.getBoundingClientRect();
-                const sc = activeLevel?.shortCode ?? "1F";
-                const lvlId = activeLevel?.id ?? "lvl-ground";
+                const sc = activeLevel?.shortCode ?? (doc.mode === "world" ? "MAP" : "1F");
+                const lvlId = activeLevel?.id ?? (doc.mode === "world" ? "lvl-world" : "lvl-ground");
+                if (doc.mode === "world") {
+                  onOpenContextMenu(rect.left - 235, rect.bottom + 4, "Add World Layer / Realm", [
+                    {
+                      type: "item",
+                      id: "add-world-labels",
+                      label: `New ${sc} Labels Layer (Typography)`,
+                      onSelect: () =>
+                        st.addLayer(
+                          "world_labels",
+                          getNextDefaultWorldLayerName(doc, "world_labels", lvlId),
+                          false,
+                          lvlId,
+                        ),
+                    },
+                    {
+                      type: "item",
+                      id: "add-world-trails",
+                      label: `New ${sc} Roads & Trails Layer`,
+                      onSelect: () =>
+                        st.addLayer(
+                          "world_trails",
+                          getNextDefaultWorldLayerName(doc, "world_trails", lvlId),
+                          false,
+                          lvlId,
+                        ),
+                    },
+                    {
+                      type: "item",
+                      id: "add-world-rivers",
+                      label: `New ${sc} Rivers Layer`,
+                      onSelect: () =>
+                        st.addLayer(
+                          "world_rivers",
+                          getNextDefaultWorldLayerName(doc, "world_rivers", lvlId),
+                          false,
+                          lvlId,
+                        ),
+                    },
+                    {
+                      type: "item",
+                      id: "add-world-regions",
+                      label: `New ${sc} Political Regions Layer`,
+                      onSelect: () =>
+                        st.addLayer(
+                          "world_regions",
+                          getNextDefaultWorldLayerName(doc, "world_regions", lvlId),
+                          false,
+                          lvlId,
+                        ),
+                    },
+                    {
+                      type: "item",
+                      id: "add-world-fog",
+                      label: `New ${sc} Atmosphere & Fog Layer`,
+                      onSelect: () =>
+                        st.addLayer(
+                          "world_fog",
+                          getNextDefaultWorldLayerName(doc, "world_fog", lvlId),
+                          false,
+                          lvlId,
+                        ),
+                    },
+                    { type: "separator" },
+                    {
+                      type: "item",
+                      id: "add-world-main",
+                      label: `New ${sc} Asset Layer (Main Terrain)`,
+                      onSelect: () =>
+                        st.addLayer(
+                          "objects",
+                          getNextDefaultWorldLayerName(doc, "main", lvlId),
+                          false,
+                          lvlId,
+                          "main",
+                        ),
+                    },
+                    {
+                      type: "item",
+                      id: "add-world-overhead",
+                      label: `New ${sc} Overhead Layer (Clouds & Sky)`,
+                      onSelect: () =>
+                        st.addLayer(
+                          "objects",
+                          getNextDefaultWorldLayerName(doc, "overhead", lvlId),
+                          false,
+                          lvlId,
+                          "overhead",
+                        ),
+                    },
+                    {
+                      type: "item",
+                      id: "add-world-underlay",
+                      label: `New ${sc} Underlay Layer (Sea & Chasm)`,
+                      onSelect: () =>
+                        st.addLayer(
+                          "objects",
+                          getNextDefaultWorldLayerName(doc, "underlay", lvlId),
+                          false,
+                          lvlId,
+                          "underlay",
+                        ),
+                    },
+                    {
+                      type: "item",
+                      id: "add-world-dm",
+                      label: `New ${sc} DM Campaign Notes (DM-Only)`,
+                      onSelect: () =>
+                        st.addLayer(
+                          "dm_notes",
+                          getNextDefaultWorldLayerName(doc, "dm_notes", lvlId),
+                          true,
+                          lvlId,
+                        ),
+                    },
+                    { type: "separator" },
+                    {
+                      type: "item",
+                      id: "add-world-realm-above",
+                      label: "+ Add New Realm (Above Current)…",
+                      onSelect: () =>
+                        window.dispatchEvent(
+                          new CustomEvent("dc-open-create-realm", { detail: { placement: "above" } }),
+                        ),
+                    },
+                    {
+                      type: "item",
+                      id: "add-world-realm-below",
+                      label: "+ Add New Realm (Below Current)…",
+                      onSelect: () =>
+                        window.dispatchEvent(
+                          new CustomEvent("dc-open-create-realm", { detail: { placement: "below" } }),
+                        ),
+                    },
+                  ]);
+                  return;
+                }
                 onOpenContextMenu(rect.left - 210, rect.bottom + 4, "Add Layer / Level", [
                   {
                     type: "item",
@@ -1587,44 +2120,73 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
           </div>
         </div>
 
-        {/* Segmented Floor Scope Switcher (Battlemap mode only) */}
-        {doc.mode !== "world" && (
-          <div className="dc-layer-scope-bar">
-            <div className="dc-layer-scope-seg" role="tablist" aria-label="Layer Floor Scope">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={filterLayersByFloor}
-                className={`dc-layer-scope-btn ${filterLayersByFloor ? "active" : ""}`}
-                onClick={() => st.setFilterLayersByFloor(true)}
-                title={`Show only layers on active floor (${activeLevel?.shortCode ?? "1F"})`}
-              >
-                {activeLevel?.shortCode ?? "1F"} Only ({activeFloorLayers.length})
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={!filterLayersByFloor}
-                className={`dc-layer-scope-btn ${!filterLayersByFloor ? "active" : ""}`}
-                onClick={() => st.setFilterLayersByFloor(false)}
-                title="Browse all floors grouped in collapsible elevation sections"
-              >
-                All Floors ({doc.levels.length})
-              </button>
-            </div>
-            {!filterLayersByFloor && (
-              <button
-                type="button"
-                className="dc-mini-icon-btn"
-                title={allFloorsExpanded ? "Collapse other floors" : "Expand all floors"}
-                aria-label={allFloorsExpanded ? "Collapse other floors" : "Expand all floors"}
-                onClick={toggleAllAccordions}
-              >
-                {allFloorsExpanded ? <ChevronsDownUp size={12} /> : <ChevronsUpDown size={12} />}
-              </button>
-            )}
+        {/* Segmented Floor / Realm Scope Switcher (Battlemap Floors & World Atlas Realms) */}
+        <div className="dc-layer-scope-bar">
+          <div
+            className="dc-layer-scope-seg"
+            role="tablist"
+            aria-label={doc.mode === "world" ? "Layer Realm Scope" : "Layer Floor Scope"}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={filterLayersByFloor}
+              className={`dc-layer-scope-btn ${filterLayersByFloor ? "active" : ""}`}
+              onClick={() => st.setFilterLayersByFloor(true)}
+              title={
+                doc.mode === "world"
+                  ? `Show only layers in active Realm (${activeLevel?.shortCode ?? "MAP"})`
+                  : `Show only layers on active floor (${activeLevel?.shortCode ?? "1F"})`
+              }
+            >
+              {activeLevel?.shortCode ?? (doc.mode === "world" ? "MAP" : "1F")} Only (
+              {activeFloorLayers.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!filterLayersByFloor}
+              className={`dc-layer-scope-btn ${!filterLayersByFloor ? "active" : ""}`}
+              onClick={() => st.setFilterLayersByFloor(false)}
+              title={
+                doc.mode === "world"
+                  ? "Browse all Realms grouped in collapsible sections"
+                  : "Browse all floors grouped in collapsible elevation sections"
+              }
+            >
+              {doc.mode === "world"
+                ? `All Realms (${doc.levels.length})`
+                : `All Floors (${doc.levels.length})`}
+            </button>
           </div>
-        )}
+          {!filterLayersByFloor && (
+            <button
+              type="button"
+              className="dc-mini-icon-btn"
+              title={
+                doc.mode === "world"
+                  ? allFloorsExpanded
+                    ? "Collapse other realms"
+                    : "Expand all realms"
+                  : allFloorsExpanded
+                    ? "Collapse other floors"
+                    : "Expand all floors"
+              }
+              aria-label={
+                doc.mode === "world"
+                  ? allFloorsExpanded
+                    ? "Collapse other realms"
+                    : "Expand all realms"
+                  : allFloorsExpanded
+                    ? "Collapse other floors"
+                    : "Expand all floors"
+              }
+              onClick={toggleAllAccordions}
+            >
+              {allFloorsExpanded ? <ChevronsDownUp size={12} /> : <ChevronsUpDown size={12} />}
+            </button>
+          )}
+        </div>
 
         {/* Optional Layer Search Filter */}
         {(layerSearchOpen || normalizedLayerQuery.length > 0) && (
@@ -1633,7 +2195,11 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
               ref={layerSearchInputRef}
               type="search"
               className="dc-input dc-layer-search-input"
-              placeholder="Filter layers by name, type, or floor…"
+              placeholder={
+                doc.mode === "world"
+                  ? "Filter layers by name, band, or realm…"
+                  : "Filter layers by name, type, or floor…"
+              }
               aria-label="Filter layers"
               value={layerSearch}
               onChange={(e) => setLayerSearch(e.target.value)}
@@ -1681,50 +2247,66 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
               <button
                 type="button"
                 className="dc-layer-solo-pill"
-                title="Soloed — Click to restore floor visibility"
+                title="Soloed — Click to restore visibility"
                 onClick={() => st.soloLayer(activeLayer.id)}
               >
                 SOLO
               </button>
             )}
-            {doc.mode !== "world" && (
-              <button
-                type="button"
-                className="dc-active-floor-btn"
-                style={{
-                  borderColor: `${activeLayerFloorColors.col}60`,
-                  background: activeLayerFloorColors.bg,
-                  color: activeLayerFloorColors.col,
-                }}
-                title={`Active layer is on ${activeLayerLevel?.shortCode ?? "1F"} (${activeLayerLevel?.name ?? "Ground"}) · Click to move layer to another floor`}
-                aria-label={`Move ${activeLayer.name} to another floor`}
-                onClick={(e) => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  openMoveLayerFloorMenu(rect.left - 140, rect.bottom + 4, activeLayer);
-                }}
-              >
-                <span>{activeLayerFloorColors.text}</span>
-                <ChevronDown size={10} />
-              </button>
-            )}
+            <button
+              type="button"
+              className="dc-active-floor-btn"
+              style={{
+                borderColor: `${activeLayerFloorColors.col}60`,
+                background: activeLayerFloorColors.bg,
+                color: activeLayerFloorColors.col,
+              }}
+              title={
+                doc.mode === "world"
+                  ? `Active layer is in ${activeLayerLevel?.shortCode ?? "MAP"} (${activeLayerLevel?.name ?? "World Surface"}) · Click to move layer to another Realm`
+                  : `Active layer is on ${activeLayerLevel?.shortCode ?? "1F"} (${activeLayerLevel?.name ?? "Ground"}) · Click to move layer to another floor`
+              }
+              aria-label={
+                doc.mode === "world"
+                  ? `Move ${activeLayer.name} to another Realm`
+                  : `Move ${activeLayer.name} to another floor`
+              }
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                openMoveLayerFloorMenu(rect.left - 140, rect.bottom + 4, activeLayer);
+              }}
+            >
+              <span>{activeLayerFloorColors.text}</span>
+              <ChevronDown size={10} />
+            </button>
           </div>
 
           <div className="dc-active-layer-compositing">
-            <select
-              className="dc-select dc-blend-select"
-              aria-label="Layer Blend Mode"
-              value={activeLayer.blendMode}
-              onChange={(e) =>
-                st.setLayerBlendMode(activeLayer.id, e.target.value as BlendModeName)
-              }
-            >
-              <option value="normal">Normal</option>
-              <option value="multiply">Multiply</option>
-              <option value="screen">Screen</option>
-              <option value="overlay">Overlay</option>
-              <option value="add">Add (Glow)</option>
-              <option value="darken">Darken</option>
-            </select>
+            {activeLayer.kind === "world_biomes" ? (
+              <span
+                className="dc-field-label"
+                style={{ flex: 1, fontSize: 10, color: "var(--text-muted)" }}
+                title="Base landmass & ocean watercolor washes composite directly into the parchment plate"
+              >
+                Base Land Wash
+              </span>
+            ) : (
+              <select
+                className="dc-select dc-blend-select"
+                aria-label="Layer Blend Mode"
+                value={activeLayer.blendMode}
+                onChange={(e) =>
+                  st.setLayerBlendMode(activeLayer.id, e.target.value as BlendModeName)
+                }
+              >
+                <option value="normal">Normal</option>
+                <option value="multiply">Multiply</option>
+                <option value="screen">Screen</option>
+                <option value="overlay">Overlay</option>
+                <option value="add">Add (Glow)</option>
+                <option value="darken">Darken</option>
+              </select>
+            )}
             <span className="dc-field-label dc-opacity-readout">
               {Math.round(activeLayer.opacity * 100)}%
             </span>
@@ -1742,27 +2324,43 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
           </div>
         </div>
 
-        <div ref={layerListRef} className="dc-section-body dc-scroll">
-          {doc.mode === "world" || (filterLayersByFloor && !normalizedLayerQuery) ? (
+        <div
+          ref={layerListRef}
+          className={`dc-section-body dc-scroll ${draggingLayerId ? "is-reordering-layers" : ""}`}
+        >
+          <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
+            {layerReorderAnnouncement}
+          </div>
+          {filterLayersByFloor && !normalizedLayerQuery ? (
             displayLayers.length > 0 ? (
               displayLayers.map((layer) => renderLayerRow(layer, false))
             ) : (
               <div className="dc-layer-empty-state">
-                <span>No layers on {activeLevel?.shortCode ?? "this floor"} yet.</span>
+                <span>
+                  No layers in {activeLevel?.shortCode ?? (doc.mode === "world" ? "this Realm" : "this floor")} yet.
+                </span>
                 <button
                   type="button"
                   className="dc-btn"
                   style={{ height: 24, fontSize: 11, padding: "0 10px" }}
                   onClick={() =>
-                    st.addLayer(
-                      "objects",
-                      getNextDefaultLayerName(doc, "objects", activeLevel?.id ?? "lvl-ground"),
-                      false,
-                      activeLevel?.id,
-                    )
+                    doc.mode === "world"
+                      ? st.addLayer(
+                          "objects",
+                          getNextDefaultWorldLayerName(doc, "main", activeLevel?.id ?? "lvl-world"),
+                          false,
+                          activeLevel?.id,
+                          "main",
+                        )
+                      : st.addLayer(
+                          "objects",
+                          getNextDefaultLayerName(doc, "objects", activeLevel?.id ?? "lvl-ground"),
+                          false,
+                          activeLevel?.id,
+                        )
                   }
                 >
-                  <Plus size={11} /> Add Props Layer
+                  <Plus size={11} /> {doc.mode === "world" ? "Add Asset Layer" : "Add Props Layer"}
                 </button>
               </div>
             )
@@ -1809,7 +2407,11 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                         background: colors.bg,
                         color: colors.col,
                       }}
-                      title={`Switch active floor to ${lv.shortCode} · ${lv.name} (${elevLabel})`}
+                      title={
+                        doc.mode === "world"
+                          ? `Switch active Realm to ${lv.shortCode} · ${lv.name}`
+                          : `Switch active floor to ${lv.shortCode} · ${lv.name} (${elevLabel})`
+                      }
                       onClick={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
@@ -1820,13 +2422,21 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                     </button>
                     <span
                       className="dc-floor-group-name"
-                      title={`${lv.name} (${elevLabel}) · ${sum.layerCount} layers · ${sum.totalEntities} items`}
+                      title={
+                        doc.mode === "world"
+                          ? `${lv.name} · ${sum.layerCount} layers · ${sum.totalEntities} symbols · ${sum.worldLabels} labels`
+                          : `${lv.name} (${elevLabel}) · ${sum.layerCount} layers · ${sum.totalEntities} items`
+                      }
                     >
                       {lv.name}
                     </span>
                     <span
                       className="dc-floor-group-meta"
-                      title={`${sum.layerCount} layers · ${sum.totalEntities} items`}
+                      title={
+                        doc.mode === "world"
+                          ? `${sum.layerCount} layers · ${sum.totalEntities} symbols · ${sum.worldLabels} labels`
+                          : `${sum.layerCount} layers · ${sum.totalEntities} items`
+                      }
                     >
                       {sum.totalEntities}
                     </span>
@@ -1879,7 +2489,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                     {floorRows.length > 0 ? (
                       floorRows.map((layer) => renderLayerRow(layer, false))
                     ) : (
-                      <div className="dc-floor-group-empty">No layers on {lv.shortCode}</div>
+                      <div className="dc-floor-group-empty">No layers in {lv.shortCode}</div>
                     )}
                   </div>
                 </details>
@@ -1972,7 +2582,9 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                                             : activeTool === "terrain"
                                               ? "Terrain Brush Style"
                                               : activeTool === "stamp"
-                                                ? "Stamp Tool & Brush"
+                                                ? doc.mode === "world"
+                                                  ? "World Symbols & Assets"
+                                                  : "Stamp Tool & Brush"
                                                 : activeTool === "template"
                                                   ? "Object Templates"
                                                   : activeTool === "scatter"
@@ -1986,21 +2598,27 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                                                             ? "Overland Travel Ruler"
                                                             : "Tactical Ruler"
                                                           : doc.mode === "world"
-                                                            ? activeTool === "world_land"
-                                                              ? "Landmass & Coastlines"
-                                                              : activeTool === "world_biome"
-                                                                ? "Biome Ground Painter"
-                                                                : activeTool === "world_river"
-                                                                  ? "Meandering Rivers"
-                                                                  : activeTool === "world_trail"
-                                                                    ? "Trails & Sea Lanes"
-                                                                    : activeTool === "world_region"
-                                                                      ? "Political Realms"
-                                                                      : activeTool === "world_label"
-                                                                        ? "Labels & Name Gen"
-                                                                        : activeTool === "world_crop"
-                                                                          ? "Detail Region Crop"
-                                                                          : "World Atlas Studio"
+                                                            ? activeTool === "select"
+                                                              ? "World Select & Navigator"
+                                                              : activeTool === "world_land"
+                                                                ? "Landmass & Coastlines"
+                                                                : activeTool === "world_biome"
+                                                                  ? worldBiomeTarget === "atmosphere"
+                                                                    ? "Atmosphere & Fog"
+                                                                    : "Biomes & Oceans"
+                                                                  : activeTool === "world_river"
+                                                                    ? "Meandering Rivers"
+                                                                    : activeTool === "world_trail"
+                                                                      ? "Trails & Sea Lanes"
+                                                                      : activeTool === "world_region"
+                                                                        ? "Political Realms"
+                                                                        : activeTool === "world_label"
+                                                                          ? "Labels & Name Gen"
+                                                                          : activeTool === "world_crop"
+                                                                            ? "Detail Crop & Pins"
+                                                                            : activeTool === "world_theme"
+                                                                              ? "Atlas Themes & Style"
+                                                                              : "World Atlas Studio"
                                                             : "Canvas & Grid"}
           </span>
           <button
@@ -2220,12 +2838,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
               </div>
               {selectedObject.importedSourceRef && (() => {
                 const srcRef = selectedObject.importedSourceRef;
-                let matchCount = 0;
-                for (const lyr of doc.layers) {
-                  for (const o of lyr.objects ?? []) {
-                    if (o.importedSourceRef === srcRef) matchCount++;
-                  }
-                }
+                const matchCount = selectedImportedMatchCount;
                 const activeVaultAsset = selectedVaultAssetId
                   ? vaultById.get(selectedVaultAssetId)
                   : undefined;
@@ -2324,6 +2937,337 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                   }
                 />
               </div>
+              <div className="dc-field-row">
+                <span className="dc-field-label">
+                  Opacity ({Math.round((selectedObject.opacity ?? 1) * 100)}%)
+                </span>
+                <input
+                  type="range"
+                  className="dc-range"
+                  style={{ width: 118 }}
+                  min={0.1}
+                  max={1}
+                  step={0.05}
+                  value={selectedObject.opacity ?? 1}
+                  onPointerDown={() => st.checkpointHistory()}
+                  onChange={(e) =>
+                    st.updateObjectStamp(selection.layerId, selection.id, {
+                      opacity: Number(e.target.value),
+                    })
+                  }
+                />
+              </div>
+              <div className="dc-field-row">
+                <span className="dc-field-label">Flip &amp; Mirror</span>
+                <div style={{ display: "inline-flex", gap: 4 }}>
+                  <button
+                    type="button"
+                    className={`dc-chip ${selectedObject.flipX ? "active" : ""}`}
+                    style={{ height: 22, fontSize: 10, gap: 4 }}
+                    onClick={() => st.transformSelectedObject("flipX")}
+                    title="Flip Horizontal (X)"
+                  >
+                    <FlipHorizontal2 size={11} />
+                    <span>Flip H</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`dc-chip ${selectedObject.flipY ? "active" : ""}`}
+                    style={{ height: 22, fontSize: 10, gap: 4 }}
+                    onClick={() => st.transformSelectedObject("flipY")}
+                    title="Flip Vertical (Y)"
+                  >
+                    <FlipVertical2 size={11} />
+                    <span>Flip V</span>
+                  </button>
+                </div>
+              </div>
+              {(() => {
+                const isMorphed = hasActiveObjectMorph(selectedObject);
+                const morphVisible = isMorphed || activeMorphObjectId === selectedObject.id;
+                const curMode = selectedObject.morph?.mode ?? "bend";
+                const curAxis = resolveObjectMorphAxis(selectedObject);
+                const pct = isMorphed
+                  ? Math.round(
+                      Math.hypot(selectedObject.morph?.dx ?? 0, selectedObject.morph?.dy ?? 0) * 100,
+                    )
+                  : 0;
+                const applyMorphMode = (nextMode: "bend" | "pull") => {
+                  st.setActiveMorphObjectId(selectedObject.id);
+                  if (!isMorphed) {
+                    st.updateObjectStamp(
+                      selection.layerId,
+                      selectedObject.id,
+                      { morph: { mode: nextMode, dx: 0, dy: 0, ...(nextMode === "bend" ? { axis: curAxis } : {}) } },
+                      false,
+                    );
+                    return;
+                  }
+                  const clamped = clampObjectMorphOffset(
+                    selectedObject,
+                    nextMode,
+                    curAxis,
+                    selectedObject.morph?.dx ?? 0,
+                    selectedObject.morph?.dy ?? 0,
+                  );
+                  st.updateObjectStamp(
+                    selection.layerId,
+                    selectedObject.id,
+                    {
+                      morph: {
+                        mode: nextMode,
+                        dx: clamped.dx,
+                        dy: clamped.dy,
+                        ...(nextMode === "bend" ? { axis: curAxis } : {}),
+                      },
+                    },
+                    true,
+                  );
+                };
+                const applyMorphAxis = (nextAxis: "x" | "y") => {
+                  st.setActiveMorphObjectId(selectedObject.id);
+                  const prevDx = selectedObject.morph?.dx ?? 0;
+                  const prevDy = selectedObject.morph?.dy ?? 0;
+                  // When flipping axis on an already bent prop, swap dx/dy so the bow rotates naturally onto the new axis
+                  const swapped = isMorphed && nextAxis !== curAxis;
+                  const clamped = clampObjectMorphOffset(
+                    selectedObject,
+                    "bend",
+                    nextAxis,
+                    swapped ? prevDy : prevDx,
+                    swapped ? prevDx : prevDy,
+                  );
+                  st.updateObjectStamp(
+                    selection.layerId,
+                    selectedObject.id,
+                    {
+                      morph: {
+                        mode: "bend",
+                        axis: nextAxis,
+                        dx: clamped.dx,
+                        dy: clamped.dy,
+                      },
+                    },
+                    isMorphed,
+                  );
+                };
+                if (!morphVisible) {
+                  return (
+                    <div className="dc-field-row">
+                      <span className="dc-field-label">Center Morph</span>
+                      <button
+                        type="button"
+                        className="dc-chip"
+                        style={{ height: 22, fontSize: 10, gap: 4, borderColor: "rgba(192,132,252,0.4)", color: "#E9D5FF" }}
+                        disabled={Boolean(selectedObject.locked)}
+                        onClick={() => {
+                          st.setActiveMorphObjectId(selectedObject.id);
+                          st.pushToast("Drag purple center dot on canvas to morph · Alt+Click dot to reset", "info");
+                        }}
+                        title="Surface a movable purple center point on this asset to bend or warp it"
+                      >
+                        <Spline size={11} />
+                        <span>Morph Asset</span>
+                      </button>
+                    </div>
+                  );
+                }
+                return (
+                  <div
+                    style={{
+                      background: "rgba(192, 132, 252, 0.08)",
+                      border: "1px solid rgba(192, 132, 252, 0.30)",
+                      borderRadius: 6,
+                      padding: "7px 8px",
+                      marginBottom: 8,
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, marginBottom: 6 }}>
+                      <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: "0.06em", color: "#E9D5FF", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        <Spline size={11} />
+                        <span>CENTER MORPH</span>
+                        <span style={{ fontWeight: 500, color: "#C084FC" }}>
+                          {isMorphed ? `· ${pct}%` : "· READY"}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        className="dc-chip"
+                        style={{ height: 20, fontSize: 9.5, padding: "0 6px" }}
+                        onClick={() => {
+                          if (isMorphed) {
+                            st.updateObjectStamp(selection.layerId, selectedObject.id, { morph: undefined }, true);
+                            st.pushToast("Reset asset morph to flat");
+                          }
+                          st.setActiveMorphObjectId(null);
+                        }}
+                        title={isMorphed ? "Reset morph back to original flat asset" : "Hide center morph dot"}
+                      >
+                        {isMorphed ? "Reset" : "Hide"}
+                      </button>
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, marginBottom: curMode === "bend" ? 5 : 4 }}>
+                      <button
+                        type="button"
+                        className={`dc-chip ${curMode === "bend" ? "active" : ""}`}
+                        style={{ height: 22, fontSize: 10, justifyContent: "center" }}
+                        onClick={() => applyMorphMode("bend")}
+                        title="Curve the asset smoothly along its spine with tangential cross-sections"
+                      >
+                        Bend / Arch
+                      </button>
+                      <button
+                        type="button"
+                        className={`dc-chip ${curMode === "pull" ? "active" : ""}`}
+                        style={{ height: 22, fontSize: 10, justifyContent: "center" }}
+                        onClick={() => applyMorphMode("pull")}
+                        title="Keep outer edges anchored while smoothly pulling the interior like rubber"
+                      >
+                        Elastic Pull
+                      </button>
+                    </div>
+                    {curMode === "bend" && (
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, marginBottom: 4 }}>
+                        <span style={{ fontSize: 10, color: "var(--text-secondary)" }}>Bend Spine</span>
+                        <div style={{ display: "inline-flex", gap: 3 }}>
+                          <button
+                            type="button"
+                            className={`dc-chip ${curAxis === "x" ? "active" : ""}`}
+                            style={{ height: 20, fontSize: 9.5, padding: "0 6px" }}
+                            onClick={() => applyMorphAxis("x")}
+                          >
+                            Horizontal
+                          </button>
+                          <button
+                            type="button"
+                            className={`dc-chip ${curAxis === "y" ? "active" : ""}`}
+                            style={{ height: 20, fontSize: 9.5, padding: "0 6px" }}
+                            onClick={() => applyMorphAxis("y")}
+                          >
+                            Vertical
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    <div style={{ fontSize: 9.5, color: "var(--text-muted)", lineHeight: 1.35 }}>
+                      Drag the purple center dot on canvas{curMode === "bend" ? " · Shift locks centered arch" : ""} · Alt+Click dot to reset.
+                    </div>
+                  </div>
+                );
+              })()}
+              <div className="dc-field-row">
+                <span className="dc-field-label">Stack Order (Z: {selectedObject.zOrder})</span>
+                <div style={{ display: "inline-flex", gap: 3 }}>
+                  <button
+                    type="button"
+                    className="dc-chip"
+                    style={{ height: 21, fontSize: 9.5, padding: "0 5px" }}
+                    onClick={() => st.transformSelectedObject("back")}
+                    title="Send to Back on Layer"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    className="dc-chip"
+                    style={{ height: 21, fontSize: 9.5, padding: "0 5px" }}
+                    onClick={() => st.transformSelectedObject("stepBack")}
+                    title="Send Backward 1 Step"
+                  >
+                    -1
+                  </button>
+                  <button
+                    type="button"
+                    className="dc-chip"
+                    style={{ height: 21, fontSize: 9.5, padding: "0 5px" }}
+                    onClick={() => st.transformSelectedObject("stepFwd")}
+                    title="Bring Forward 1 Step"
+                  >
+                    +1
+                  </button>
+                  <button
+                    type="button"
+                    className="dc-chip"
+                    style={{ height: 21, fontSize: 9.5, padding: "0 5px" }}
+                    onClick={() => st.transformSelectedObject("front")}
+                    title="Bring to Front on Layer"
+                  >
+                    Front
+                  </button>
+                </div>
+              </div>
+              <div className="dc-field-row">
+                <span className="dc-field-label">Casts Shadow</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={selectedObject.castsShadow}
+                  className="dc-switch"
+                  onClick={() => st.transformSelectedObject("toggleShadow")}
+                />
+              </div>
+              <div className="dc-field-row">
+                <span className="dc-field-label">Lock Prop Position</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={Boolean(selectedObject.locked)}
+                  className="dc-switch"
+                  onClick={() => st.transformSelectedObject("toggleLock")}
+                />
+              </div>
+              {doc.mode !== "world" && doc.levels.length > 1 && (() => {
+                const srcLyr = doc.layers.find((l) => l.id === selection.layerId);
+                if (!srcLyr) return null;
+                return (
+                  <div className="dc-field-row">
+                    <span className="dc-field-label" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      <Layers size={11} />
+                      <span>Floor</span>
+                    </span>
+                    <select
+                      className="dc-select"
+                      value={srcLyr.levelId}
+                      onChange={(e) => st.moveObjectToLevel(selection.layerId, selection.id, e.target.value)}
+                    >
+                      {doc.levels.map((lv) => (
+                        <option key={lv.id} value={lv.id}>
+                          {lv.shortCode} — {lv.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })()}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, marginBottom: 8 }}>
+                <span style={{ fontSize: 11, color: "var(--text-secondary)" }}>Ink Blend</span>
+                <div style={{ display: "flex", gap: 4 }}>
+                  {(["normal", "multiply", "overlay"] as const).map((bm) => {
+                    const active = (selectedObject.blendMode ?? "normal") === bm;
+                    return (
+                      <button
+                        key={bm}
+                        type="button"
+                        className="dc-chip"
+                        aria-pressed={active}
+                        style={{
+                          height: 22,
+                          fontSize: 10,
+                          textTransform: "capitalize",
+                          borderColor: active ? "var(--accent-gold)" : undefined,
+                          color: active ? "#F8FAFC" : undefined,
+                          background: active ? "rgba(229, 169, 60, 0.22)" : undefined,
+                        }}
+                        onClick={() =>
+                          st.updateObjectStamp(selection.layerId, selection.id, { blendMode: bm }, true)
+                        }
+                      >
+                        {bm}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
               <div style={{ marginBottom: 8 }}>
                 <ColorStudioPanel
                   recolor={selectedObject.recolor}
@@ -2420,6 +3364,45 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                     st.updateLight(selection.layerId, selection.id, { colorHex: e.target.value })
                   }
                 />
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 3, marginBottom: 4 }}>
+                {TACTICAL_LIGHT_PRESETS.map((lp) => (
+                  <button
+                    key={lp.id}
+                    type="button"
+                    className="dc-chip"
+                    style={{ justifyContent: "flex-start", gap: 4, height: 22, fontSize: 9.5, padding: "0 5px" }}
+                    title={`${lp.label}: ${lp.radiusCells}sq · ${lp.coneAngleDeg}°${lp.flicker ? " · Flicker" : ""}`}
+                    onClick={() =>
+                      st.updateLight(
+                        selection.layerId,
+                        selection.id,
+                        {
+                          colorHex: lp.colorHex,
+                          radiusCells: lp.radiusCells,
+                          intensity: lp.intensity,
+                          coneAngleDeg: lp.coneAngleDeg,
+                          castShadows: lp.castShadows,
+                          flicker: lp.flicker,
+                        },
+                        true,
+                      )
+                    }
+                  >
+                    <span
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: "50%",
+                        background: lp.colorHex,
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {lp.shortLabel}
+                    </span>
+                  </button>
+                ))}
               </div>
               <div style={{ display: "flex", gap: 6, marginBottom: 4 }}>
                 {LIGHT_SWATCHES.map((sw) => (
@@ -2610,23 +3593,57 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
               mode="edit"
               name={selectedScatter.name}
               assetIds={selectedScatter.assetIds}
+              layoutMode={selectedScatter.layoutMode ?? "organic"}
+              roomArchetypeId={selectedScatter.roomArchetypeId ?? null}
+              roomPersonality={selectedScatter.roomPersonality ?? "auto"}
+              colorPaletteId={selectedScatter.colorPaletteId ?? "auto"}
               minSpacingCells={selectedScatter.minSpacingCells}
               minScale={selectedScatter.minScale}
               maxScale={selectedScatter.maxScale}
               avoidWalls={selectedScatter.avoidWalls}
               avoidPaths={selectedScatter.avoidPaths}
+              avoidWater={selectedScatter.avoidWater !== false}
+              avoidObjects={selectedScatter.avoidObjects !== false}
+              orderliness={selectedScatter.orderliness ?? 0.78}
+              clutterDensity={selectedScatter.clutterDensity ?? 0.55}
+              respectDoorsAndWindows={selectedScatter.respectDoorsAndWindows !== false}
+              pairSeating={selectedScatter.pairSeating !== false}
+              dressSurfaces={selectedScatter.dressSurfaces !== false}
+              placements={selectedScatter.placements}
+              sourceWallId={selectedScatter.sourceWallId}
               placedCount={selectedScatter.placements.length}
               seed={selectedScatter.seed}
               onChangeName={(name) =>
                 st.updateScatterZone(selection.layerId, selection.id, { name }, false, false)
               }
-              onChangeAssets={(nextIds, presetLabel) =>
+              onChangeAssets={(nextIds, presetLabel, extra) =>
                 st.updateScatterZone(
                   selection.layerId,
                   selection.id,
                   {
                     assetIds: nextIds,
                     ...(presetLabel ? { name: presetLabel } : {}),
+                    ...(extra?.layoutMode ? { layoutMode: extra.layoutMode } : {}),
+                    ...(extra?.roomArchetypeId !== undefined
+                      ? { roomArchetypeId: extra.roomArchetypeId ?? undefined }
+                      : {}),
+                    ...(extra?.roomPersonality !== undefined
+                      ? { roomPersonality: extra.roomPersonality }
+                      : {}),
+                    ...(extra?.colorPaletteId !== undefined
+                      ? { colorPaletteId: extra.colorPaletteId }
+                      : {}),
+                    ...(extra?.minSpacingCells !== undefined
+                      ? { minSpacingCells: extra.minSpacingCells }
+                      : {}),
+                    ...(extra?.minScale !== undefined ? { minScale: extra.minScale } : {}),
+                    ...(extra?.maxScale !== undefined ? { maxScale: extra.maxScale } : {}),
+                    ...(extra?.orderliness !== undefined
+                      ? { orderliness: extra.orderliness }
+                      : {}),
+                    ...(extra?.clutterDensity !== undefined
+                      ? { clutterDensity: extra.clutterDensity }
+                      : {}),
                   },
                   true,
                   true,
@@ -2635,10 +3652,24 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
               onChangeSettings={(partial) =>
                 st.updateScatterZone(selection.layerId, selection.id, partial, true, true)
               }
+              onPlacementOverrideChanged={() =>
+                st.updateScatterZone(selection.layerId, selection.id, {}, true, false)
+              }
               onReseed={() => {
                 st.reseedScatterZone(selection.layerId, selection.id);
                 st.pushToast("Re-seeded Smart Scatter Zone", "success");
               }}
+              onReseedAllFloor={() => st.reseedAllRoomsOnFloor()}
+              onAddMatchingLights={() =>
+                st.addLightsForScatterZone(selection.layerId, selection.id)
+              }
+              onResyncWalls={() =>
+                st.resyncScatterZoneToRoom(selection.layerId, selection.id)
+              }
+              onBakeToObjects={() =>
+                st.bakeScatterZoneToObjects(selection.layerId, selection.id)
+              }
+              onDuplicate={() => st.duplicateSelection(1.5, 1.5)}
               onDelete={() => st.deleteSelection()}
             />
           )}
@@ -2675,8 +3706,8 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                 <strong style={{ color: "var(--accent-gold)" }}>
                   {selectedWall.points.length} corners · {segCount} section{segCount === 1 ? "" : "s"}
                 </strong>{" "}
-                · Click any wall face or <strong>Shift+Drag / Double-Click +</strong> to curve 1 section ·{" "}
-                <strong>Drag +</strong> to add corner · <strong>Alt+Click</strong> dot to remove.
+                · <strong>Drag +</strong> or <strong>Right-click</strong> to add node / split ·{" "}
+                <strong>Shift+Drag / Double-Click +</strong> to curve · <strong>Alt+Click</strong> dot to remove.
               </div>
 
               {/* Per-Section Straight <-> Curved Editor Card */}
@@ -2857,7 +3888,31 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                   }
                 />
               </div>
-              <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 5, marginTop: 8 }}>
+                <button
+                  type="button"
+                  className="dc-btn"
+                  style={{ fontSize: 10, justifyContent: "center", height: 25 }}
+                  title="Copy this wall's texture, thickness, light-blocking & tint to every wall sharing its material on this floor"
+                  onClick={() =>
+                    st.applyWallStyleToMatchingOnFloor(selection.layerId, selection.id, false)
+                  }
+                >
+                  Apply to Matching
+                </button>
+                <button
+                  type="button"
+                  className="dc-btn"
+                  style={{ fontSize: 10, justifyContent: "center", height: 25 }}
+                  title="Copy this wall's texture, thickness, light-blocking & tint to ALL walls on this floor"
+                  onClick={() =>
+                    st.applyWallStyleToMatchingOnFloor(selection.layerId, selection.id, true)
+                  }
+                >
+                  Apply to All Floor Walls
+                </button>
+              </div>
+              <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
                 <button
                   type="button"
                   className="dc-btn"
@@ -2898,8 +3953,8 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                   {selectedPath.points.length} points · {Math.max(0, selectedPath.points.length - 1)} section
                   {selectedPath.points.length - 1 === 1 ? "" : "s"}
                 </strong>{" "}
-                · Click any span or <strong>Shift+Drag / Double-Click +</strong> to curve 1 section ·{" "}
-                <strong>Drag +</strong> to add point · <strong>Alt+Click</strong> dot to remove.
+                · <strong>Drag +</strong> or <strong>Right-click</strong> to add node / split ·{" "}
+                <strong>Shift+Drag / Double-Click +</strong> to curve · <strong>Alt+Click</strong> dot to remove.
               </div>
               <div style={{ marginBottom: 8 }}>
                 <SectionCurveEditorCard
@@ -3010,6 +4065,137 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                   }
                 />
               </div>
+              <div className="dc-field-row">
+                <span className="dc-field-label">Blocks Scatter Zones</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={selectedPath.blocksScatter}
+                  className="dc-switch"
+                  onClick={() =>
+                    st.updatePath(
+                      selection.layerId,
+                      selection.id,
+                      { blocksScatter: !selectedPath.blocksScatter },
+                      true,
+                    )
+                  }
+                />
+              </div>
+              {(() => {
+                const srcLyr = doc.layers.find((l) => l.id === selection.layerId);
+                if (!srcLyr) return null;
+                const srcPaths = srcLyr.paths ?? [];
+                const pathIdx = srcPaths.findIndex((p) => p.id === selection.id);
+                const pathLocked = Boolean(srcLyr.locked);
+                const sameFloorPathLayers = getMoveTargetLayers(doc, "paths", {
+                  levelId: srcLyr.levelId,
+                  currentLayerId: srcLyr.id,
+                  includeAllLevelsInWorld: true,
+                });
+                return (
+                  <>
+                    <div className="dc-field-row">
+                      <span className="dc-field-label" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        <Layers size={11} />
+                        <span>Layer</span>
+                      </span>
+                      <select
+                        className="dc-select"
+                        aria-label="Line Layer"
+                        disabled={pathLocked}
+                        value={srcLyr.id}
+                        onChange={(e) => {
+                          if (e.target.value === "__new__") {
+                            st.moveSelectedPathToNewLayer();
+                          } else {
+                            st.moveSelectionToLayer(e.target.value);
+                          }
+                        }}
+                      >
+                        {sameFloorPathLayers.map((l) => (
+                          <option key={l.id} value={l.id}>
+                            {l.name}
+                          </option>
+                        ))}
+                        <option value="__new__">+ New Lines Layer…</option>
+                      </select>
+                    </div>
+                    {srcPaths.length > 1 && pathIdx >= 0 && (
+                      <div className="dc-field-row">
+                        <span className="dc-field-label">
+                          Stack Order ({pathIdx + 1}/{srcPaths.length})
+                        </span>
+                        <div style={{ display: "inline-flex", gap: 3 }}>
+                          <button
+                            type="button"
+                            className="dc-chip"
+                            style={{ height: 21, fontSize: 9.5, padding: "0 5px" }}
+                            disabled={pathLocked || pathIdx <= 0}
+                            onClick={() => st.reorderSelectedPath("back")}
+                            title="Send to Back on Layer"
+                          >
+                            Back
+                          </button>
+                          <button
+                            type="button"
+                            className="dc-chip"
+                            style={{ height: 21, fontSize: 9.5, padding: "0 5px" }}
+                            disabled={pathLocked || pathIdx <= 0}
+                            onClick={() => st.reorderSelectedPath("stepBack")}
+                            title="Send Backward 1 Step"
+                          >
+                            -1
+                          </button>
+                          <button
+                            type="button"
+                            className="dc-chip"
+                            style={{ height: 21, fontSize: 9.5, padding: "0 5px" }}
+                            disabled={pathLocked || pathIdx >= srcPaths.length - 1}
+                            onClick={() => st.reorderSelectedPath("stepFwd")}
+                            title="Bring Forward 1 Step"
+                          >
+                            +1
+                          </button>
+                          <button
+                            type="button"
+                            className="dc-chip"
+                            style={{ height: 21, fontSize: 9.5, padding: "0 5px" }}
+                            disabled={pathLocked || pathIdx >= srcPaths.length - 1}
+                            onClick={() => st.reorderSelectedPath("front")}
+                            title="Bring to Front on Layer"
+                          >
+                            Front
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {doc.mode !== "world" && doc.levels.length > 1 && (
+                      <div className="dc-field-row">
+                        <span className="dc-field-label" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                          <Layers size={11} />
+                          <span>Floor</span>
+                        </span>
+                        <select
+                          className="dc-select"
+                          aria-label="Line Floor"
+                          disabled={pathLocked}
+                          value={srcLyr.levelId}
+                          onChange={(e) =>
+                            st.movePathToLevel(selection.layerId, selection.id, e.target.value)
+                          }
+                        >
+                          {doc.levels.map((lv) => (
+                            <option key={lv.id} value={lv.id}>
+                              {lv.shortCode} — {lv.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
               <div style={{ marginTop: 6 }}>
                 <ColorStudioPanel
                   recolor={selectedPath.recolor ?? DEFAULT_RECOLOR}
@@ -3022,11 +4208,21 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                   }
                 />
               </div>
-              <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+              <div style={{ display: "flex", gap: 5, marginTop: 8 }}>
                 <button
                   type="button"
                   className="dc-btn"
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, fontSize: 10.5 }}
+                  title="Reverse start-to-end point direction (flips arrow/track/ramp direction)"
+                  onClick={() => st.reversePath(selection.layerId, selection.id)}
+                >
+                  <ArrowLeftRight size={11} />
+                  <span>Reverse</span>
+                </button>
+                <button
+                  type="button"
+                  className="dc-btn"
+                  style={{ flex: 1, fontSize: 10.5 }}
                   onClick={() => st.duplicateSelection(1.0, 1.0)}
                 >
                   Duplicate
@@ -3034,10 +4230,10 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                 <button
                   type="button"
                   className="dc-btn"
-                  style={{ flex: 1, color: "#fca5a5", borderColor: "rgba(239, 68, 68, 0.45)" }}
+                  style={{ flex: 1, fontSize: 10.5, color: "#fca5a5", borderColor: "rgba(239, 68, 68, 0.45)" }}
                   onClick={() => st.deleteSelection()}
                 >
-                  Delete Line
+                  Delete
                 </button>
               </div>
             </div>
@@ -3070,6 +4266,32 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                 />
               </div>
               <div className="dc-field-row">
+                <span className="dc-field-label">Portal Type</span>
+                <div style={{ display: "inline-flex", gap: 3 }}>
+                  {(["door", "gate", "window", "hatch"] as PortalNode["kind"][]).map((pk) => (
+                    <button
+                      key={pk}
+                      type="button"
+                      className={`dc-chip ${selectedPortal.kind === pk ? "active" : ""}`}
+                      style={{ height: 21, fontSize: 9.5, padding: "0 5px", textTransform: "capitalize" }}
+                      onClick={() =>
+                        st.updatePortal(
+                          selection.layerId,
+                          selection.id,
+                          {
+                            kind: pk,
+                            ...(pk === "window" ? { blocksLightWhenClosed: false } : {}),
+                          },
+                          true,
+                        )
+                      }
+                    >
+                      {pk}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="dc-field-row">
                 <span className="dc-field-label">Door Closed</span>
                 <button
                   type="button"
@@ -3079,6 +4301,81 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                   onClick={() => st.togglePortalClosed(selection.layerId, selection.id)}
                 />
               </div>
+              <div className="dc-field-row">
+                <span className="dc-field-label">Locked (VTT)</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={selectedPortal.locked}
+                  className="dc-switch"
+                  onClick={() =>
+                    st.updatePortal(
+                      selection.layerId,
+                      selection.id,
+                      { locked: !selectedPortal.locked },
+                      true,
+                    )
+                  }
+                />
+              </div>
+              {(() => {
+                const linkedWallExists = Boolean(
+                  selectedPortal.wallId &&
+                    doc.layers.some(
+                      (l) =>
+                        l.kind === "walls" &&
+                        l.walls?.some((w) => w.id === selectedPortal.wallId),
+                    ),
+                );
+                return (
+                  <div className="dc-field-row">
+                    <span className="dc-field-label" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      <span>Wall Link</span>
+                      <span
+                        style={{
+                          fontSize: 9.5,
+                          color: linkedWallExists ? "#38BDF8" : "var(--text-muted)",
+                        }}
+                      >
+                        {linkedWallExists ? "· Attached" : "· Freestanding"}
+                      </span>
+                    </span>
+                    <div style={{ display: "inline-flex", gap: 4 }}>
+                      {linkedWallExists ? (
+                        <button
+                          type="button"
+                          className="dc-chip"
+                          style={{ height: 21, fontSize: 9.5, padding: "0 6px" }}
+                          onClick={() => {
+                            st.updatePortal(
+                              selection.layerId,
+                              selection.id,
+                              { wallId: undefined },
+                              true,
+                            );
+                            st.pushToast("Detached door / window from wall");
+                          }}
+                          title="Detach from host wall so moving the wall won't move this door/window"
+                        >
+                          Detach
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="dc-chip active"
+                          style={{ height: 21, fontSize: 9.5, padding: "0 6px" }}
+                          onClick={() =>
+                            st.snapPortalToNearestWall(selection.layerId, selection.id)
+                          }
+                          title="Snap flush onto the nearest wall on this floor and link it"
+                        >
+                          Snap to Wall
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
               {selectedPortal.kind !== "window" && selectedPortal.kind !== "gate" && (
                 <>
                   <div className="dc-field-row">
@@ -3158,84 +4455,32 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                   }
                 />
               </div>
-              <button
-                type="button"
-                className="dc-btn"
-                style={{ width: "100%", color: "#fca5a5", borderColor: "rgba(239, 68, 68, 0.45)" }}
-                onClick={() => st.deleteSelection()}
-              >
-                Delete Door / Window
-              </button>
+              <div style={{ display: "flex", gap: 6 }}>
+                <button
+                  type="button"
+                  className="dc-btn"
+                  style={{ flex: 1 }}
+                  onClick={() => st.duplicateSelection(0.8, 0.8)}
+                >
+                  <Copy size={12} />
+                  <span>Duplicate</span>
+                </button>
+                <button
+                  type="button"
+                  className="dc-btn"
+                  style={{ flex: 1, color: "#fca5a5", borderColor: "rgba(239, 68, 68, 0.45)" }}
+                  onClick={() => st.deleteSelection()}
+                >
+                  <Trash2 size={12} />
+                  <span>Delete</span>
+                </button>
+              </div>
             </div>
           )}
 
           {/* Selected DM-Only Secret Note Inspector */}
           {selectedDmNote && selection && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <div className="dc-field-row" style={{ marginBottom: 0 }}>
-                <span className="dc-field-label">Badge</span>
-                <select
-                  className="dc-select"
-                  value={selectedDmNote.badge}
-                  onChange={(e) =>
-                    st.updateDmNote(
-                      selection.layerId,
-                      selection.id,
-                      { badge: e.target.value as typeof selectedDmNote.badge },
-                      true,
-                    )
-                  }
-                >
-                  {(["NOTE", "TRAP", "SECRET", "AMBUSH", "HAZARD", "TREASURE"] as const).map((b) => (
-                    <option key={b} value={b}>
-                      {b}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <div className="dc-field-label" style={{ marginBottom: 4 }}>Title</div>
-                <input
-                  type="text"
-                  className="dc-input"
-                  style={{ width: "100%" }}
-                  value={selectedDmNote.title}
-                  onChange={(e) =>
-                    st.updateDmNote(selection.layerId, selection.id, { title: e.target.value })
-                  }
-                />
-              </div>
-              <div>
-                <div className="dc-field-label" style={{ marginBottom: 4 }}>DM Secret Body</div>
-                <textarea
-                  className="dc-input"
-                  rows={4}
-                  style={{ width: "100%", height: "auto", padding: "6px 8px", resize: "vertical" }}
-                  value={selectedDmNote.body}
-                  onChange={(e) =>
-                    st.updateDmNote(selection.layerId, selection.id, { body: e.target.value })
-                  }
-                />
-              </div>
-              <div className="dc-field-row" style={{ marginBottom: 0 }}>
-                <span className="dc-field-label">Pin Accent Color</span>
-                <input
-                  type="color"
-                  value={selectedDmNote.colorHex}
-                  onChange={(e) =>
-                    st.updateDmNote(selection.layerId, selection.id, { colorHex: e.target.value })
-                  }
-                />
-              </div>
-              <button
-                type="button"
-                className="dc-btn"
-                style={{ width: "100%", color: "#fca5a5", borderColor: "rgba(239, 68, 68, 0.45)" }}
-                onClick={() => st.deleteSelection()}
-              >
-                Delete DM Note
-              </button>
-            </div>
+            <DmNoteSelectedInspector layerId={selection.layerId} note={selectedDmNote} />
           )}
 
           {/* Selected Cave / Dungeon Entrance Opening Inspector */}
@@ -3453,6 +4698,52 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                 activeTool !== "dm_note" && <WorldStudioPanel />}
               {activeTool === "cave" && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {/* 1–5 Cave & Dungeon Mode Switcher (synced with top bar & 1-5 hotkeys) */}
+                  <div>
+                    <div
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 700,
+                        letterSpacing: "0.06em",
+                        textTransform: "uppercase",
+                        color: "var(--accent-gold)",
+                        marginBottom: 5,
+                      }}
+                    >
+                      Sculpt Mode (1–5)
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 3 }}>
+                      {(
+                        [
+                          { id: "cave_brush" as CaveDrawMode, label: "Brush", key: "1" },
+                          { id: "dungeon_rect" as CaveDrawMode, label: "Room", key: "2" },
+                          { id: "dungeon_poly" as CaveDrawMode, label: "Poly", key: "3" },
+                          { id: "entrance" as CaveDrawMode, label: "Entry", key: "4" },
+                          { id: "erase" as CaveDrawMode, label: "Erase", key: "5" },
+                        ]
+                      ).map((cm) => (
+                        <button
+                          key={cm.id}
+                          type="button"
+                          className={`dc-chip ${caveDrawMode === cm.id ? "active" : ""}`}
+                          style={{
+                            justifyContent: "center",
+                            height: 23,
+                            fontSize: 9.5,
+                            padding: "0 3px",
+                            borderColor:
+                              caveDrawMode === cm.id && cm.id === "erase"
+                                ? "rgba(248, 113, 113, 0.8)"
+                                : undefined,
+                          }}
+                          title={`${cm.label} (Key ${cm.key})`}
+                          onClick={() => st.setBrushParams({ caveDrawMode: cm.id })}
+                        >
+                          {cm.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   {/* 8 One-Click Cave & Dungeon Theme Presets */}
                   <div>
                     <div
@@ -3863,13 +5154,18 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                         {activeFloorCaveLayer.caveSystem.entrances.map((ent) => (
                           <div
                             key={ent.id}
-                            onClick={() =>
+                            onClick={() => {
                               st.setSelection({
                                 kind: "cave_entrance",
                                 layerId: activeFloorCaveLayer.id,
                                 id: ent.id,
-                              })
-                            }
+                              });
+                              window.dispatchEvent(
+                                new CustomEvent("dc-pan-to-cell", {
+                                  detail: { x: ent.x, y: ent.y, minZoomPct: 90 },
+                                }),
+                              );
+                            }}
                             style={{
                               display: "flex",
                               alignItems: "center",
@@ -3944,21 +5240,43 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                         >
                           Bake to Editable Walls &amp; Terrain
                         </button>
-                        <button
-                          type="button"
-                          className="dc-btn"
-                          style={{
-                            width: "100%",
-                            height: 26,
-                            fontSize: 10.5,
-                            justifyContent: "center",
-                            color: "#fca5a5",
-                            borderColor: "rgba(239, 68, 68, 0.4)",
-                          }}
-                          onClick={() => st.clearCaveLayer()}
-                        >
-                          Clear Cave Layer ({activeFloorCaveLayer.caveSystem.operations.length} strokes)
-                        </button>
+                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+                          <button
+                            type="button"
+                            className="dc-btn"
+                            style={{ height: 26, fontSize: 10.5, justifyContent: "center", gap: 4 }}
+                            title="Undo the most recent cave brush/room stroke"
+                            onClick={() => st.undoLastCaveOperation()}
+                          >
+                            <Undo2 size={11} />
+                            <span>Undo Stroke</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="dc-btn"
+                            style={{
+                              height: 26,
+                              fontSize: 10.5,
+                              justifyContent: "center",
+                              color: "#fca5a5",
+                              borderColor: "rgba(239, 68, 68, 0.4)",
+                            }}
+                            onClick={() => {
+                              const opCount = activeFloorCaveLayer.caveSystem?.operations.length ?? 0;
+                              if (opCount === 0) return;
+                              requestConfirm({
+                                title: "Clear cave carving layer?",
+                                message: `Remove all ${opCount} cave operation${opCount === 1 ? "" : "s"} from "${activeFloorCaveLayer.name}"?`,
+                                hint: "You can undo this with Ctrl+Z.",
+                                confirmLabel: "Clear Cave",
+                                tone: "warning",
+                                onConfirm: () => useDocumentStore.getState().clearCaveLayer(),
+                              });
+                            }}
+                          >
+                            Clear ({activeFloorCaveLayer.caveSystem.operations.length})
+                          </button>
+                        </div>
                       </div>
                     )}
                 </div>
@@ -3967,6 +5285,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
               {activeTool === "terrain" && (() => {
                 const targetTerrainLayer = findPreferredLayerForKind(doc, "terrain");
                 const targetStrokeCount = targetTerrainLayer?.terrainStrokes?.filter((s) => !s.erase).length ?? 0;
+                const targetTotalStrokeCount = targetTerrainLayer?.terrainStrokes?.length ?? 0;
                 const floorCode = activeLevel?.shortCode ?? "1F";
                 const usedOnFloor = summarizeUsedTerrains(doc, doc.activeLevelId);
                 const isErase = terrainMode === "erase";
@@ -4562,6 +5881,36 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, marginBottom: 4 }}>
                       <button
                         type="button"
+                        className={`dc-btn ${terrainEyedropper ? "dc-btn-primary" : ""}`}
+                        style={{
+                          height: 24,
+                          fontSize: 10,
+                          padding: "0 6px",
+                          justifyContent: "center",
+                          gap: 4,
+                          borderColor: terrainEyedropper ? "var(--accent-gold)" : undefined,
+                        }}
+                        title="Click any floor on the map to sample its texture, rotation, scale & slope shade (or Alt+Click anytime)"
+                        onClick={() => st.setBrushParams({ terrainEyedropper: !terrainEyedropper })}
+                      >
+                        <Pipette size={11} />
+                        <span>{terrainEyedropper ? "Sampling…" : "Sample Floor"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="dc-btn"
+                        style={{ height: 24, fontSize: 10, padding: "0 6px", justifyContent: "center", gap: 4 }}
+                        disabled={targetTotalStrokeCount === 0}
+                        title="Remove the most recent terrain stroke on the active terrain layer"
+                        onClick={() => st.undoLastTerrainStroke()}
+                      >
+                        <Undo2 size={11} />
+                        <span>Undo Stroke</span>
+                      </button>
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, marginBottom: 4 }}>
+                      <button
+                        type="button"
                         className="dc-btn"
                         style={{ height: 24, fontSize: 10, padding: "0 6px", justifyContent: "center" }}
                         title={`Re-skin all existing painted/filled rooms on ${targetTerrainLayer?.name ?? "active layer"} with ${activeTerrainName} (keeps exact room shapes!)`}
@@ -4631,12 +5980,28 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                         }}
                         title="Clear all painted & filled strokes from the active terrain layer (Ctrl+Z undoable)"
                         onClick={() => {
-                          const n = st.clearTerrainLayer();
-                          if (n > 0) {
-                            st.pushToast(`Cleared ${n} terrain stroke${n === 1 ? "" : "s"} from active layer`, "info");
-                          } else {
+                          if (targetTotalStrokeCount === 0) {
                             st.pushToast("Active terrain layer is already clear", "info");
+                            return;
                           }
+                          requestConfirm({
+                            title: `Clear terrain layer "${targetTerrainLayer?.name ?? "Terrain"}"?`,
+                            message: `Remove all ${targetTotalStrokeCount} terrain stroke${targetTotalStrokeCount === 1 ? "" : "s"} on this layer?`,
+                            hint: "You can undo this with Ctrl+Z.",
+                            confirmLabel: "Clear Layer",
+                            tone: "warning",
+                            onConfirm: () => {
+                              const n = useDocumentStore.getState().clearTerrainLayer();
+                              if (n > 0) {
+                                useDocumentStore
+                                  .getState()
+                                  .pushToast(
+                                    `Cleared ${n} terrain stroke${n === 1 ? "" : "s"} from active layer`,
+                                    "info",
+                                  );
+                              }
+                            },
+                          });
                         }}
                       >
                         Clear Layer
@@ -4692,9 +6057,9 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                         type="range"
                         className="dc-range"
                         style={{ width: 118 }}
-                        min={0.5}
+                        min={0.2}
                         max={8}
-                        step={0.25}
+                        step={0.1}
                         value={brushRadiusCells}
                         onChange={(e) => st.setBrushParams({ brushRadiusCells: Number(e.target.value) })}
                       />
@@ -5204,15 +6569,43 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                         >
                           <div
                             style={{
-                              fontSize: 9.5,
-                              fontWeight: 700,
-                              letterSpacing: "0.05em",
-                              textTransform: "uppercase",
-                              color: "var(--accent-gold)",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: 6,
                               marginBottom: 4,
                             }}
                           >
-                            Auto-Fill Floor · Last 3 Used
+                            <span
+                              style={{
+                                fontSize: 9.5,
+                                fontWeight: 700,
+                                letterSpacing: "0.05em",
+                                textTransform: "uppercase",
+                                color: "var(--accent-gold)",
+                              }}
+                            >
+                              Auto-Fill Floor · Last 3 Used
+                            </span>
+                            <button
+                              type="button"
+                              className="dc-btn dc-btn-ghost"
+                              style={{
+                                height: 19,
+                                fontSize: 9.5,
+                                padding: "0 5px",
+                                color: "#6EE7B7",
+                              }}
+                              title="Open the Auto-Floor (Floors & Terrain) tab in the Asset Vault"
+                              onClick={() => {
+                                st.setVaultDrawerOpen(true);
+                                const v = useVaultStore.getState();
+                                v.setActiveCategory("terrain");
+                                v.setActiveCategoryFacet(null);
+                              }}
+                            >
+                              Browse Vault
+                            </button>
                           </div>
                           <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                             {recentTerrainAssetIds.slice(0, 3).map((tid) => {
@@ -5286,14 +6679,14 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                         st.setBrushParams({ activeWallAssetId: id }),
                       )}
                       <div className="dc-field-row">
-                        <span className="dc-field-label">Thickness ({wallThicknessCells.toFixed(2)})</span>
+                        <span className="dc-field-label">Thickness ({wallThicknessCells.toFixed(2)} sq)</span>
                         <input
                           type="range"
                           className="dc-range"
                           style={{ width: 118 }}
-                          min={0.18}
-                          max={0.8}
-                          step={0.04}
+                          min={0.16}
+                          max={0.85}
+                          step={0.02}
                           value={wallThicknessCells}
                           onChange={(e) => st.setBrushParams({ wallThicknessCells: Number(e.target.value) })}
                         />
@@ -5365,19 +6758,51 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                 );
               })()}
 
-              {activeTool === "portal" && (
+              {activeTool === "portal" && (() => {
+                const inferredKind: PortalNode["kind"] =
+                  activePortalKind !== "auto"
+                    ? activePortalKind
+                    : activePortalAssetId.includes("window")
+                      ? "window"
+                      : activePortalAssetId.includes("gate")
+                        ? "gate"
+                        : activePortalAssetId.includes("hatch")
+                          ? "hatch"
+                          : "door";
+                return (
                 <>
                   {renderMaterialPicker("Inset Door / Window Style", portalAssets, activePortalAssetId, (id) =>
                     st.setBrushParams({ activePortalAssetId: id }),
                   )}
+                  <div className="dc-field-row">
+                    <span className="dc-field-label">Portal Type</span>
+                    <div style={{ display: "inline-flex", gap: 3 }}>
+                      {(["auto", "door", "gate", "window", "hatch"] as const).map((pk) => (
+                        <button
+                          key={pk}
+                          type="button"
+                          className={`dc-chip ${activePortalKind === pk ? "active" : ""}`}
+                          style={{ height: 20, fontSize: 9, padding: "0 4px", textTransform: "capitalize" }}
+                          onClick={() =>
+                            st.setBrushParams({
+                              activePortalKind: pk,
+                              ...(pk === "window" ? { activePortalBlocksLight: false } : {}),
+                            })
+                          }
+                        >
+                          {pk}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <div className="dc-field-row">
                     <span className="dc-field-label">Opening Width ({activePortalWidthCells.toFixed(1)} sq)</span>
                     <input
                       type="range"
                       className="dc-range"
                       style={{ width: 118 }}
-                      min={0.8}
-                      max={3.0}
+                      min={0.7}
+                      max={3.5}
                       step={0.1}
                       value={activePortalWidthCells}
                       onChange={(e) => st.setBrushParams({ activePortalWidthCells: Number(e.target.value) })}
@@ -5394,43 +6819,69 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                     />
                   </div>
                   <div className="dc-field-row">
-                    <span className="dc-field-label">Swing Direction (X)</span>
-                    <div style={{ display: "inline-flex", gap: 4 }}>
-                      <button
-                        type="button"
-                        className={`dc-chip ${!activePortalSwingInvert ? "active" : ""}`}
-                        onClick={() => st.setBrushParams({ activePortalSwingInvert: false })}
-                      >
-                        Inward
-                      </button>
-                      <button
-                        type="button"
-                        className={`dc-chip ${activePortalSwingInvert ? "active" : ""}`}
-                        onClick={() => st.setBrushParams({ activePortalSwingInvert: true })}
-                      >
-                        Outward
-                      </button>
-                    </div>
+                    <span className="dc-field-label">Locked Initially (VTT)</span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={activePortalLocked}
+                      className="dc-switch"
+                      onClick={() => st.setBrushParams({ activePortalLocked: !activePortalLocked })}
+                    />
                   </div>
                   <div className="dc-field-row">
-                    <span className="dc-field-label">Hinge Side (Y)</span>
-                    <div style={{ display: "inline-flex", gap: 4 }}>
-                      <button
-                        type="button"
-                        className={`dc-chip ${!activePortalHingeFlip ? "active" : ""}`}
-                        onClick={() => st.setBrushParams({ activePortalHingeFlip: false })}
-                      >
-                        Left
-                      </button>
-                      <button
-                        type="button"
-                        className={`dc-chip ${activePortalHingeFlip ? "active" : ""}`}
-                        onClick={() => st.setBrushParams({ activePortalHingeFlip: true })}
-                      >
-                        Right
-                      </button>
-                    </div>
+                    <span className="dc-field-label">Blocks Light When Closed</span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={activePortalBlocksLight}
+                      className="dc-switch"
+                      onClick={() =>
+                        st.setBrushParams({ activePortalBlocksLight: !activePortalBlocksLight })
+                      }
+                    />
                   </div>
+                  {inferredKind !== "window" && inferredKind !== "gate" && (
+                    <>
+                      <div className="dc-field-row">
+                        <span className="dc-field-label">Swing Direction (X)</span>
+                        <div style={{ display: "inline-flex", gap: 4 }}>
+                          <button
+                            type="button"
+                            className={`dc-chip ${!activePortalSwingInvert ? "active" : ""}`}
+                            onClick={() => st.setBrushParams({ activePortalSwingInvert: false })}
+                          >
+                            Inward
+                          </button>
+                          <button
+                            type="button"
+                            className={`dc-chip ${activePortalSwingInvert ? "active" : ""}`}
+                            onClick={() => st.setBrushParams({ activePortalSwingInvert: true })}
+                          >
+                            Outward
+                          </button>
+                        </div>
+                      </div>
+                      <div className="dc-field-row">
+                        <span className="dc-field-label">Hinge Side (Y)</span>
+                        <div style={{ display: "inline-flex", gap: 4 }}>
+                          <button
+                            type="button"
+                            className={`dc-chip ${!activePortalHingeFlip ? "active" : ""}`}
+                            onClick={() => st.setBrushParams({ activePortalHingeFlip: false })}
+                          >
+                            Left
+                          </button>
+                          <button
+                            type="button"
+                            className={`dc-chip ${activePortalHingeFlip ? "active" : ""}`}
+                            onClick={() => st.setBrushParams({ activePortalHingeFlip: true })}
+                          >
+                            Right
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
                   <div style={{ marginTop: 6, marginBottom: 8 }}>
                     <ColorStudioPanel
                       recolor={toolRecolors.portal}
@@ -5442,7 +6893,8 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                     />
                   </div>
                 </>
-              )}
+                );
+              })()}
 
               {activeTool === "path" && (
                 <>
@@ -5520,6 +6972,19 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                     </button>
                   </div>
                   <div className="dc-field-row">
+                    <span className="dc-field-label">Opacity ({Math.round(pathOpacity * 100)}%)</span>
+                    <input
+                      type="range"
+                      className="dc-range"
+                      style={{ width: 118 }}
+                      min={0.15}
+                      max={1}
+                      step={0.05}
+                      value={pathOpacity}
+                      onChange={(e) => st.setBrushParams({ pathOpacity: Number(e.target.value) })}
+                    />
+                  </div>
+                  <div className="dc-field-row">
                     <span className="dc-field-label">Taper Ends</span>
                     <button
                       type="button"
@@ -5527,6 +6992,26 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                       aria-checked={pathTaperEnds}
                       className="dc-switch"
                       onClick={() => st.setBrushParams({ pathTaperEnds: !pathTaperEnds })}
+                    />
+                  </div>
+                  <div className="dc-field-row">
+                    <span className="dc-field-label">Fade Ends</span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={pathFadeEnds}
+                      className="dc-switch"
+                      onClick={() => st.setBrushParams({ pathFadeEnds: !pathFadeEnds })}
+                    />
+                  </div>
+                  <div className="dc-field-row">
+                    <span className="dc-field-label">Blocks Scatter Zones</span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={pathBlocksScatter}
+                      className="dc-switch"
+                      onClick={() => st.setBrushParams({ pathBlocksScatter: !pathBlocksScatter })}
                     />
                   </div>
                   <div style={{ marginTop: 6, marginBottom: 8 }}>
@@ -5545,8 +7030,8 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
               {activeTool === "stamp" && (
                 <>
                   {doc.mode === "world" && (() => {
-                    const activeSym = selectedVaultAssetId
-                      ? vaultById.get(selectedVaultAssetId)
+                    const activeSym = activeStampOrSymbolId
+                      ? vaultById.get(activeStampOrSymbolId)
                       : undefined;
                     const symFamily =
                       activeSym?.category === "symbol"
@@ -5594,7 +7079,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                           >
                             World Symbol Smart Brush
                           </span>
-                          {symFamily && symFamily.variants.length > 1 && (
+                          {symFamily && symFamily.variants.length > 1 && !stampEraseMode && (
                             <button
                               type="button"
                               className="dc-btn dc-btn-ghost"
@@ -5602,13 +7087,115 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                               title="Pick another sibling illustration in this same species family"
                               onClick={() => {
                                 const next = pickNextWorldVariant(symFamily.variants, activeSym?.id);
-                                useVaultStore.getState().setSelectedAssetId(next.id);
+                                useVaultStore.getState().setActiveWorldSymbolAssetId(next.id);
                               }}
                             >
                               Cycle Variant
                             </button>
                           )}
                         </div>
+
+                        {/* Stamp vs. Sweep-Eraser Brush Mode Toggle */}
+                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+                          <button
+                            type="button"
+                            className={`dc-chip ${!stampEraseMode ? "active" : ""}`}
+                            style={{ justifyContent: "center", height: 24, fontSize: 10.5, gap: 4 }}
+                            onClick={() => st.setBrushParams({ stampEraseMode: false })}
+                          >
+                            <Stamp size={11} /> Place Symbols
+                          </button>
+                          <button
+                            type="button"
+                            className={`dc-chip ${stampEraseMode ? "active" : ""}`}
+                            style={{
+                              justifyContent: "center",
+                              height: 24,
+                              fontSize: 10.5,
+                              gap: 4,
+                              borderColor: stampEraseMode ? "rgba(244, 63, 94, 0.78)" : undefined,
+                              background: stampEraseMode ? "rgba(244, 63, 94, 0.2)" : undefined,
+                              color: stampEraseMode ? "#FDA4AF" : undefined,
+                            }}
+                            title="Drag over dense forests or ranges to sweep-erase matching symbols in one Undo step"
+                            onClick={() => st.setBrushParams({ stampEraseMode: true })}
+                          >
+                            <Eraser size={11} /> Sweep-Eraser
+                          </button>
+                        </div>
+
+                        {stampEraseMode ? (
+                          <div style={{ display: "flex", flexDirection: "column", gap: 6, paddingTop: 2 }}>
+                            <div style={{ fontSize: 10, color: "#FDA4AF", lineHeight: 1.35 }}>
+                              Drag across the map to sweep-erase matching world symbols inside the red brush ring.
+                            </div>
+                            <div className="dc-field-row" style={{ marginBottom: 0 }}>
+                              <span className="dc-field-label">
+                                Eraser Radius ({stampEraseRadiusCells.toFixed(1)} sq)
+                              </span>
+                              <input
+                                type="range"
+                                className="dc-range"
+                                style={{ width: 112 }}
+                                min={0.4}
+                                max={8}
+                                step={0.2}
+                                value={stampEraseRadiusCells}
+                                onChange={(e) =>
+                                  st.setBrushParams({ stampEraseRadiusCells: Number(e.target.value) })
+                                }
+                              />
+                            </div>
+                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+                              {(
+                                [
+                                  { id: "all" as const, label: "All Symbols" },
+                                  { id: "same_asset" as const, label: "Same Asset" },
+                                  { id: "trees" as const, label: "Trees & Flora" },
+                                  { id: "mountains" as const, label: "Mountains" },
+                                ]
+                              ).map((flt) => (
+                                <button
+                                  key={flt.id}
+                                  type="button"
+                                  className={`dc-chip ${stampEraseFilter === flt.id ? "active" : ""}`}
+                                  style={{ justifyContent: "center", height: 22, fontSize: 10 }}
+                                  onClick={() => st.setBrushParams({ stampEraseFilter: flt.id })}
+                                >
+                                  {flt.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            {/* Quick World Target Layer Band */}
+                            <div>
+                              <div style={{ fontSize: 9.5, color: "var(--text-muted)", marginBottom: 3 }}>
+                                TARGET SYMBOL LAYER
+                              </div>
+                              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 3 }}>
+                                {(
+                                  [
+                                    { id: "active" as const, label: "Active", tip: "Place onto whichever symbol layer is selected above" },
+                                    { id: "underlay" as const, label: "Underlay", tip: "Sea monsters, whirlpools & reefs beneath coasts and ships" },
+                                    { id: "main" as const, label: "Main", tip: "Mountains, forests, cities & landmarks on terrain" },
+                                    { id: "overhead" as const, label: "Overhead", tip: "Clouds, mist wisps & flying landmarks — renders above mountains & fog" },
+                                  ]
+                                ).map((b) => (
+                                  <button
+                                    key={b.id}
+                                    type="button"
+                                    title={b.tip}
+                                    className={`dc-chip ${worldSymbolTargetBand === b.id ? "active" : ""}`}
+                                    style={{ justifyContent: "center", height: 21, fontSize: 9.5, padding: "0 3px" }}
+                                    onClick={() => st.setBrushParams({ worldSymbolTargetBand: b.id })}
+                                  >
+                                    {b.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
 
                         {symFamily && (
                           <div
@@ -5696,7 +7283,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                             checked={worldSymbolSampleBiome}
                             onChange={(e) => st.setBrushParams({ worldSymbolSampleBiome: e.target.checked })}
                           />
-                          Auto-sample ground biome (`sample_color`)
+                          Auto-tint paintable symbols from ground
                         </label>
                         <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-primary)", cursor: "pointer" }}>
                           <input
@@ -5706,10 +7293,164 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                           />
                           Species-locked Multi-Variant Paint-In
                         </label>
+                        <div
+                          style={{
+                            marginTop: 2,
+                            paddingTop: 6,
+                            borderTop: "1px solid rgba(255,255,255,0.08)",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 5,
+                          }}
+                        >
+                          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-primary)", cursor: "pointer" }}>
+                            <input
+                              type="checkbox"
+                              checked={worldSymbolAutoWash}
+                              onChange={(e) => st.setBrushParams({ worldSymbolAutoWash: e.target.checked })}
+                            />
+                            Auto Ground Wash
+                          </label>
+                          {worldSymbolAutoWash && (
+                            <div style={{ display: "flex", flexDirection: "column", gap: 4, paddingLeft: 18 }}>
+                              <div className="dc-field-row" style={{ marginBottom: 0 }}>
+                                <span className="dc-field-label">
+                                  Wash Opacity ({Math.round(worldSymbolWashOpacity * 100)}%)
+                                </span>
+                                <input
+                                  type="range"
+                                  className="dc-range"
+                                  style={{ width: 96 }}
+                                  min={0.15}
+                                  max={0.65}
+                                  step={0.02}
+                                  value={worldSymbolWashOpacity}
+                                  onChange={(e) =>
+                                    st.setBrushParams({ worldSymbolWashOpacity: Number(e.target.value) })
+                                  }
+                                />
+                              </div>
+                              <div className="dc-field-row" style={{ marginBottom: 0 }}>
+                                <span className="dc-field-label">
+                                  Wash Radius ({worldSymbolWashRadiusMult.toFixed(1)}×)
+                                </span>
+                                <input
+                                  type="range"
+                                  className="dc-range"
+                                  style={{ width: 96 }}
+                                  min={1.0}
+                                  max={2.8}
+                                  step={0.1}
+                                  value={worldSymbolWashRadiusMult}
+                                  onChange={(e) =>
+                                    st.setBrushParams({ worldSymbolWashRadiusMult: Number(e.target.value) })
+                                  }
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                          </>
+                        )}
                       </div>
                     );
                   })()}
 
+                  {/* Battlemap Place Props vs Prop Sweep-Eraser Card */}
+                  {doc.mode !== "world" && (
+                    <div
+                      style={{
+                        marginBottom: 10,
+                        padding: 8,
+                        borderRadius: 7,
+                        background: stampEraseMode
+                          ? "rgba(244, 63, 94, 0.08)"
+                          : "rgba(229, 169, 60, 0.07)",
+                        border: `1px solid ${
+                          stampEraseMode
+                            ? "rgba(244, 63, 94, 0.35)"
+                            : "rgba(229, 169, 60, 0.25)"
+                        }`,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 6,
+                      }}
+                    >
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+                        <button
+                          type="button"
+                          className={`dc-chip ${!stampEraseMode ? "active" : ""}`}
+                          style={{ justifyContent: "center", height: 24, fontSize: 10.5, gap: 4 }}
+                          onClick={() => st.setBrushParams({ stampEraseMode: false })}
+                        >
+                          <Stamp size={11} /> Place Props
+                        </button>
+                        <button
+                          type="button"
+                          className={`dc-chip ${stampEraseMode ? "active" : ""}`}
+                          style={{
+                            justifyContent: "center",
+                            height: 24,
+                            fontSize: 10.5,
+                            gap: 4,
+                            borderColor: stampEraseMode ? "rgba(244, 63, 94, 0.78)" : undefined,
+                            background: stampEraseMode ? "rgba(244, 63, 94, 0.2)" : undefined,
+                            color: stampEraseMode ? "#FDA4AF" : undefined,
+                          }}
+                          title="Drag over clutter, trees, or barrels to sweep-erase unlocked props in one Undo step"
+                          onClick={() => st.setBrushParams({ stampEraseMode: true })}
+                        >
+                          <Eraser size={11} /> Sweep-Eraser
+                        </button>
+                      </div>
+                      {stampEraseMode && (
+                        <>
+                          <div style={{ fontSize: 10, color: "#FDA4AF", lineHeight: 1.35 }}>
+                            Drag across props on this floor to sweep-erase inside the red brush ring.
+                          </div>
+                          <div className="dc-field-row" style={{ marginBottom: 0 }}>
+                            <span className="dc-field-label">
+                              Eraser Radius ({stampEraseRadiusCells.toFixed(1)} sq)
+                            </span>
+                            <input
+                              type="range"
+                              className="dc-range"
+                              style={{ width: 112 }}
+                              min={0.4}
+                              max={8}
+                              step={0.2}
+                              value={stampEraseRadiusCells}
+                              onChange={(e) =>
+                                st.setBrushParams({ stampEraseRadiusCells: Number(e.target.value) })
+                              }
+                            />
+                          </div>
+                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4 }}>
+                            {(
+                              [
+                                { id: "all" as const, label: "All Props" },
+                                { id: "same_asset" as const, label: "Same Asset" },
+                                { id: "active_layer" as const, label: "Active Layer" },
+                              ]
+                            ).map((flt) => (
+                              <button
+                                key={flt.id}
+                                type="button"
+                                className={`dc-chip ${stampEraseFilter === flt.id ? "active" : ""}`}
+                                style={{ justifyContent: "center", height: 22, fontSize: 9.5, padding: "0 4px" }}
+                                onClick={() => st.setBrushParams({ stampEraseFilter: flt.id })}
+                              >
+                                {flt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {!stampEraseMode && (
+                  <>
                   {/* Same-Layer Placement Stacking Order (Above / Below) */}
                   <div style={{ marginBottom: 8 }}>
                     <div
@@ -5756,10 +7497,112 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                       className="dc-range"
                       style={{ width: 120 }}
                       min={0.15}
-                      max={3}
+                      max={doc.mode === "world" ? 8 : 4}
                       step={0.05}
                       value={stampScale}
                       onChange={(e) => st.setBrushParams({ stampScale: Number(e.target.value) })}
+                    />
+                  </div>
+                  <div className="dc-field-row">
+                    <span className="dc-field-label">
+                      Rotation ({Math.round((((stampRotationRad * 180) / Math.PI) % 360 + 360) % 360)}°)
+                    </span>
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      <input
+                        type="range"
+                        className="dc-range"
+                        style={{ width: 92 }}
+                        min={0}
+                        max={355}
+                        step={5}
+                        value={Math.round((((stampRotationRad * 180) / Math.PI) % 360 + 360) % 360)}
+                        onChange={(e) =>
+                          st.setBrushParams({
+                            stampRotationRad: (Number(e.target.value) * Math.PI) / 180,
+                          })
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="dc-chip"
+                        style={{ height: 20, fontSize: 9.5, padding: "0 5px" }}
+                        title="Reset pre-stamp rotation to 0°"
+                        onClick={() => st.setBrushParams({ stampRotationRad: 0 })}
+                      >
+                        0°
+                      </button>
+                    </div>
+                  </div>
+                  <div className="dc-field-row">
+                    <span className="dc-field-label">Pre-Stamp Mirror</span>
+                    <div style={{ display: "inline-flex", gap: 4 }}>
+                      <button
+                        type="button"
+                        className={`dc-chip ${stampFlipX ? "active" : ""}`}
+                        style={{ height: 22, fontSize: 10, gap: 4 }}
+                        onClick={() => st.setBrushParams({ stampFlipX: !stampFlipX })}
+                        title="Flip next stamped prop horizontally (X)"
+                      >
+                        <FlipHorizontal2 size={11} />
+                        <span>Flip H</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`dc-chip ${stampFlipY ? "active" : ""}`}
+                        style={{ height: 22, fontSize: 10, gap: 4 }}
+                        onClick={() => st.setBrushParams({ stampFlipY: !stampFlipY })}
+                        title="Flip next stamped prop vertically"
+                      >
+                        <FlipVertical2 size={11} />
+                        <span>Flip V</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Pre-Stamp Ink Blend, Opacity & Drop Shadow */}
+                  <div className="dc-field-row">
+                    <span className="dc-field-label">Ink Blend</span>
+                    <div style={{ display: "flex", gap: 3 }}>
+                      {(
+                        [
+                          { id: "normal" as const, label: "Normal" },
+                          { id: "multiply" as const, label: "Multiply" },
+                          { id: "overlay" as const, label: "Overlay" },
+                        ]
+                      ).map((bm) => (
+                        <button
+                          key={bm.id}
+                          type="button"
+                          className={`dc-chip ${stampBlendMode === bm.id ? "active" : ""}`}
+                          style={{ height: 22, fontSize: 10, padding: "0 6px" }}
+                          onClick={() => st.setBrushParams({ stampBlendMode: bm.id })}
+                        >
+                          {bm.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="dc-field-row">
+                    <span className="dc-field-label">Stamp Opacity ({Math.round(stampOpacity * 100)}%)</span>
+                    <input
+                      type="range"
+                      className="dc-range"
+                      style={{ width: 112 }}
+                      min={0.1}
+                      max={1}
+                      step={0.05}
+                      value={stampOpacity}
+                      onChange={(e) => st.setBrushParams({ stampOpacity: Number(e.target.value) })}
+                    />
+                  </div>
+                  <div className="dc-field-row">
+                    <span className="dc-field-label">Casts Shadow</span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={stampCastsShadow}
+                      className="dc-switch"
+                      onClick={() => st.setBrushParams({ stampCastsShadow: !stampCastsShadow })}
                     />
                   </div>
 
@@ -5926,13 +7769,15 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                   <div style={{ marginTop: 6, marginBottom: 8 }}>
                     <ColorStudioPanel
                       recolor={activeRecolor}
-                      asset={selectedVaultAssetId ? vaultById.get(selectedVaultAssetId) : undefined}
+                      asset={activeStampOrSymbolId ? vaultById.get(activeStampOrSymbolId) : undefined}
                       eyedropperTarget="stamp"
                       title="Asset Color & Shader"
                       compact
                       onChange={(next) => st.setActiveRecolor(next)}
                     />
                   </div>
+                  </>
+                  )}
                 </>
               )}
 
@@ -5949,27 +7794,82 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                       marginBottom: 8,
                     }}
                   >
-                    Pick props or a preset below, then click corners on the map to draw a{" "}
-                    <strong style={{ color: "var(--accent-gold)" }}>Smart Scatter Zone</strong>{" "}
-                    (double-click or Enter to populate).
+                    {scatterDrawMode === "room_fill" ? (
+                      <>
+                        Pick a Room Archetype or custom props, then{" "}
+                        <strong style={{ color: "var(--accent-gold)" }}>click inside any walled room</strong>{" "}
+                        to auto-furnish it (walls, doors &amp; windows respected automatically).
+                      </>
+                    ) : (
+                      <>
+                        Pick props or a preset below, then click corners on the map to draw a{" "}
+                        <strong style={{ color: "var(--accent-gold)" }}>Smart Scatter Zone</strong>{" "}
+                        (double-click or Enter to populate).
+                      </>
+                    )}
                   </div>
                   <ScatterZonePanel
                     mode="tool"
                     name={scatterPresetName}
                     assetIds={scatterAssetIds}
+                    drawMode={scatterDrawMode}
+                    layoutMode={scatterLayoutMode}
+                    roomArchetypeId={scatterArchetypeId}
+                    roomPersonality={scatterRoomPersonality}
+                    colorPaletteId={scatterColorPaletteId}
                     minSpacingCells={scatterMinSpacing}
                     minScale={scatterMinScale}
                     maxScale={scatterMaxScale}
                     avoidWalls={scatterAvoidWalls}
                     avoidPaths={scatterAvoidPaths}
-                    onChangeAssets={(nextIds, presetLabel) =>
+                    avoidWater={scatterAvoidWater}
+                    avoidObjects={scatterAvoidObjects}
+                    orderliness={scatterOrderliness}
+                    clutterDensity={scatterClutterDensity}
+                    respectDoorsAndWindows={scatterRespectDoorsAndWindows}
+                    pairSeating={scatterPairSeating}
+                    dressSurfaces={scatterDressSurfaces}
+                    onChangeDrawMode={(nextMode) =>
+                      st.setBrushParams({ scatterDrawMode: nextMode })
+                    }
+                    onChangeAssets={(nextIds, presetLabel, extra) =>
                       st.setBrushParams({
                         scatterAssetIds: nextIds,
                         ...(presetLabel ? { scatterPresetName: presetLabel } : {}),
+                        ...(extra?.layoutMode ? { scatterLayoutMode: extra.layoutMode } : {}),
+                        ...(extra?.roomArchetypeId !== undefined
+                          ? { scatterArchetypeId: extra.roomArchetypeId }
+                          : {}),
+                        ...(extra?.roomPersonality !== undefined
+                          ? { scatterRoomPersonality: extra.roomPersonality }
+                          : {}),
+                        ...(extra?.colorPaletteId !== undefined
+                          ? { scatterColorPaletteId: extra.colorPaletteId }
+                          : {}),
+                        ...(extra?.minSpacingCells !== undefined
+                          ? { scatterMinSpacing: extra.minSpacingCells }
+                          : {}),
+                        ...(extra?.minScale !== undefined ? { scatterMinScale: extra.minScale } : {}),
+                        ...(extra?.maxScale !== undefined ? { scatterMaxScale: extra.maxScale } : {}),
+                        ...(extra?.orderliness !== undefined
+                          ? { scatterOrderliness: extra.orderliness }
+                          : {}),
+                        ...(extra?.clutterDensity !== undefined
+                          ? { scatterClutterDensity: extra.clutterDensity }
+                          : {}),
                       })
                     }
                     onChangeSettings={(partial) =>
                       st.setBrushParams({
+                        ...(partial.layoutMode !== undefined
+                          ? { scatterLayoutMode: partial.layoutMode }
+                          : {}),
+                        ...(partial.roomPersonality !== undefined
+                          ? { scatterRoomPersonality: partial.roomPersonality }
+                          : {}),
+                        ...(partial.colorPaletteId !== undefined
+                          ? { scatterColorPaletteId: partial.colorPaletteId }
+                          : {}),
                         ...(partial.minSpacingCells !== undefined
                           ? { scatterMinSpacing: partial.minSpacingCells }
                           : {}),
@@ -5977,6 +7877,25 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                         ...(partial.maxScale !== undefined ? { scatterMaxScale: partial.maxScale } : {}),
                         ...(partial.avoidWalls !== undefined ? { scatterAvoidWalls: partial.avoidWalls } : {}),
                         ...(partial.avoidPaths !== undefined ? { scatterAvoidPaths: partial.avoidPaths } : {}),
+                        ...(partial.avoidWater !== undefined ? { scatterAvoidWater: partial.avoidWater } : {}),
+                        ...(partial.avoidObjects !== undefined
+                          ? { scatterAvoidObjects: partial.avoidObjects }
+                          : {}),
+                        ...(partial.orderliness !== undefined
+                          ? { scatterOrderliness: partial.orderliness }
+                          : {}),
+                        ...(partial.clutterDensity !== undefined
+                          ? { scatterClutterDensity: partial.clutterDensity }
+                          : {}),
+                        ...(partial.respectDoorsAndWindows !== undefined
+                          ? { scatterRespectDoorsAndWindows: partial.respectDoorsAndWindows }
+                          : {}),
+                        ...(partial.pairSeating !== undefined
+                          ? { scatterPairSeating: partial.pairSeating }
+                          : {}),
+                        ...(partial.dressSurfaces !== undefined
+                          ? { scatterDressSurfaces: partial.dressSurfaces }
+                          : {}),
                       })
                     }
                   />
@@ -6017,6 +7936,9 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                     {renderSceneAtmosphereFields()}
                   </div>
 
+                  {/* Smart Auto-Light Props (This Floor / All Floors / By Floor) */}
+                  <AutoLightPropsCard doc={doc} />
+
                   {/* New Light Brush settings */}
                   <div
                     style={{
@@ -6034,7 +7956,54 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                         marginBottom: 6,
                       }}
                     >
-                      New Light Brush
+                      New Light Brush &amp; TTRPG Presets
+                    </div>
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+                        gap: 3,
+                        marginBottom: 8,
+                      }}
+                    >
+                      {TACTICAL_LIGHT_PRESETS.map((lp) => (
+                        <button
+                          key={lp.id}
+                          type="button"
+                          className="dc-chip"
+                          style={{
+                            justifyContent: "flex-start",
+                            gap: 4,
+                            height: 22,
+                            fontSize: 9.5,
+                            padding: "0 5px",
+                          }}
+                          title={`${lp.label}: ${lp.radiusCells}sq · ${lp.coneAngleDeg}°${lp.flicker ? " · Flicker" : ""}`}
+                          onClick={() =>
+                            st.setBrushParams({
+                              activeLightColorHex: lp.colorHex,
+                              activeLightRadiusCells: lp.radiusCells,
+                              activeLightIntensity: lp.intensity,
+                              activeLightConeDeg: lp.coneAngleDeg,
+                              activeLightCastShadows: lp.castShadows,
+                              activeLightFlicker: lp.flicker,
+                            })
+                          }
+                        >
+                          <span
+                            style={{
+                              width: 7,
+                              height: 7,
+                              borderRadius: "50%",
+                              background: lp.colorHex,
+                              flexShrink: 0,
+                            }}
+                          />
+                          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {lp.shortLabel}
+                          </span>
+                        </button>
+                      ))}
                     </div>
                     <div className="dc-field-row">
                       <span className="dc-field-label">Light Color</span>
@@ -6066,13 +8035,13 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                       ))}
                     </div>
                     <div className="dc-field-row">
-                      <span className="dc-field-label">Radius ({activeLightRadiusCells} sq)</span>
+                      <span className="dc-field-label">Radius ({activeLightRadiusCells.toFixed(1)} sq)</span>
                       <input
                         type="range"
                         className="dc-range"
                         style={{ width: 120 }}
-                        min={2}
-                        max={22}
+                        min={1}
+                        max={24}
                         step={0.5}
                         value={activeLightRadiusCells}
                         onChange={(e) => st.setBrushParams({ activeLightRadiusCells: Number(e.target.value) })}
@@ -6097,13 +8066,34 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                         type="range"
                         className="dc-range"
                         style={{ width: 120 }}
-                        min={30}
+                        min={20}
                         max={360}
-                        step={10}
+                        step={5}
                         value={activeLightConeDeg}
                         onChange={(e) => st.setBrushParams({ activeLightConeDeg: Number(e.target.value) })}
                       />
                     </div>
+                    {activeLightConeDeg < 360 && (
+                      <div className="dc-field-row">
+                        <span className="dc-field-label">
+                          Beam Aim ({Math.round(((activeLightDirectionRad * 180) / Math.PI + 360) % 360)}°)
+                        </span>
+                        <input
+                          type="range"
+                          className="dc-range"
+                          style={{ width: 120 }}
+                          min={0}
+                          max={355}
+                          step={5}
+                          value={Math.round(((activeLightDirectionRad * 180) / Math.PI + 360) % 360)}
+                          onChange={(e) =>
+                            st.setBrushParams({
+                              activeLightDirectionRad: (Number(e.target.value) * Math.PI) / 180,
+                            })
+                          }
+                        />
+                      </div>
+                    )}
                     <div className="dc-field-row">
                       <span className="dc-field-label">Cast 2D Shadows</span>
                       <button
@@ -6112,6 +8102,16 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                         aria-checked={activeLightCastShadows}
                         className="dc-switch"
                         onClick={() => st.setBrushParams({ activeLightCastShadows: !activeLightCastShadows })}
+                      />
+                    </div>
+                    <div className="dc-field-row">
+                      <span className="dc-field-label">Torch / Arcane Flicker</span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={activeLightFlicker}
+                        className="dc-switch"
+                        onClick={() => st.setBrushParams({ activeLightFlicker: !activeLightFlicker })}
                       />
                     </div>
                   </div>
@@ -6123,54 +8123,520 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
 
               {/* Idle Select mode (Battlemap only; World mode shows WorldStudioPanel above!) */}
               {activeTool === "select" && doc.mode !== "world" && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <div className="dc-field-row" style={{ marginBottom: 0 }}>
-                    <span className="dc-field-label">Grid Style</span>
-                    <select
-                      className="dc-select"
-                      value={doc.canvas.grid.type}
-                      onChange={(e) =>
-                        st.setGridSettings({
-                          type: e.target.value as "square" | "hex_flat" | "hex_pointy" | "none",
-                        })
-                      }
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {/* Battlemap Marquee Multi-Select Bulk Card */}
+                  {multiSelectedObjects.length > 0 && (
+                    <div
+                      style={{
+                        padding: 8,
+                        borderRadius: 7,
+                        background: "rgba(56, 189, 248, 0.1)",
+                        border: "1px solid rgba(56, 189, 248, 0.42)",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 6,
+                      }}
                     >
-                      <option value="square">Square (1&quot;)</option>
-                      <option value="hex_flat">Hex (Flat Top)</option>
-                      <option value="hex_pointy">Hex (Pointy Top)</option>
-                      <option value="none">Gridless</option>
-                    </select>
-                  </div>
-                  <div className="dc-field-row" style={{ marginBottom: 0 }}>
-                    <span className="dc-field-label">Snap Mode</span>
-                    <div style={{ display: "flex", gap: 4 }}>
-                      {(["grid", "half", "free"] as const).map((m) => (
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                        <span style={{ fontSize: 11, fontWeight: 700, color: "#7DD3FC" }}>
+                          {multiSelectedObjects.length} Props Selected
+                        </span>
                         <button
-                          key={m}
                           type="button"
-                          className={`dc-chip ${snapMode === m ? "active" : ""}`}
-                          onClick={() => st.setSnapMode(m)}
+                          className="dc-chip"
+                          style={{ height: 20, fontSize: 9.5, padding: "0 6px" }}
+                          onClick={() => st.setMultiSelectedObjects([])}
                         >
-                          {m}
+                          Clear
+                        </button>
+                      </div>
+                      <div style={{ fontSize: 9.5, color: "var(--text-muted)" }}>
+                        Drag gold corners to scale · top knob to orbit-rotate · Shift+Click adds/removes
+                      </div>
+
+                      {/* Group Transform: Orbit vs In-Place Rotate, Scale, Flip & Z-Order */}
+                      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
+                          <span style={{ fontSize: 9, fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase" }}>
+                            Group Rotate
+                          </span>
+                          <div style={{ display: "inline-flex", gap: 2 }}>
+                            <button
+                              type="button"
+                              className={`dc-chip ${groupRotateMode === "group" ? "active" : ""}`}
+                              style={{ height: 18, fontSize: 9, padding: "0 5px" }}
+                              title="Rotate entire cluster rigidly around the group center"
+                              onClick={() => st.setGroupRotateMode("group")}
+                            >
+                              Orbit
+                            </button>
+                            <button
+                              type="button"
+                              className={`dc-chip ${groupRotateMode === "in_place" ? "active" : ""}`}
+                              style={{ height: 18, fontSize: 9, padding: "0 5px" }}
+                              title="Spin each prop around its own center"
+                              onClick={() => st.setGroupRotateMode("in_place")}
+                            >
+                              In-Place
+                            </button>
+                          </div>
+                        </div>
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 3 }}>
+                          <button
+                            type="button"
+                            className="dc-chip"
+                            style={{ justifyContent: "center", height: 22, fontSize: 9.5, padding: 0 }}
+                            onClick={() => st.bulkRotateSelectedObjects(-Math.PI / 2, groupRotateMode, true)}
+                            title={groupRotateMode === "group" ? "Orbit group -90° CCW" : "Spin each prop -90° CCW"}
+                          >
+                            -90°
+                          </button>
+                          <button
+                            type="button"
+                            className="dc-chip"
+                            style={{ justifyContent: "center", height: 22, fontSize: 9.5, gap: 2, padding: 0 }}
+                            onClick={() => st.bulkRotateSelectedObjects(-Math.PI / 12, groupRotateMode, true)}
+                            title={groupRotateMode === "group" ? "Orbit group -15° CCW (Q)" : "Spin each prop -15° CCW"}
+                          >
+                            <RotateCcw size={9.5} /> -15°
+                          </button>
+                          <button
+                            type="button"
+                            className="dc-chip"
+                            style={{ justifyContent: "center", height: 22, fontSize: 9.5, gap: 2, padding: 0 }}
+                            onClick={() => st.bulkRotateSelectedObjects(Math.PI / 12, groupRotateMode, true)}
+                            title={groupRotateMode === "group" ? "Orbit group +15° CW (E)" : "Spin each prop +15° CW"}
+                          >
+                            <RotateCw size={9.5} /> +15°
+                          </button>
+                          <button
+                            type="button"
+                            className="dc-chip"
+                            style={{ justifyContent: "center", height: 22, fontSize: 9.5, padding: 0 }}
+                            onClick={() => st.bulkRotateSelectedObjects(Math.PI / 2, groupRotateMode, true)}
+                            title={groupRotateMode === "group" ? "Orbit group +90° CW" : "Spin each prop +90° CW"}
+                          >
+                            +90°
+                          </button>
+                        </div>
+
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 1 }}>
+                          <span style={{ fontSize: 9, fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase" }}>
+                            Group Scale &amp; Mirror
+                          </span>
+                          <span style={{ fontSize: 8.5, color: "var(--text-muted)" }}>Alt+Wheel / [ ]</span>
+                        </div>
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 3 }}>
+                          <button
+                            type="button"
+                            className="dc-chip"
+                            style={{ justifyContent: "center", height: 22, fontSize: 9.5, padding: 0 }}
+                            onClick={() => st.bulkScaleSelectedObjects(0.5, true, undefined, true)}
+                            title="Scale group to 50%"
+                          >
+                            0.5×
+                          </button>
+                          <button
+                            type="button"
+                            className="dc-chip"
+                            style={{ justifyContent: "center", height: 22, fontSize: 9.5, padding: 0 }}
+                            onClick={() => st.bulkScaleSelectedObjects(0.9, true, undefined, true)}
+                            title="Shrink group by 10% ([)"
+                          >
+                            −10%
+                          </button>
+                          <button
+                            type="button"
+                            className="dc-chip"
+                            style={{ justifyContent: "center", height: 22, fontSize: 9.5, padding: 0 }}
+                            onClick={() => st.bulkScaleSelectedObjects(1.1, true, undefined, true)}
+                            title="Grow group by 10% (])"
+                          >
+                            +10%
+                          </button>
+                          <button
+                            type="button"
+                            className="dc-chip"
+                            style={{ justifyContent: "center", height: 22, fontSize: 9.5, padding: 0 }}
+                            onClick={() => st.bulkScaleSelectedObjects(2.0, true, undefined, true)}
+                            title="Scale group to 200%"
+                          >
+                            2×
+                          </button>
+                        </div>
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 3 }}>
+                          <button
+                            type="button"
+                            className="dc-chip"
+                            style={{ justifyContent: "center", height: 22, fontSize: 9.5, gap: 2, padding: 0 }}
+                            onClick={() => st.bulkFlipSelectedObjects("horizontal", true)}
+                            title="Mirror group left-to-right across group center"
+                          >
+                            <FlipHorizontal2 size={10} /> Flip H
+                          </button>
+                          <button
+                            type="button"
+                            className="dc-chip"
+                            style={{ justifyContent: "center", height: 22, fontSize: 9.5, gap: 2, padding: 0 }}
+                            onClick={() => st.bulkFlipSelectedObjects("vertical", true)}
+                            title="Mirror group top-to-bottom across group center"
+                          >
+                            <FlipVertical2 size={10} /> Flip V
+                          </button>
+                          <button
+                            type="button"
+                            className="dc-chip"
+                            style={{ justifyContent: "center", height: 22, fontSize: 9.5, padding: 0 }}
+                            onClick={() => st.bulkZOrderSelectedObjects("front")}
+                            title="Bring entire group to front (preserves relative order)"
+                          >
+                            Front
+                          </button>
+                          <button
+                            type="button"
+                            className="dc-chip"
+                            style={{ justifyContent: "center", height: 22, fontSize: 9.5, padding: 0 }}
+                            onClick={() => st.bulkZOrderSelectedObjects("back")}
+                            title="Send entire group to back (preserves relative order)"
+                          >
+                            Back
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Align Row */}
+                      {multiSelectedObjects.length >= 2 && (
+                        <div>
+                          <div style={{ fontSize: 9, fontWeight: 700, color: "var(--text-muted)", marginBottom: 3, textTransform: "uppercase" }}>
+                            Align &amp; Distribute
+                          </div>
+                          <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 3 }}>
+                            {(
+                              [
+                                { axis: "left" as const, label: "L", tip: "Align Left Edges" },
+                                { axis: "centerX" as const, label: "CX", tip: "Align Horizontal Centers" },
+                                { axis: "right" as const, label: "R", tip: "Align Right Edges" },
+                                { axis: "top" as const, label: "T", tip: "Align Top Edges" },
+                                { axis: "centerY" as const, label: "CY", tip: "Align Vertical Middles" },
+                                { axis: "bottom" as const, label: "B", tip: "Align Bottom Edges" },
+                              ]
+                            ).map((a) => (
+                              <button
+                                key={a.axis}
+                                type="button"
+                                className="dc-chip"
+                                title={a.tip}
+                                style={{ justifyContent: "center", height: 21, fontSize: 9.5, padding: 0 }}
+                                onClick={() => st.alignSelectedObjects(a.axis)}
+                              >
+                                {a.label}
+                              </button>
+                            ))}
+                          </div>
+                          {multiSelectedObjects.length >= 3 && (
+                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, marginTop: 4 }}>
+                              <button
+                                type="button"
+                                className="dc-chip"
+                                style={{ justifyContent: "center", height: 21, fontSize: 9.5 }}
+                                onClick={() => st.distributeSelectedObjects("horizontal")}
+                              >
+                                Distribute H
+                              </button>
+                              <button
+                                type="button"
+                                className="dc-chip"
+                                style={{ justifyContent: "center", height: 21, fontSize: 9.5 }}
+                                onClick={() => st.distributeSelectedObjects("vertical")}
+                              >
+                                Distribute V
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Shadow Row */}
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 3 }}>
+                        <button
+                          type="button"
+                          className="dc-chip"
+                          style={{ justifyContent: "center", height: 22, fontSize: 9.5 }}
+                          onClick={() => st.bulkUpdateSelectedObjects({ castsShadow: true }, true)}
+                        >
+                          Shadow ON
+                        </button>
+                        <button
+                          type="button"
+                          className="dc-chip"
+                          style={{ justifyContent: "center", height: 22, fontSize: 9.5 }}
+                          onClick={() => st.bulkUpdateSelectedObjects({ castsShadow: false }, true)}
+                        >
+                          Shadow OFF
+                        </button>
+                      </div>
+
+                      <div className="dc-field-row" style={{ marginBottom: 0 }}>
+                        <span className="dc-field-label" style={{ fontSize: 10 }}>Bulk Opacity</span>
+                        <input
+                          type="range"
+                          className="dc-range"
+                          style={{ width: 112 }}
+                          min={0.1}
+                          max={1}
+                          step={0.05}
+                          defaultValue={1}
+                          onChange={(e) =>
+                            st.bulkUpdateSelectedObjects({ opacity: Number(e.target.value) }, false)
+                          }
+                        />
+                      </div>
+
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 3 }}>
+                        {(["normal", "multiply", "overlay"] as const).map((bm) => (
+                          <button
+                            key={bm}
+                            type="button"
+                            className="dc-chip"
+                            style={{ justifyContent: "center", height: 21, fontSize: 9.5, textTransform: "capitalize" }}
+                            onClick={() => st.bulkUpdateSelectedObjects({ blendMode: bm }, true)}
+                          >
+                            {bm}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+                        <button
+                          type="button"
+                          className="dc-btn"
+                          style={{ height: 25, fontSize: 10, justifyContent: "center", gap: 4 }}
+                          title="Duplicate entire group (Ctrl+D)"
+                          onClick={() => st.duplicateSelection()}
+                        >
+                          <Copy size={11} /> Duplicate
+                        </button>
+                        <button
+                          type="button"
+                          className="dc-btn dc-btn-primary"
+                          style={{ height: 25, fontSize: 10, justifyContent: "center", gap: 4 }}
+                          onClick={() => {
+                            const name = window.prompt(
+                              "Save selected props as reusable Object Template:",
+                              `Custom Group (${multiSelectedObjects.length})`,
+                            );
+                            if (!name?.trim()) return;
+                            st.saveCustomObjectTemplate({
+                              name: name.trim(),
+                              category: "saved",
+                              scope: "selection",
+                            });
+                          }}
+                        >
+                          <BookmarkPlus size={11} /> Save Template
+                        </button>
+                      </div>
+
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+                        <button
+                          type="button"
+                          className="dc-btn"
+                          style={{ height: 24, fontSize: 10, justifyContent: "center", gap: 4 }}
+                          onClick={() => st.bulkUpdateSelectedObjects({ locked: true }, true)}
+                        >
+                          <Lock size={10} /> Lock All
+                        </button>
+                        <button
+                          type="button"
+                          className="dc-btn"
+                          style={{
+                            height: 24,
+                            fontSize: 10,
+                            justifyContent: "center",
+                            gap: 4,
+                            color: "#FCA5A5",
+                            borderColor: "rgba(239, 68, 68, 0.45)",
+                          }}
+                          onClick={() => st.bulkDeleteSelectedObjects()}
+                        >
+                          <Trash2 size={10} /> Delete All
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Click Hit-Test Selection Filter */}
+                  <div
+                    style={{
+                      padding: "7px 8px",
+                      borderRadius: 7,
+                      background: "var(--bg-panel)",
+                      border: "1px solid var(--border-subtle)",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        marginBottom: 5,
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: 10,
+                          fontWeight: 700,
+                          letterSpacing: "0.06em",
+                          textTransform: "uppercase",
+                          color: "var(--accent-gold)",
+                        }}
+                      >
+                        Selection Filter
+                      </span>
+                      <span style={{ fontSize: 9.5, color: "var(--text-muted)" }}>
+                        Drag empty space = Box Select
+                      </span>
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 3 }}>
+                      {(
+                        [
+                          { id: "all" as BattlemapSelectionFilter, label: "All" },
+                          { id: "object" as BattlemapSelectionFilter, label: "Props" },
+                          { id: "wall" as BattlemapSelectionFilter, label: "Walls" },
+                          { id: "portal" as BattlemapSelectionFilter, label: "Doors" },
+                          { id: "path" as BattlemapSelectionFilter, label: "Paths" },
+                          { id: "water" as BattlemapSelectionFilter, label: "Water" },
+                          { id: "roof" as BattlemapSelectionFilter, label: "Roofs" },
+                          { id: "light" as BattlemapSelectionFilter, label: "Lights" },
+                          { id: "dm_note" as BattlemapSelectionFilter, label: "Notes" },
+                          { id: "scatter" as BattlemapSelectionFilter, label: "Scatter" },
+                        ]
+                      ).map((flt) => (
+                        <button
+                          key={flt.id}
+                          type="button"
+                          className={`dc-chip ${battlemapSelectFilter === flt.id ? "active" : ""}`}
+                          style={{ height: 21, fontSize: 9.5, padding: "0 6px" }}
+                          onClick={() => {
+                            st.setBrushParams({ battlemapSelectFilter: flt.id });
+                            if (
+                              flt.id !== "all" &&
+                              flt.id !== "object" &&
+                              st.multiSelectedObjects.length > 0
+                            ) {
+                              st.setMultiSelectedObjects([]);
+                            }
+                          }}
+                        >
+                          {flt.label}
                         </button>
                       ))}
                     </div>
                   </div>
+
+                  {/* Tactical Grid & Canvas Controls */}
                   <div
                     style={{
-                      marginTop: 6,
-                      paddingTop: 8,
-                      borderTop: "1px solid var(--border-subtle)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 6,
+                      padding: "7px 8px",
+                      borderRadius: 7,
+                      background: "var(--bg-panel)",
+                      border: "1px solid var(--border-subtle)",
                     }}
                   >
+                    <div className="dc-field-row" style={{ marginBottom: 0 }}>
+                      <span className="dc-field-label">Show Grid Overlay</span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={doc.canvas.grid.visible}
+                        className="dc-switch"
+                        onClick={() => st.setGridSettings({ visible: !doc.canvas.grid.visible })}
+                      />
+                    </div>
+                    <div className="dc-field-row" style={{ marginBottom: 0 }}>
+                      <span className="dc-field-label">Grid Style</span>
+                      <select
+                        className="dc-select"
+                        value={doc.canvas.grid.type}
+                        onChange={(e) =>
+                          st.setGridSettings({
+                            type: e.target.value as "square" | "hex_flat" | "hex_pointy" | "none",
+                          })
+                        }
+                      >
+                        <option value="square">Square (1&quot;)</option>
+                        <option value="hex_flat">Hex (Flat Top)</option>
+                        <option value="hex_pointy">Hex (Pointy Top)</option>
+                        <option value="none">Gridless</option>
+                      </select>
+                    </div>
+                    {doc.canvas.grid.visible && doc.canvas.grid.type !== "none" && (
+                      <>
+                        <div className="dc-field-row" style={{ marginBottom: 0 }}>
+                          <span className="dc-field-label">Grid Line Color</span>
+                          <input
+                            type="color"
+                            value={doc.canvas.grid.colorHex}
+                            onChange={(e) => st.setGridSettings({ colorHex: e.target.value })}
+                          />
+                        </div>
+                        <div className="dc-field-row" style={{ marginBottom: 0 }}>
+                          <span className="dc-field-label">
+                            Grid Opacity ({Math.round(doc.canvas.grid.opacity * 100)}%)
+                          </span>
+                          <input
+                            type="range"
+                            className="dc-range"
+                            style={{ width: 112 }}
+                            min={0.05}
+                            max={0.85}
+                            step={0.05}
+                            value={doc.canvas.grid.opacity}
+                            onChange={(e) => st.setGridSettings({ opacity: Number(e.target.value) })}
+                          />
+                        </div>
+                      </>
+                    )}
+                    <div className="dc-field-row" style={{ marginBottom: 0 }}>
+                      <span className="dc-field-label">Snap Mode</span>
+                      <div style={{ display: "flex", gap: 4 }}>
+                        {(["grid", "half", "free"] as const).map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            className={`dc-chip ${snapMode === m ? "active" : ""}`}
+                            onClick={() => st.setSnapMode(m)}
+                          >
+                            {m}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Quick Jump Actions */}
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 5 }}>
                     <button
                       type="button"
                       className="dc-btn"
-                      style={{ width: "100%", fontSize: 11, height: 28, justifyContent: "center" }}
+                      style={{ fontSize: 10.5, height: 28, justifyContent: "center", gap: 5 }}
                       onClick={() => st.setActiveTool("light")}
                     >
-                      <Sun size={13} style={{ color: "var(--accent-gold)" }} />
-                      <span>Lighting &amp; Atmosphere (L)</span>
+                      <Sun size={12} style={{ color: "var(--accent-gold)" }} />
+                      <span>Lighting (G)</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="dc-btn"
+                      style={{ fontSize: 10.5, height: 28, justifyContent: "center", gap: 5 }}
+                      onClick={() => st.setResizeMapModalOpen(true)}
+                      title="Expand or crop Battlemap dimensions (Ctrl+Shift+R)"
+                    >
+                      <Maximize2 size={12} />
+                      <span>Resize Map</span>
                     </button>
                   </div>
                 </div>
@@ -6182,23 +8648,270 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
 
               {activeTool === "template" && <TemplatesPanel />}
 
-              {(activeTool === "dm_note" || (activeTool === "measure" && doc.mode !== "world")) && (
-                <div
-                  style={{
-                    fontSize: 11,
-                    color: "var(--text-secondary)",
-                    background: "var(--bg-panel)",
-                    border: "1px solid var(--border-subtle)",
-                    borderRadius: 6,
-                    padding: "8px 10px",
-                    lineHeight: 1.45,
-                  }}
-                >
-                  {activeTool === "dm_note"
-                    ? "Click anywhere on the map to drop a DM-only secret note pin. Pins are automatically stripped from Player TV and VTT exports."
-                    : "Click and drag across the map to measure exact tactical distance in squares, feet (5ft/sq), and calibrated 55\" 4K TV inches."}
+              {activeTool === "dm_note" && <DmNotesStudioPanel />}
+
+              {activeTool === "measure" && doc.mode !== "world" && (() => {
+                const scaleUnits =
+                  doc.canvas.targetProfile?.cellScaleValue ??
+                  st.preferences.defaultCellScaleValue ??
+                  5;
+                const scaleLabel =
+                  doc.canvas.targetProfile?.cellScaleUnit ??
+                  st.preferences.defaultCellScaleUnit ??
+                  "ft";
+                const pathMetrics =
+                  tacticalMeasureShape === "line" && tacticalMeasureWaypoints.length >= 2
+                    ? computeTacticalPathMetrics(
+                        tacticalMeasureWaypoints,
+                        tacticalDiagonalRule,
+                        scaleUnits,
+                        scaleLabel,
+                        tacticalMoveSpeedUnits,
+                      )
+                    : null;
+                const aoeMetrics =
+                  tacticalMeasureShape !== "line" && tacticalAoEOrigin && tacticalAoETarget
+                    ? computeTacticalAoEMetrics(
+                        tacticalAoEOrigin,
+                        tacticalAoETarget,
+                        tacticalMeasureShape,
+                        scaleUnits,
+                        doc.canvas.widthCells,
+                        doc.canvas.heightCells,
+                      )
+                    : null;
+                const hasActiveMeasure = Boolean(pathMetrics || aoeMetrics || tacticalMeasureWaypoints.length > 0);
+
+                return (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {/* 1. Tactical Shape Selector */}
+                  <div>
+                    <div
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 700,
+                        letterSpacing: "0.06em",
+                        textTransform: "uppercase",
+                        color: "var(--accent-gold)",
+                        marginBottom: 5,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 5,
+                      }}
+                    >
+                      <Ruler size={11} />
+                      <span>Tactical Ruler &amp; Spell AoE</span>
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 4 }}>
+                      {(
+                        [
+                          { id: "line" as TacticalMeasureShape, label: "Path" },
+                          { id: "sphere" as TacticalMeasureShape, label: "Sphere" },
+                          { id: "cone" as TacticalMeasureShape, label: "Cone" },
+                          { id: "cube" as TacticalMeasureShape, label: "Cube" },
+                        ]
+                      ).map((sh) => (
+                        <button
+                          key={sh.id}
+                          type="button"
+                          className={`dc-chip ${tacticalMeasureShape === sh.id ? "active" : ""}`}
+                          style={{ justifyContent: "center", height: 25, fontSize: 10.5 }}
+                          onClick={() =>
+                            st.setBrushParams({
+                              tacticalMeasureShape: sh.id,
+                              tacticalMeasureWaypoints: [],
+                              tacticalAoEOrigin: null,
+                              tacticalAoETarget: null,
+                            })
+                          }
+                        >
+                          {sh.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 2. Live Tactical Readout Card */}
+                  <div
+                    style={{
+                      padding: "8px 9px",
+                      borderRadius: 7,
+                      background: "rgba(229, 169, 60, 0.08)",
+                      border: "1px solid rgba(229, 169, 60, 0.35)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 5,
+                    }}
+                  >
+                    {pathMetrics ? (
+                      <>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+                          <span style={{ fontSize: 15, fontWeight: 800, color: "#FDE68A", fontFamily: "var(--font-mono)" }}>
+                            {pathMetrics.totalUnits.toFixed(pathMetrics.totalUnits % 1 === 0 ? 0 : 1)} {scaleLabel}
+                          </span>
+                          <span style={{ fontSize: 11, color: "var(--text-secondary)", fontFamily: "var(--font-mono)" }}>
+                            {pathMetrics.totalCells.toFixed(1)} sq ({pathMetrics.legCount} leg{pathMetrics.legCount === 1 ? "" : "s"})
+                          </span>
+                        </div>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "#93C5FD" }}>
+                          <span>Movement ({tacticalMoveSpeedUnits}{scaleLabel}):</span>
+                          <strong>{pathMetrics.moveBudgetLabel}</strong>
+                        </div>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-muted)", fontFamily: "var(--font-mono)" }}>
+                          <span>TV / Print (1&quot;/sq):</span>
+                          <span>{pathMetrics.physicalInches.toFixed(2)}&quot; · {pathMetrics.physicalCm.toFixed(1)} cm</span>
+                        </div>
+                      </>
+                    ) : aoeMetrics ? (
+                      <>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+                          <span style={{ fontSize: 14, fontWeight: 800, color: "#FDE68A", fontFamily: "var(--font-mono)" }}>
+                            {aoeMetrics.radiusOrSizeUnits.toFixed(aoeMetrics.radiusOrSizeUnits % 1 === 0 ? 0 : 1)} {scaleLabel}{" "}
+                            {tacticalMeasureShape === "sphere"
+                              ? "Radius"
+                              : tacticalMeasureShape === "cone"
+                                ? "Cone"
+                                : "Cube"}
+                          </span>
+                          <span style={{ fontSize: 11, color: "#FCA5A5", fontWeight: 700, fontFamily: "var(--font-mono)" }}>
+                            {aoeMetrics.affectedSquares} sq hit
+                          </span>
+                        </div>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-muted)", fontFamily: "var(--font-mono)" }}>
+                          <span>Extent: {aoeMetrics.radiusOrSizeCells.toFixed(1)} sq</span>
+                          <span>TV: {aoeMetrics.radiusOrSizeCells.toFixed(2)}&quot;</span>
+                        </div>
+                      </>
+                    ) : (
+                      <div style={{ fontSize: 10.5, color: "var(--text-secondary)", lineHeight: 1.4 }}>
+                        {tacticalMeasureShape === "line" ? (
+                          <>
+                            <strong>Click</strong> to drop waypoints around corners, or <strong>Click &amp; Drag</strong> for a quick straight ruler. Press <strong>Esc</strong> to clear.
+                          </>
+                        ) : (
+                          <>
+                            <strong>Click &amp; Drag</strong> from caster/origin to sweep a live <strong>{tacticalMeasureShape}</strong> template &amp; highlight every affected grid square.
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    {hasActiveMeasure && (
+                      <button
+                        type="button"
+                        className="dc-btn"
+                        style={{ height: 23, fontSize: 10, justifyContent: "center", marginTop: 2 }}
+                        onClick={() =>
+                          st.setBrushParams({
+                            tacticalMeasureWaypoints: [],
+                            tacticalAoEOrigin: null,
+                            tacticalAoETarget: null,
+                          })
+                        }
+                      >
+                        Clear Measurement (Esc)
+                      </button>
+                    )}
+                  </div>
+
+                  {/* 3. Quick AoE Spell Presets */}
+                  {tacticalMeasureShape !== "line" && (
+                    <div>
+                      <div style={{ fontSize: 9.5, fontWeight: 700, color: "var(--text-muted)", marginBottom: 4, textTransform: "uppercase" }}>
+                        Quick AoE Size
+                      </div>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 4 }}>
+                        {[10, 15, 20, 30].map((ft) => (
+                          <button
+                            key={ft}
+                            type="button"
+                            className="dc-chip"
+                            style={{ justifyContent: "center", height: 22, fontSize: 10 }}
+                            title={`Snap active ${tacticalMeasureShape} template to ${ft} ${scaleLabel}`}
+                            onClick={() => {
+                              const radiusCells = ft / Math.max(0.5, scaleUnits);
+                              const origin = tacticalAoEOrigin ?? {
+                                x: Math.round(doc.canvas.widthCells * 0.5),
+                                y: Math.round(doc.canvas.heightCells * 0.5),
+                              };
+                              const curDx = tacticalAoETarget ? tacticalAoETarget.x - origin.x : 1;
+                              const curDy = tacticalAoETarget ? tacticalAoETarget.y - origin.y : 0;
+                              const angle = Math.hypot(curDx, curDy) > 0.01 ? Math.atan2(curDy, curDx) : 0;
+                              st.setBrushParams({
+                                tacticalAoEOrigin: origin,
+                                tacticalAoETarget: {
+                                  x: origin.x + Math.cos(angle) * radiusCells,
+                                  y: origin.y + Math.sin(angle) * radiusCells,
+                                },
+                              });
+                            }}
+                          >
+                            {ft} {scaleLabel}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 4. Diagonal Rules & Base Move Speed */}
+                  <div
+                    style={{
+                      padding: "7px 8px",
+                      borderRadius: 7,
+                      background: "var(--bg-panel)",
+                      border: "1px solid var(--border-subtle)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 7,
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: 9.5, fontWeight: 700, color: "var(--text-muted)", marginBottom: 4, textTransform: "uppercase" }}>
+                        Diagonal Rule
+                      </div>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 3 }}>
+                        {(
+                          [
+                            { id: "exact" as TacticalDiagonalRule, label: "Exact" },
+                            { id: "5e" as TacticalDiagonalRule, label: "5e (1-1-1)" },
+                            { id: "pf2e" as TacticalDiagonalRule, label: "PF2e (5-10)" },
+                          ]
+                        ).map((dr) => (
+                          <button
+                            key={dr.id}
+                            type="button"
+                            className={`dc-chip ${tacticalDiagonalRule === dr.id ? "active" : ""}`}
+                            style={{ justifyContent: "center", height: 22, fontSize: 9.5, padding: "0 3px" }}
+                            onClick={() => st.setBrushParams({ tacticalDiagonalRule: dr.id })}
+                          >
+                            {dr.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div style={{ fontSize: 9.5, fontWeight: 700, color: "var(--text-muted)", marginBottom: 4, textTransform: "uppercase" }}>
+                        Base Move Speed ({tacticalMoveSpeedUnits} {scaleLabel})
+                      </div>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 3 }}>
+                        {[25, 30, 35, 40, 60].map((spd) => (
+                          <button
+                            key={spd}
+                            type="button"
+                            className={`dc-chip ${tacticalMoveSpeedUnits === spd ? "active" : ""}`}
+                            style={{ justifyContent: "center", height: 21, fontSize: 9.5, padding: 0 }}
+                            onClick={() => st.setBrushParams({ tacticalMoveSpeedUnits: spd })}
+                          >
+                            {spd}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
                 </div>
-              )}
+                );
+              })()}
             </div>
           )}
         </div>

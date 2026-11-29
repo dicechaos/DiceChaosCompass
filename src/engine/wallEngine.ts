@@ -1,17 +1,24 @@
 import {
+  convertLegacyWallCurveToSegments,
   distanceToSegment,
+  distanceToWall,
   getWallSegmentArcInfo,
   getWallSegmentCount,
   hasWallSegmentCurves,
   normalizeWallSegmentCurves,
   sampleCatmullRom,
   sampleWallPoints,
+  sampleWallSegmentArc,
 } from "@/engine/geometry";
 import type {
   MapLayer,
   Point2D,
+  PortalNode,
+  SplinePath,
   WallPolygonShape,
   WallSegment,
+  WorldRiver,
+  WorldTrail,
 } from "@/types/map";
 
 export interface BoxWallResult {
@@ -469,9 +476,18 @@ export function findWallSnapTarget(
   return bestEdge;
 }
 
+export type PolylineSplitShape = Pick<
+  WallSegment,
+  "points" | "closed" | "curved" | "segmentCurves"
+>;
+
+function getShapeWorkingPolyline(shape: PolylineSplitShape): Point2D[] {
+  if (shape.points.length < 2) return [...shape.points];
+  return sampleWallPoints(shape, 8).map((p) => ({ ...p }));
+}
+
 function getWallWorkingPolyline(wall: WallSegment): Point2D[] {
-  if (wall.points.length < 2) return [...wall.points];
-  return sampleWallPoints(wall, 8).map((p) => ({ ...p }));
+  return getShapeWorkingPolyline(wall);
 }
 
 interface ExactWallPiece {
@@ -483,21 +499,24 @@ interface ExactWallPiece {
   endS: number;
 }
 
-function buildExactWallPieces(wall: WallSegment): { pieces: ExactWallPiece[]; total: number } | null {
-  // Only use exact analytical piece splitting when the wall is straight or uses per-segment arcs
-  // (legacy whole-wall Catmull-Rom walls continue using sampled polyline splitting!)
-  if (wall.curved && !hasWallSegmentCurves(wall) && wall.points.length >= 3) {
+function buildExactWallPieces(
+  wall: PolylineSplitShape,
+  opts?: { convertLegacyCurves?: boolean },
+): { pieces: ExactWallPiece[]; total: number } | null {
+  const isLegacyCurved = wall.curved && !hasWallSegmentCurves(wall) && wall.points.length >= 3;
+  if (isLegacyCurved && !opts?.convertLegacyCurves) {
     return null;
   }
   const pts = wall.points;
   const segCount = getWallSegmentCount(pts, wall.closed);
   if (segCount === 0) return null;
+  const curves = isLegacyCurved ? convertLegacyWallCurveToSegments(wall) : wall.segmentCurves;
   const pieces: ExactWallPiece[] = [];
   let acc = 0;
   for (let i = 0; i < segCount; i++) {
     const a = pts[i];
     const b = pts[(i + 1) % pts.length];
-    const info = getWallSegmentArcInfo(a, b, wall.segmentCurves?.[i]);
+    const info = getWallSegmentArcInfo(a, b, curves?.[i]);
     const len = info.curved ? info.radius * Math.abs(info.sweepRad) : info.chord;
     pieces.push({
       a,
@@ -744,9 +763,11 @@ export function splitWallAtArcLength(
     const s = Math.max(0, Math.min(total, arcLength * ratio));
 
     if (wall.closed) {
-      const tail = extractExactSubpath(pieces, s, total);
-      const head = extractExactSubpath(pieces, 0, s);
-      const combined = concatExactSubpaths(tail, head);
+      const seamS = s < 1e-3 || total - s < 1e-3 ? 0 : s;
+      const combined =
+        seamS === 0
+          ? extractExactSubpath(pieces, 0, total)
+          : concatExactSubpaths(extractExactSubpath(pieces, seamS, total), extractExactSubpath(pieces, 0, seamS));
       if (combined.points.length < 2) return [wall];
       return [
         {
@@ -996,4 +1017,817 @@ export function carveWallBreachAtArcLength(
     }
   }
   return out;
+}
+
+/**
+ * Samples a curve-editable shape per original control edge (`0..segCount-1`) so we can
+ * compute exact working-polyline arc lengths at any point or control vertex with zero drift.
+ */
+function sampleShapePerEdge(shape: PolylineSplitShape): Point2D[][] {
+  const pts = shape.points;
+  const segCount = getWallSegmentCount(pts, shape.closed);
+  const edges: Point2D[][] = [];
+  if (segCount <= 0) return edges;
+  const useSegCurves = hasWallSegmentCurves(shape);
+  const useLegacySpline = !useSegCurves && shape.curved && pts.length >= 3;
+  const splineSub = 8;
+  const legacyPts = useLegacySpline ? sampleCatmullRom(pts, splineSub, shape.closed) : null;
+
+  for (let i = 0; i < segCount; i++) {
+    if (useSegCurves) {
+      const a = pts[i];
+      const b = pts[(i + 1) % pts.length];
+      edges.push(sampleWallSegmentArc(a, b, shape.segmentCurves?.[i], 8));
+    } else if (legacyPts) {
+      const sub: Point2D[] = [];
+      const start = i * splineSub;
+      for (let k = 0; k <= splineSub; k++) {
+        sub.push(legacyPts[(start + k) % legacyPts.length]);
+      }
+      edges.push(sub);
+    } else {
+      edges.push([pts[i], pts[(i + 1) % pts.length]]);
+    }
+  }
+  return edges;
+}
+
+/**
+ * Projects `point` onto any straight, arched, or Catmull-Rom polyline/polygon and returns
+ * the exact working-polyline `arcLength`, `totalLength`, `segmentIndex`, and closest point.
+ * When `preferredSegIdx` is provided, projects directly onto that edge first so overlapping
+ * or tight-corner shapes always resolve to the exact section the user right-clicked.
+ */
+export function computeArcLengthAtPoint(
+  shape: PolylineSplitShape,
+  point: Point2D,
+  preferredSegIdx?: number,
+): { arcLength: number; totalLength: number; segmentIndex: number; closest: Point2D; dist: number } | null {
+  const edges = sampleShapePerEdge(shape);
+  if (edges.length === 0) return null;
+
+  const edgeStartS: number[] = [];
+  let totalLength = 0;
+  for (const sub of edges) {
+    edgeStartS.push(totalLength);
+    for (let k = 0; k < sub.length - 1; k++) {
+      totalLength += Math.hypot(sub[k + 1].x - sub[k].x, sub[k + 1].y - sub[k].y);
+    }
+  }
+  if (totalLength < 1e-4) return null;
+
+  const scanEdge = (ei: number) => {
+    const sub = edges[ei];
+    let acc = edgeStartS[ei];
+    let best: { arcLength: number; totalLength: number; segmentIndex: number; closest: Point2D; dist: number } | null =
+      null;
+    for (let k = 0; k < sub.length - 1; k++) {
+      const a = sub[k];
+      const b = sub[k + 1];
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      const hit = distanceToSegment(point, a, b);
+      if (!best || hit.dist < best.dist) {
+        best = {
+          arcLength: acc + hit.t * len,
+          totalLength,
+          segmentIndex: ei,
+          closest: roundPt(hit.closest),
+          dist: hit.dist,
+        };
+      }
+      acc += len;
+    }
+    return best;
+  };
+
+  if (preferredSegIdx !== undefined && preferredSegIdx >= 0 && preferredSegIdx < edges.length) {
+    return scanEdge(preferredSegIdx);
+  }
+
+  let overall: { arcLength: number; totalLength: number; segmentIndex: number; closest: Point2D; dist: number } | null =
+    null;
+  for (let ei = 0; ei < edges.length; ei++) {
+    const cand = scanEdge(ei);
+    if (cand && (!overall || cand.dist < overall.dist)) {
+      overall = cand;
+    }
+  }
+  return overall;
+}
+
+/**
+ * Returns the exact working-polyline arc length at control vertex `vertexIndex` (`0..points.length-1`),
+ * enabling crisp splitting directly at an interior node (or opening a closed room at a corner vertex).
+ */
+export function computeVertexArcLength(
+  shape: PolylineSplitShape,
+  vertexIndex: number,
+): { arcLength: number; totalLength: number } | null {
+  const edges = sampleShapePerEdge(shape);
+  if (edges.length === 0 || vertexIndex < 0 || vertexIndex >= shape.points.length) return null;
+  let totalLength = 0;
+  let arcLength = 0;
+  for (let ei = 0; ei < edges.length; ei++) {
+    const sub = edges[ei];
+    let segLen = 0;
+    for (let k = 0; k < sub.length - 1; k++) {
+      segLen += Math.hypot(sub[k + 1].x - sub[k].x, sub[k + 1].y - sub[k].y);
+    }
+    if (ei < vertexIndex) {
+      arcLength += segLen;
+    }
+    totalLength += segLen;
+  }
+  if (totalLength < 1e-4) return null;
+  return { arcLength, totalLength };
+}
+
+/**
+ * Generic analytical polyline splitter preserving exact per-segment circular arcs
+ * (and converting legacy Catmull-Rom splines to clean per-segment arcs so split pieces
+ * retain compact editable control vertices instead of exploding into dozens of points!).
+ */
+export function splitPolylineGeometryAtArcLength(
+  shape: PolylineSplitShape,
+  arcLength: number,
+): PolylineSplitShape[] {
+  const exact = buildExactWallPieces(shape, { convertLegacyCurves: true });
+  if (!exact || exact.total < 0.2) return [shape];
+
+  const { pieces, total } = exact;
+  const workingPts = getShapeWorkingPolyline(shape);
+  const { total: workingTotal } = buildArcLengths(workingPts, shape.closed);
+  const ratio = workingTotal > 1e-4 ? total / workingTotal : 1;
+  const s = Math.max(0, Math.min(total, arcLength * ratio));
+
+  if (shape.closed) {
+    // Handle exact seam at start vertex (s ~ 0 or s ~ total) cleanly without degenerate subpaths
+    const seamS = s < 1e-3 || total - s < 1e-3 ? 0 : s;
+    const combined =
+      seamS === 0
+        ? extractExactSubpath(pieces, 0, total)
+        : concatExactSubpaths(extractExactSubpath(pieces, seamS, total), extractExactSubpath(pieces, 0, seamS));
+    if (combined.points.length < 2) return [shape];
+    return [
+      {
+        points: combined.points,
+        closed: false,
+        curved: false,
+        segmentCurves: normalizeWallSegmentCurves(combined.points.length, false, combined.segmentCurves),
+      },
+    ];
+  }
+
+  if (s < 0.12 || total - s < 0.12) return [shape];
+  const left = extractExactSubpath(pieces, 0, s);
+  const right = extractExactSubpath(pieces, s, total);
+  const out: PolylineSplitShape[] = [];
+  if (left.points.length >= 2) {
+    out.push({
+      points: left.points,
+      closed: false,
+      curved: false,
+      segmentCurves: normalizeWallSegmentCurves(left.points.length, false, left.segmentCurves),
+    });
+  }
+  if (right.points.length >= 2) {
+    out.push({
+      points: right.points,
+      closed: false,
+      curved: false,
+      segmentCurves: normalizeWallSegmentCurves(right.points.length, false, right.segmentCurves),
+    });
+  }
+  return out.length > 0 ? out : [shape];
+}
+
+/**
+ * Splits a `SplinePath` cleanly at `arcLength` into 2 independent paths inheriting
+ * full styling (`assetId`, `widthCells`, `taperEnds`, `fadeEnds`, `flipSide`, `recolor`, etc.)
+ * and preserving exact per-segment curves.
+ */
+export function splitPathAtArcLength(
+  path: SplinePath,
+  arcLength: number,
+  idPrefix = "psplit",
+): SplinePath[] {
+  const shape: PolylineSplitShape = {
+    points: path.points,
+    closed: false,
+    curved: path.curved !== false,
+    segmentCurves: path.segmentCurves,
+  };
+  const pieces = splitPolylineGeometryAtArcLength(shape, arcLength);
+  if (pieces.length < 2) return [path];
+
+  return pieces.map((geom, idx) => ({
+    ...path,
+    id: `${idPrefix}-${idx === 0 ? "a" : "b"}-${path.id}`,
+    points: geom.points,
+    curved: false,
+    segmentCurves: geom.segmentCurves,
+    recolor: path.recolor ? { ...path.recolor } : undefined,
+  }));
+}
+
+/**
+ * Splits an open World Atlas `WorldRiver` cleanly at `arcLength`, interpolating the river width
+ * at the split point so upstream and downstream halves connect seamlessly.
+ */
+export function splitWorldRiverAtArcLength(
+  river: WorldRiver,
+  arcLength: number,
+  idPrefix = "rsplit",
+): WorldRiver[] {
+  const shape: PolylineSplitShape = {
+    points: river.points,
+    closed: false,
+    curved: river.curved,
+    segmentCurves: river.segmentCurves,
+  };
+  const workingPts = getShapeWorkingPolyline(shape);
+  const { total: workingTotal } = buildArcLengths(workingPts, false);
+  const pieces = splitPolylineGeometryAtArcLength(shape, arcLength);
+  if (pieces.length < 2 || workingTotal < 0.2) return [river];
+
+  const frac = Math.max(0.05, Math.min(0.95, arcLength / workingTotal));
+  const midWidth =
+    Math.round((river.startWidthCells + (river.endWidthCells - river.startWidthCells) * frac) * 100) /
+    100;
+
+  return [
+    {
+      ...river,
+      id: `${idPrefix}-a-${river.id}`,
+      points: pieces[0].points,
+      curved: false,
+      segmentCurves: pieces[0].segmentCurves,
+      endWidthCells: midWidth,
+    },
+    {
+      ...river,
+      id: `${idPrefix}-b-${river.id}`,
+      points: pieces[1].points,
+      curved: false,
+      segmentCurves: pieces[1].segmentCurves,
+      startWidthCells: midWidth,
+    },
+  ];
+}
+
+/**
+ * Splits an open World Atlas `WorldTrail` (road, caravan route, sea lane) cleanly at `arcLength`.
+ */
+export function splitWorldTrailAtArcLength(
+  trail: WorldTrail,
+  arcLength: number,
+  idPrefix = "tsplit",
+): WorldTrail[] {
+  const shape: PolylineSplitShape = {
+    points: trail.points,
+    closed: false,
+    curved: trail.curved,
+    segmentCurves: trail.segmentCurves,
+  };
+  const pieces = splitPolylineGeometryAtArcLength(shape, arcLength);
+  if (pieces.length < 2) return [trail];
+
+  return pieces.map((geom, idx) => ({
+    ...trail,
+    id: `${idPrefix}-${idx === 0 ? "a" : "b"}-${trail.id}`,
+    points: geom.points,
+    curved: false,
+    segmentCurves: geom.segmentCurves,
+  }));
+}
+
+/**
+ * Re-parents doors, windows, gates, and hatches attached to `originalWallId` after a wall
+ * is split or breached so portals never hold stale wall IDs. Portals that still sit on a
+ * surviving split segment re-bind to that segment; portals inside a carved breach gap cleanly
+ * detach (`wallId: undefined`) without being destroyed.
+ */
+export function rebindPortalsAfterWallCut(
+  portals: PortalNode[] | undefined,
+  originalWallId: string,
+  replacementWalls: WallSegment[],
+): PortalNode[] | undefined {
+  if (!portals || portals.length === 0) return portals;
+  let changed = false;
+  const next = portals.map((portal) => {
+    if (portal.wallId !== originalWallId) return portal;
+    let bestWall: WallSegment | null = null;
+    let bestDist = Infinity;
+    for (const w of replacementWalls) {
+      if (w.points.length < 2) continue;
+      const hit = distanceToWall({ x: portal.x, y: portal.y }, w);
+      const maxAttach = Math.max(0.65, w.thicknessCells * 1.6);
+      if (hit.dist <= maxAttach && hit.dist < bestDist) {
+        bestDist = hit.dist;
+        bestWall = w;
+      }
+    }
+    const nextWallId = bestWall ? bestWall.id : undefined;
+    if (nextWallId !== portal.wallId) {
+      changed = true;
+      return { ...portal, wallId: nextWallId };
+    }
+    return portal;
+  });
+  return changed ? next : portals;
+}
+
+// ============================================================================
+// Topology-Aware Wall -> Portal Sync Engine (Doors, Windows, Gates & Hatches)
+// ============================================================================
+
+interface EdgeProjection {
+  segIdx: number;
+  segT: number; // normalized [0..1] arc-length fraction within segment `segIdx`
+  segLen: number;
+  closest: Point2D;
+  tangentRad: number;
+  dist: number;
+}
+
+function edgePolylineLength(sub: Point2D[]): number {
+  let len = 0;
+  for (let i = 0; i < sub.length - 1; i++) {
+    len += Math.hypot(sub[i + 1].x - sub[i].x, sub[i + 1].y - sub[i].y);
+  }
+  return len;
+}
+
+function projectPointOntoEdges(
+  edges: Point2D[][],
+  pt: Point2D,
+  onlySegIdx?: number,
+): EdgeProjection | null {
+  if (edges.length === 0) return null;
+  let best: EdgeProjection | null = null;
+  const startEi = onlySegIdx !== undefined ? onlySegIdx : 0;
+  const endEi = onlySegIdx !== undefined ? onlySegIdx : edges.length - 1;
+
+  for (let ei = startEi; ei <= endEi; ei++) {
+    const sub = edges[ei];
+    if (!sub || sub.length < 2) continue;
+    const totalSegLen = edgePolylineLength(sub);
+    if (totalSegLen < 1e-5) continue;
+    let acc = 0;
+    for (let k = 0; k < sub.length - 1; k++) {
+      const a = sub[k];
+      const b = sub[k + 1];
+      const chordLen = Math.hypot(b.x - a.x, b.y - a.y);
+      if (chordLen < 1e-6) continue;
+      const hit = distanceToSegment(pt, a, b);
+      if (!best || hit.dist < best.dist) {
+        const sLocal = acc + hit.t * chordLen;
+        best = {
+          segIdx: ei,
+          segT: Math.max(0, Math.min(1, sLocal / totalSegLen)),
+          segLen: totalSegLen,
+          closest: hit.closest,
+          tangentRad: Math.atan2(b.y - a.y, b.x - a.x),
+          dist: hit.dist,
+        };
+      }
+      acc += chordLen;
+    }
+  }
+  return best;
+}
+
+function vertexTangentOnSub(sub: Point2D[], idx: number): number {
+  const prev = sub[Math.max(0, idx - 1)];
+  const next = sub[Math.min(sub.length - 1, idx + 1)];
+  return Math.atan2(next.y - prev.y, next.x - prev.x);
+}
+
+function lerpAngleRad(a: number, b: number, t: number): number {
+  const diff = normalizeRadSigned(b - a);
+  return normalizeRadSigned(a + diff * t);
+}
+
+function evaluateEdgeAtT(
+  edges: Point2D[][],
+  segIdx: number,
+  segT: number,
+): { x: number; y: number; tangentRad: number; segLen: number } | null {
+  const sub = edges[segIdx];
+  if (!sub || sub.length < 2) return null;
+  const totalSegLen = edgePolylineLength(sub);
+  if (totalSegLen < 1e-5) {
+    return { x: sub[0].x, y: sub[0].y, tangentRad: 0, segLen: 0 };
+  }
+  const targetS = Math.max(0, Math.min(1, segT)) * totalSegLen;
+  let acc = 0;
+  for (let k = 0; k < sub.length - 1; k++) {
+    const a = sub[k];
+    const b = sub[k + 1];
+    const chordLen = Math.hypot(b.x - a.x, b.y - a.y);
+    if (chordLen < 1e-6) continue;
+    if (acc + chordLen >= targetS - 1e-6 || k === sub.length - 2) {
+      const localT = Math.max(0, Math.min(1, (targetS - acc) / chordLen));
+      const tangentRad =
+        sub.length > 2
+          ? lerpAngleRad(vertexTangentOnSub(sub, k), vertexTangentOnSub(sub, k + 1), localT)
+          : Math.atan2(b.y - a.y, b.x - a.x);
+      return {
+        x: a.x + (b.x - a.x) * localT,
+        y: a.y + (b.y - a.y) * localT,
+        tangentRad,
+        segLen: totalSegLen,
+      };
+    }
+    acc += chordLen;
+  }
+  const lastA = sub[sub.length - 2];
+  const lastB = sub[sub.length - 1];
+  return {
+    x: lastB.x,
+    y: lastB.y,
+    tangentRad: Math.atan2(lastB.y - lastA.y, lastB.x - lastA.x),
+    segLen: totalSegLen,
+  };
+}
+
+function normalizeRadSigned(a: number): number {
+  let out = a;
+  while (out > Math.PI) out -= Math.PI * 2;
+  while (out <= -Math.PI) out += Math.PI * 2;
+  return out;
+}
+
+/**
+ * Preserves whether `oldRot` pointed parallel or anti-parallel to `oldTangent` so
+ * inward/outward swing direction (`swingInvert`) and hinge jamb (`hingeFlip`) NEVER flip
+ * when a wall curves, rotates, or reshapes.
+ */
+function preservePortalRotationParity(
+  oldRot: number,
+  oldTangent: number,
+  newTangent: number,
+): number {
+  const dot =
+    Math.cos(oldRot) * Math.cos(oldTangent) + Math.sin(oldRot) * Math.sin(oldTangent);
+  return normalizeRadSigned(dot < 0 ? newTangent + Math.PI : newTangent);
+}
+
+function edgesPracticallyEqual(a: Point2D[] | undefined, b: Point2D[] | undefined): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (Math.hypot(a[i].x - b[i].x, a[i].y - b[i].y) > 1e-4) return false;
+  }
+  return true;
+}
+
+function detectUniformWallTranslation(
+  prevWall: WallSegment,
+  nextWall: WallSegment,
+): Point2D | null {
+  if (
+    prevWall.points.length !== nextWall.points.length ||
+    prevWall.points.length < 2 ||
+    prevWall.closed !== nextWall.closed ||
+    prevWall.curved !== nextWall.curved
+  ) {
+    return null;
+  }
+  const dx = nextWall.points[0].x - prevWall.points[0].x;
+  const dy = nextWall.points[0].y - prevWall.points[0].y;
+  for (let i = 1; i < prevWall.points.length; i++) {
+    if (
+      Math.abs(nextWall.points[i].x - prevWall.points[i].x - dx) > 1e-4 ||
+      Math.abs(nextWall.points[i].y - prevWall.points[i].y - dy) > 1e-4
+    ) {
+      return null;
+    }
+  }
+  const pc = prevWall.segmentCurves;
+  const nc = nextWall.segmentCurves;
+  const segCount = getWallSegmentCount(prevWall.points, prevWall.closed);
+  for (let i = 0; i < segCount; i++) {
+    const pv = pc?.[i] ?? 0;
+    const nv = nc?.[i] ?? 0;
+    if (Math.abs(pv - nv) > 1e-4) return null;
+  }
+  return { x: dx, y: dy };
+}
+
+function detectInsertedVertexIndex(prevPts: Point2D[], nextPts: Point2D[]): number {
+  if (nextPts.length !== prevPts.length + 1) return -1;
+  for (let cand = 0; cand < nextPts.length; cand++) {
+    let ok = true;
+    for (let i = 0; i < prevPts.length; i++) {
+      const ni = i < cand ? i : i + 1;
+      if (Math.hypot(prevPts[i].x - nextPts[ni].x, prevPts[i].y - nextPts[ni].y) > 1e-3) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) return cand;
+  }
+  return -1;
+}
+
+function detectRemovedVertexIndex(prevPts: Point2D[], nextPts: Point2D[]): number {
+  if (nextPts.length !== prevPts.length - 1) return -1;
+  for (let cand = 0; cand < prevPts.length; cand++) {
+    let ok = true;
+    for (let i = 0; i < nextPts.length; i++) {
+      const pi = i < cand ? i : i + 1;
+      if (Math.hypot(prevPts[pi].x - nextPts[i].x, prevPts[pi].y - nextPts[i].y) > 1e-3) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) return cand;
+  }
+  return -1;
+}
+
+/**
+ * Resolves all doors, windows, gates, and hatches hosted on `wall` — including both explicitly
+ * linked portals (`p.wallId === wall.id`) AND legacy/imported unbound portals (`!p.wallId`)
+ * physically seated flush inside `wall` (when `wall` is their uniquely closest wall).
+ */
+export function findAttachedWallPortals(
+  wall: WallSegment,
+  layerPortals: PortalNode[] | undefined,
+  allWalls?: WallSegment[],
+): PortalNode[] {
+  if (!layerPortals || layerPortals.length === 0 || wall.points.length < 2) return [];
+  const maxFlushDist = Math.max(0.38, wall.thicknessCells * 1.15);
+  const out: PortalNode[] = [];
+
+  for (const p of layerPortals) {
+    if (p.wallId) {
+      if (p.wallId === wall.id) out.push(p);
+      continue;
+    }
+    const selfHit = distanceToWall({ x: p.x, y: p.y }, wall);
+    if (selfHit.dist > maxFlushDist) continue;
+    let anotherCloser = false;
+    if (allWalls) {
+      for (const other of allWalls) {
+        if (other.id === wall.id || other.points.length < 2) continue;
+        const oh = distanceToWall({ x: p.x, y: p.y }, other);
+        if (oh.dist < selfHit.dist - 1e-4) {
+          anotherCloser = true;
+          break;
+        }
+      }
+    }
+    if (!anotherCloser) out.push(p);
+  }
+  return out;
+}
+
+export interface SyncPortalsForWallEditResult {
+  portals: PortalNode[];
+  movedPortalIds: string[];
+  changed: boolean;
+}
+
+/**
+ * Synchronizes every door, window, gate, and hatch hosted on `prevWall` when `prevWall` moves,
+ * reshapes, curves, inserts/removes vertices, or toggles closed loop.
+ *
+ * Uses topology-aware per-segment `(segIdx, segT)` parametric tracking so:
+ * - Untouched segments of a room NEVER shift their portals.
+ * - Curved/rotated segments smoothly carry portals at exact local arc fraction & tangent angle
+ *   while preserving swing/hinge direction parity.
+ * - Splitting a segment via midpoint `+` drag cleanly seats hosted doors beside the new corner
+ *   rather than abandoning them in mid-air or straddling a sharp 90° bend.
+ */
+export function syncPortalsForWallEdit(
+  prevWall: WallSegment,
+  nextWall: WallSegment,
+  layerPortals: PortalNode[] | undefined,
+  opts?: {
+    allWalls?: WallSegment[];
+    insertedVertexIndex?: number;
+    removedVertexIndex?: number;
+  },
+): SyncPortalsForWallEditResult {
+  if (!layerPortals || layerPortals.length === 0) {
+    return { portals: layerPortals ?? [], movedPortalIds: [], changed: false };
+  }
+  const attached = findAttachedWallPortals(prevWall, layerPortals, opts?.allWalls);
+  if (attached.length === 0) {
+    return { portals: layerPortals, movedPortalIds: [], changed: false };
+  }
+  const attachedIds = new Set(attached.map((p) => p.id));
+
+  // Fast Path 1: Pure uniform wall translation (whole-wall drag) -> exact (dx, dy), zero drift!
+  const uniformDelta = detectUniformWallTranslation(prevWall, nextWall);
+  if (uniformDelta) {
+    const movedIds: string[] = [];
+    let changed = false;
+    const isZero = Math.hypot(uniformDelta.x, uniformDelta.y) < 1e-6;
+    const nextPortals = layerPortals.map((p) => {
+      if (!attachedIds.has(p.id)) return p;
+      const needsBind = p.wallId !== nextWall.id;
+      if (isZero && !needsBind) return p;
+      changed = true;
+      movedIds.push(p.id);
+      return {
+        ...p,
+        wallId: nextWall.id,
+        x: Math.round((p.x + uniformDelta.x) * 10000) / 10000,
+        y: Math.round((p.y + uniformDelta.y) * 10000) / 10000,
+      };
+    });
+    return { portals: changed ? nextPortals : layerPortals, movedPortalIds: movedIds, changed };
+  }
+
+  const prevEdges = sampleShapePerEdge(prevWall);
+  const nextEdges = sampleShapePerEdge(nextWall);
+  if (prevEdges.length === 0 || nextEdges.length === 0) {
+    return { portals: layerPortals, movedPortalIds: [], changed: false };
+  }
+
+  const insIdx =
+    opts?.insertedVertexIndex !== undefined
+      ? opts.insertedVertexIndex
+      : detectInsertedVertexIndex(prevWall.points, nextWall.points);
+  const remIdx =
+    insIdx < 0
+      ? opts?.removedVertexIndex !== undefined
+        ? opts.removedVertexIndex
+        : detectRemovedVertexIndex(prevWall.points, nextWall.points)
+      : -1;
+
+  const movedIds: string[] = [];
+  let changed = false;
+
+  const nextPortals = layerPortals.map((p) => {
+    if (!attachedIds.has(p.id)) return p;
+    const proj = projectPointOntoEdges(prevEdges, { x: p.x, y: p.y });
+    if (!proj) return p;
+
+    let targetSegIdx = -1;
+    let targetT = proj.segT;
+    let cornerClearSide: "start" | "end" | null = null;
+    let shouldDetach = false;
+
+    if (insIdx >= 0 && nextWall.points.length === prevWall.points.length + 1) {
+      // Vertex inserted at `insIdx`, splitting old segment `splitSeg = insIdx - 1`
+      const splitSeg = insIdx === 0 ? prevEdges.length - 1 : insIdx - 1;
+      if (proj.segIdx < splitSeg) {
+        targetSegIdx = proj.segIdx;
+      } else if (proj.segIdx > splitSeg) {
+        targetSegIdx = proj.segIdx + 1;
+      } else {
+        // Portal lived ON the split segment -> seat cleanly on left half (splitSeg) or right half (splitSeg + 1)
+        const insPt = nextWall.points[insIdx];
+        const insProj = projectPointOntoEdges(prevEdges, insPt, splitSeg);
+        const uSplit = insProj ? Math.max(0.08, Math.min(0.92, insProj.segT)) : 0.5;
+        const firstHalfIdx = splitSeg;
+        const secondHalfIdx = (splitSeg + 1) % nextEdges.length;
+
+        // Check corner bend angle at the newly inserted vertex
+        const evA = evaluateEdgeAtT(nextEdges, firstHalfIdx, 1);
+        const evB = evaluateEdgeAtT(nextEdges, secondHalfIdx, 0);
+        let bendRad = 0;
+        if (evA && evB) {
+          const dAng = Math.abs(normalizeRadSigned(evB.tangentRad - evA.tangentRad));
+          bendRad = dAng;
+        }
+        const sharpCorner = bendRad > 0.28; // > ~16 deg bend at inserted vertex
+
+        if (proj.segT < uSplit) {
+          targetSegIdx = firstHalfIdx;
+          targetT = Math.max(0, Math.min(1, proj.segT / uSplit));
+          if (sharpCorner) cornerClearSide = "end";
+        } else {
+          targetSegIdx = secondHalfIdx;
+          targetT = Math.max(0, Math.min(1, (proj.segT - uSplit) / (1 - uSplit)));
+          if (sharpCorner) cornerClearSide = "start";
+        }
+      }
+    } else if (remIdx >= 0 && nextWall.points.length === prevWall.points.length - 1) {
+      // Vertex removed at `remIdx`
+      const prevCount = prevEdges.length;
+      if (!prevWall.closed && remIdx === 0) {
+        if (proj.segIdx === 0) {
+          shouldDetach = true;
+        } else {
+          targetSegIdx = proj.segIdx - 1;
+        }
+      } else if (!prevWall.closed && remIdx === prevWall.points.length - 1) {
+        if (proj.segIdx === prevCount - 1) {
+          shouldDetach = true;
+        } else {
+          targetSegIdx = proj.segIdx;
+        }
+      } else {
+        // Interior (or closed-loop) vertex removed: old segA and segB merge into one segment
+        const segA = (remIdx - 1 + prevCount) % prevCount;
+        const segB = remIdx % prevCount;
+        const mergedIdx = remIdx === 0 ? nextEdges.length - 1 : remIdx - 1;
+        if (proj.segIdx === segA || proj.segIdx === segB) {
+          const lenA = edgePolylineLength(prevEdges[segA]);
+          const lenB = edgePolylineLength(prevEdges[segB]);
+          const totalAB = Math.max(1e-5, lenA + lenB);
+          targetSegIdx = mergedIdx;
+          targetT =
+            proj.segIdx === segA
+              ? (proj.segT * lenA) / totalAB
+              : (lenA + proj.segT * lenB) / totalAB;
+        } else if (proj.segIdx > remIdx) {
+          targetSegIdx = proj.segIdx - 1;
+        } else {
+          targetSegIdx = proj.segIdx;
+        }
+      }
+    } else if (prevWall.points.length === nextWall.points.length) {
+      // Same vertex count (corner move, curve drag, straighten, flip curve, close/open loop)
+      if (proj.segIdx >= nextEdges.length) {
+        // Closing segment disappeared when toggling closed -> open
+        shouldDetach = true;
+      } else {
+        targetSegIdx = proj.segIdx;
+      }
+    } else {
+      // Fallback for arbitrary multi-point replacement: nearest point on updated wall
+      const fb = projectPointOntoEdges(nextEdges, { x: p.x, y: p.y });
+      if (fb) {
+        targetSegIdx = fb.segIdx;
+        targetT = fb.segT;
+      }
+    }
+
+    if (shouldDetach) {
+      if (p.wallId !== undefined) {
+        changed = true;
+        movedIds.push(p.id);
+        return { ...p, wallId: undefined };
+      }
+      return p;
+    }
+
+    if (targetSegIdx < 0 || targetSegIdx >= nextEdges.length) {
+      return p;
+    }
+
+    // If the mapped segment's geometry didn't move at all, leave portal coordinates 100% untouched!
+    if (
+      cornerClearSide === null &&
+      Math.abs(targetT - proj.segT) < 1e-5 &&
+      edgesPracticallyEqual(prevEdges[proj.segIdx], nextEdges[targetSegIdx])
+    ) {
+      if (p.wallId !== nextWall.id) {
+        changed = true;
+        return { ...p, wallId: nextWall.id };
+      }
+      return p;
+    }
+
+    // Apply clean corner clearance when a newly inserted sharp corner sits right beside the door
+    const targetSegLen = edgePolylineLength(nextEdges[targetSegIdx]);
+    if (cornerClearSide && targetSegLen > 1e-4) {
+      const marginT = Math.min(0.46, (p.widthCells * 0.52) / targetSegLen);
+      if (cornerClearSide === "end") {
+        targetT = Math.min(targetT, 1 - marginT);
+      } else {
+        targetT = Math.max(targetT, marginT);
+      }
+    } else if (targetSegLen > 1e-4) {
+      // Keep portal strictly inside [0.02, 0.98] on reshaped edges
+      targetT = Math.max(0.02, Math.min(0.98, targetT));
+    }
+
+    const ev = evaluateEdgeAtT(nextEdges, targetSegIdx, targetT);
+    if (!ev) return p;
+
+    const nextRot = preservePortalRotationParity(p.rotationRad, proj.tangentRad, ev.tangentRad);
+    const nx = Math.round(ev.x * 10000) / 10000;
+    const ny = Math.round(ev.y * 10000) / 10000;
+    const nr = Math.round(nextRot * 10000) / 10000;
+
+    if (
+      p.wallId !== nextWall.id ||
+      Math.abs(nx - p.x) > 1e-4 ||
+      Math.abs(ny - p.y) > 1e-4 ||
+      Math.abs(normalizeRadSigned(nr - p.rotationRad)) > 1e-4
+    ) {
+      changed = true;
+      movedIds.push(p.id);
+      return {
+        ...p,
+        wallId: nextWall.id,
+        x: nx,
+        y: ny,
+        rotationRad: nr,
+      };
+    }
+    return p;
+  });
+
+  return {
+    portals: changed ? nextPortals : layerPortals,
+    movedPortalIds: movedIds,
+    changed,
+  };
 }

@@ -56,35 +56,46 @@ export function describeSelection(
 ): SelectionDetails | null {
   if (!selection) return null;
 
-  // World Atlas entities live directly on doc.world (layerId === "__world__")
-  if (doc.world && selection.layerId === "__world__") {
+  // World Atlas entities live on doc.world (labels may carry their owning `world_labels` layerId or legacy "__world__")
+  if (doc.world && (selection.layerId === "__world__" || selection.kind.startsWith("world_"))) {
+    const activeRealmCode =
+      doc.levels.find((lv) => lv.id === doc.activeLevelId)?.shortCode ?? "MAP";
     if (selection.kind === "world_label") {
       const lbl = doc.world.labels.find((x) => x.id === selection.id);
       if (!lbl) return null;
+      const ownerLayer =
+        doc.layers.find((l) => l.id === (lbl.layerId ?? selection.layerId) && l.kind === "world_labels") ??
+        doc.layers.find((l) => l.levelId === doc.activeLevelId && l.kind === "world_labels");
       return {
         typeLabel: `Map Label (${lbl.category})`,
         name: lbl.text || "Untitled Label",
         subtitle: `${lbl.fontSizePx}px · ${Math.round(lbl.curveBend * 100)}% curve · ${lbl.boxStyle === "none" ? "Free" : lbl.boxStyle}`,
-        layerName: "Cartography Labels",
-        floorCode: "MAP",
-        accentHex: "#F59E0B",
+        layerName: ownerLayer?.name ?? "Map Labels",
+        floorCode: activeRealmCode,
+        accentHex: "#60A5FA",
       };
     }
     if (selection.kind === "world_river") {
       const r = doc.world.rivers.find((x) => x.id === selection.id);
       if (!r) return null;
+      const ownerLayer =
+        doc.layers.find((l) => l.id === (r.layerId ?? selection.layerId) && l.kind === "world_rivers") ??
+        doc.layers.find((l) => l.levelId === doc.activeLevelId && l.kind === "world_rivers");
       return {
         typeLabel: "Meandering River",
         name: r.name || "Unnamed River",
         subtitle: `${r.points.length} pts · ${r.startWidthCells.toFixed(2)}→${r.endWidthCells.toFixed(2)} sq · ${Math.round(r.meanderRoughness * 100)}% meander`,
-        layerName: "World Waterways",
-        floorCode: "MAP",
+        layerName: ownerLayer?.name ?? "Rivers",
+        floorCode: activeRealmCode,
         accentHex: "#38BDF8",
       };
     }
     if (selection.kind === "world_trail") {
       const t = doc.world.trails.find((x) => x.id === selection.id);
       if (!t) return null;
+      const ownerLayer =
+        doc.layers.find((l) => l.id === (t.layerId ?? selection.layerId) && l.kind === "world_trails") ??
+        doc.layers.find((l) => l.levelId === doc.activeLevelId && l.kind === "world_trails");
       const trailCurveLabel = hasWallSegmentCurves(t)
         ? "Mixed Curves"
         : t.curved
@@ -94,20 +105,23 @@ export function describeSelection(
         typeLabel: "Overland Trail",
         name: t.name || t.style.replace("_", " "),
         subtitle: `${t.points.length} pts · ${t.style.replace("_", " ")} · ${trailCurveLabel}`,
-        layerName: "Trade Routes & Sea Lanes",
-        floorCode: "MAP",
+        layerName: ownerLayer?.name ?? "Roads & Trails",
+        floorCode: activeRealmCode,
         accentHex: "#D97706",
       };
     }
     if (selection.kind === "world_region") {
       const reg = doc.world.regions.find((x) => x.id === selection.id);
       if (!reg) return null;
+      const ownerLayer =
+        doc.layers.find((l) => l.id === (reg.layerId ?? selection.layerId) && l.kind === "world_regions") ??
+        doc.layers.find((l) => l.levelId === doc.activeLevelId && l.kind === "world_regions");
       return {
         typeLabel: "Political Region",
         name: reg.name || "Realm Territory",
         subtitle: `${reg.polygon.length} pts · ${reg.clipToLand ? "Coast-clipped" : "Unclipped"} · ${reg.borderStyle}`,
-        layerName: "Political Realms",
-        floorCode: "MAP",
+        layerName: ownerLayer?.name ?? "Political Regions",
+        floorCode: activeRealmCode,
         accentHex: reg.fillColorHex || "#818CF8",
       };
     }
@@ -115,11 +129,16 @@ export function describeSelection(
       const pin = doc.world.subMapPins.find((x) => x.id === selection.id);
       if (!pin) return null;
       return {
-        typeLabel: pin.targetKind === "battlemap" ? "Linked Battlemap" : "Regional Detail Atlas",
+        typeLabel:
+          pin.targetKind === "battlemap"
+            ? "Linked Battlemap"
+            : pin.targetKind === "world_city"
+              ? "City / Local World Map"
+              : "Regional Detail Atlas",
         name: pin.label || "Sub-Map Pin",
         subtitle: "Double-click pin to jump into linked map",
         layerName: "Atlas Sub-Maps",
-        floorCode: "MAP",
+        floorCode: activeRealmCode,
         accentHex: pin.colorHex || "#E5A93C",
       };
     }

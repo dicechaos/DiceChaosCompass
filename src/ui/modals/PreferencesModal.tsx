@@ -1,8 +1,9 @@
 import React from "react";
 import { Settings } from "lucide-react";
+import { requestConfirm } from "@/store/confirmStore";
 import { useDocumentStore } from "@/store/documentStore";
 import { ModalDialog } from "@/ui/common/ModalDialog";
-import { DEFAULT_PREFERENCES } from "@/types/map";
+import { DEFAULT_PREFERENCES, type MapCellScaleUnit, type MapTargetKind } from "@/types/map";
 
 export const PreferencesModal: React.FC = () => {
   const open = useDocumentStore((s) => s.preferencesModalOpen);
@@ -21,10 +22,20 @@ export const PreferencesModal: React.FC = () => {
           <button
             type="button"
             className="dc-btn"
-            onClick={() => {
-              st.updatePreferences({ ...DEFAULT_PREFERENCES });
-              st.pushToast("Restored default preferences");
-            }}
+            onClick={() =>
+              requestConfirm({
+                title: "Reset all studio preferences?",
+                message:
+                  "Restore every canvas, TV scale, autosave, grid, and performance setting back to factory defaults?",
+                hint: "Your custom preferences cannot be restored with Ctrl+Z.",
+                confirmLabel: "Reset Defaults",
+                tone: "danger",
+                onConfirm: () => {
+                  st.updatePreferences({ ...DEFAULT_PREFERENCES });
+                  st.pushToast("Restored default preferences");
+                },
+              })
+            }
           >
             Reset Defaults
           </button>
@@ -48,7 +59,41 @@ export const PreferencesModal: React.FC = () => {
           }}
         >
           <div style={{ fontSize: 11, fontWeight: 700, color: "var(--accent-gold)", marginBottom: 10 }}>
-            CANVAS &amp; TV DEFAULTS
+            CANVAS, SCALE &amp; TV DEFAULTS
+          </div>
+          <div className="dc-field-row">
+            <span className="dc-field-label">Default Map Purpose</span>
+            <select
+              className="dc-select"
+              value={prefs.defaultTargetKind ?? "vtt"}
+              onChange={(e) =>
+                st.updatePreferences({ defaultTargetKind: e.target.value as MapTargetKind })
+              }
+            >
+              <option value="vtt">Online VTT (Foundry / Roll20)</option>
+              <option value="tv">Tabletop TV (1&quot; Physical Scale)</option>
+              <option value="print">Physical Print (1&quot; Grid)</option>
+              <option value="custom">Custom / Freeform</option>
+            </select>
+          </div>
+          <div className="dc-field-row">
+            <span className="dc-field-label">Default Grid Scale</span>
+            <select
+              className="dc-select"
+              value={`${prefs.defaultCellScaleValue ?? 5}:${prefs.defaultCellScaleUnit ?? "ft"}`}
+              onChange={(e) => {
+                const [valStr, unitStr] = e.target.value.split(":");
+                st.updatePreferences({
+                  defaultCellScaleValue: Number(valStr) || 5,
+                  defaultCellScaleUnit: (unitStr as MapCellScaleUnit) || "ft",
+                });
+              }}
+            >
+              <option value="5:ft">5 ft / square (D&amp;D / Pathfinder)</option>
+              <option value="10:ft">10 ft / square (Old-School Dungeon)</option>
+              <option value="1.5:m">1.5 m / square (Metric Tactical)</option>
+              <option value="2:m">2 m / square (Sci-Fi / Modern Metric)</option>
+            </select>
           </div>
           <div className="dc-field-row">
             <span className="dc-field-label">Default Authoring PPI</span>
@@ -57,8 +102,10 @@ export const PreferencesModal: React.FC = () => {
               value={prefs.defaultPpi}
               onChange={(e) => st.updatePreferences({ defaultPpi: Number(e.target.value) })}
             >
-              <option value={140}>140 PPI</option>
-              <option value={256}>256 PPI (Recommended)</option>
+              <option value={70}>70 PPI (Light VTT)</option>
+              <option value={100}>100 PPI (Large VTT)</option>
+              <option value={140}>140 PPI (Foundry HD)</option>
+              <option value={256}>256 PPI (Studio HD)</option>
               <option value={300}>300 PPI (Print)</option>
             </select>
           </div>

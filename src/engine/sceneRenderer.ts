@@ -5,12 +5,29 @@ import {
   getRecolorCacheKey,
 } from "@/engine/colorShader";
 import {
+  buildDmNoteNumberMap,
+  drawDmNotePinCanvas,
+} from "@/engine/dmNoteMeta";
+import {
+  buildIndexedOccluders,
   computeVisibilityPolygon,
+  computeVisibilityPolygonCached,
   cutWallSegmentsForPortals,
   extractLightOccluders,
   sampleWallPoints,
 } from "@/engine/geometry";
-import { getOnionSkinReferenceLevel } from "@/engine/layerMeta";
+import {
+  DEFAULT_GHOST_OPTIONS,
+  getOnionSkinReferenceLevel,
+  hexToRgbTriplet,
+  resolveGhostTintHex,
+  type GhostBlueprintOptions,
+} from "@/engine/layerMeta";
+import {
+  getMorphedObjectCanvas,
+  getObjectMorphLocalBounds,
+  hasActiveObjectMorph,
+} from "@/engine/objectMorphEngine";
 import {
   computeRoofGeometry,
   getRoofPresetByAssetId,
@@ -23,6 +40,7 @@ import {
 import { renderWorldMapScene } from "@/engine/worldRenderer";
 import type {
   DcMapDocument,
+  DmPinDisplayStyle,
   LightNode,
   MapLayer,
   ObjectStamp,
@@ -50,9 +68,13 @@ export interface WorldViewportCells {
 export interface RenderOptions {
   pixelsPerCell: number;
   dmView: boolean;
+  dmPinDisplayStyle?: DmPinDisplayStyle;
+  /** When true, live canvas renders DM Notes in crisp screen-space foreground HUD instead of baking into viewport cache */
+  skipDmNotes?: boolean;
   showVttOverlay: boolean;
   showScatterOutlines: boolean;
   showOnionSkin?: boolean;
+  ghostOptions?: GhostBlueprintOptions;
   showGrid?: boolean;
   forceLightingPresetId?: string;
   onlyRoofsLayer?: boolean;
@@ -73,6 +95,22 @@ export interface RenderOptions {
   viewportCells?: WorldViewportCells;
   /** Fast interactive pass during active pan/zoom/drag (skips heavy blur/shadowBlur; crisp pass follows on settle) */
   interactive?: boolean;
+  /** Live-drag backdrop exclusion keys (`${layerId}:${objId}`) so dragged props composite in 60 FPS overlay */
+  excludeObjectKeys?: ReadonlySet<string> | null;
+  /** Live-drag backdrop exclusion keys (`${layerId}:${wallId}`) so dragged walls composite in 60 FPS overlay */
+  excludeWallKeys?: ReadonlySet<string> | null;
+  /** Live-drag backdrop exclusion keys (`${layerId}:${portalId}`) so attached portals ride live with dragged walls */
+  excludePortalKeys?: ReadonlySet<string> | null;
+  /** Live-drag backdrop exclusion keys (`${layerId}:${pathId}`) so dragged paths composite in 60 FPS overlay */
+  excludePathKeys?: ReadonlySet<string> | null;
+  /** Live-drag backdrop exclusion keys (`${layerId}:${roofId}`) so dragged roofs composite in 60 FPS overlay */
+  excludeRoofKeys?: ReadonlySet<string> | null;
+  /** Live-drag backdrop exclusion for World Atlas labels composited in 60 FPS overlay */
+  excludeWorldLabelId?: string | null;
+  /** Live-drag backdrop exclusion for World Atlas sub-map pins composited in 60 FPS overlay */
+  excludeWorldPinId?: string | null;
+  /** When true, renderWorldMapScene uses the live dirty-rect-patched world plate directly (0ms base rebuild during drag!) */
+  liveWorldSculptActive?: boolean;
 }
 
 class ImageTexturePool {
@@ -97,6 +135,7 @@ class ImageTexturePool {
   get(url: string): HTMLImageElement | null {
     const hit = this.cache.get(url);
     if (hit && hit.complete && hit.naturalWidth > 0) return hit;
+    if (typeof Image === "undefined") return null;
     if (!this.loading.has(url)) {
       const p = new Promise<HTMLImageElement | null>((resolve) => {
         const img = new Image();
@@ -118,15 +157,17 @@ class ImageTexturePool {
     return null;
   }
 
-  async ensureLoaded(urls: string[]): Promise<void> {
-    const tasks: Promise<unknown>[] = [];
+  async ensureLoaded(urls: string[]): Promise<boolean> {
+    const tasks: Promise<HTMLImageElement | null>[] = [];
     for (const url of urls) {
       if (this.cache.has(url)) continue;
       this.get(url);
       const p = this.loading.get(url);
       if (p) tasks.push(p);
     }
-    await Promise.all(tasks);
+    if (tasks.length === 0) return false;
+    const loaded = await Promise.all(tasks);
+    return loaded.some((img) => img !== null);
   }
 }
 
@@ -262,13 +303,32 @@ function isPointBoxVisible(
 const sortedObjectsCache = new WeakMap<ObjectStamp[], ObjectStamp[]>();
 const pathSampleCache = new WeakMap<SplinePath, { key: string; pts: Point2D[] }>();
 const roofGeomCache = new WeakMap<RoofStructure, ReturnType<typeof computeRoofGeometry>>();
+const wallPortalCutCache = new WeakMap<
+  WallSegment,
+  { portalsRef: PortalNode[]; segments: Array<[Point2D, Point2D]> }
+>();
+const EMPTY_PORTALS: PortalNode[] = [];
 const baseTerrainTileCache = new Map<string, HTMLCanvasElement>();
 const terrainTileCanvasCache = new Map<string, HTMLCanvasElement>();
+
+export function getCachedCutWallSegments(
+  wall: WallSegment,
+  layerPortals: PortalNode[] | undefined,
+): Array<[Point2D, Point2D]> {
+  const portalsRef = layerPortals && layerPortals.length > 0 ? layerPortals : EMPTY_PORTALS;
+  const hit = wallPortalCutCache.get(wall);
+  if (hit && hit.portalsRef === portalsRef) {
+    return hit.segments;
+  }
+  const segments = cutWallSegmentsForPortals(wall, portalsRef);
+  wallPortalCutCache.set(wall, { portalsRef, segments });
+  return segments;
+}
 
 function getSortedObjects(objects: ObjectStamp[]): ObjectStamp[] {
   let cached = sortedObjectsCache.get(objects);
   if (!cached) {
-    cached = [...objects].sort((a, b) => a.zOrder - b.zOrder);
+    cached = [...objects].sort((a, b) => (a.zOrder ?? 0) - (b.zOrder ?? 0));
     sortedObjectsCache.set(objects, cached);
   }
   return cached;
@@ -814,6 +874,93 @@ function ensureTerrainLayerScratch(w: number, h: number): {
   const layerCtx = _terrainLayerCanvas.getContext("2d");
   if (!layerCtx) return null;
   return { layerCanvas: _terrainLayerCanvas, layerCtx };
+}
+
+/**
+ * Stamps a single incremental segment (ptA -> ptB) of a Battlemap Terrain Brush into an
+ * offscreen alpha mask at O(1) per pointerMove using smooth radial feathering (ZERO per-frame
+ * full-canvas Gaussian blur!).
+ */
+export function stampTerrainLiveMaskSegment(
+  maskCtx: CanvasRenderingContext2D,
+  ptA: Point2D,
+  ptB: Point2D,
+  toScreen: (pt: Point2D) => Point2D,
+  radiusPx: number,
+  softness: number,
+): void {
+  const rPx = Math.max(3, radiusPx);
+  const sA = toScreen(ptA);
+  const sB = toScreen(ptB);
+  const distPx = Math.hypot(sB.x - sA.x, sB.y - sA.y);
+  const stepPx = Math.max(2.5, rPx * (softness > 0.1 ? 0.24 : 0.34));
+  const steps = distPx > 0.5 ? Math.max(1, Math.min(36, Math.ceil(distPx / stepPx))) : 1;
+  const innerStop = Math.max(0.08, Math.min(0.95, 1 - Math.max(0, Math.min(1, softness)) * 0.78));
+
+  maskCtx.save();
+  maskCtx.globalCompositeOperation = "source-over";
+  for (let i = 0; i < steps; i++) {
+    const t = steps > 1 ? (i + 1) / steps : 1;
+    const cx = sA.x + (sB.x - sA.x) * t;
+    const cy = sA.y + (sB.y - sA.y) * t;
+    if (softness <= 0.04) {
+      maskCtx.fillStyle = "#FFFFFF";
+      maskCtx.beginPath();
+      maskCtx.arc(cx, cy, rPx, 0, Math.PI * 2);
+      maskCtx.fill();
+    } else {
+      const grad = maskCtx.createRadialGradient(cx, cy, rPx * innerStop * 0.45, cx, cy, rPx);
+      grad.addColorStop(0, "rgba(255, 255, 255, 0.96)");
+      grad.addColorStop(innerStop, "rgba(255, 255, 255, 0.62)");
+      grad.addColorStop(1, "rgba(255, 255, 255, 0)");
+      maskCtx.fillStyle = grad;
+      maskCtx.beginPath();
+      maskCtx.arc(cx, cy, rPx, 0, Math.PI * 2);
+      maskCtx.fill();
+    }
+  }
+  maskCtx.restore();
+}
+
+/**
+ * Resolves a cached seamless CanvasPattern (with tile scale & recolor) for live Battlemap terrain painting.
+ */
+export function getTerrainPreviewPattern(
+  ctx: CanvasRenderingContext2D,
+  assetId: string,
+  ppc: number,
+  assetLookup: Map<string, VaultAsset>,
+  tileCache: Map<string, CanvasPattern | null>,
+  opts?: {
+    textureScale?: number;
+    rotationDeg?: number;
+    recolor?: TerrainStroke["recolor"];
+  },
+): { pattern: CanvasPattern; patRatio: number } | null {
+  const url = resolveAssetUrl(assetId, assetLookup);
+  const rawImg = texturePool.get(url);
+  if (!rawImg) return null;
+  const assetMeta = assetLookup.get(assetId);
+  const cacheKey = getRecolorCacheKey(url, opts?.recolor, assetMeta);
+  const texScale = Math.max(0.4, Math.min(2.5, opts?.textureScale ?? 1));
+  const rawTilePx = Math.max(24, ppc * 3.2 * texScale);
+  const tileSz = getQuantizedTileSize(rawTilePx);
+  const patRatio = rawTilePx / tileSz;
+  const patCacheKey = `${cacheKey}|${tileSz}`;
+  let cachedPat = tileCache.get(patCacheKey);
+  if (cachedPat === undefined) {
+    const img = getProcessedTexture(rawImg, url, opts?.recolor, assetMeta, 512);
+    const tileCanvas = getOrCreateTerrainTileCanvas(
+      img,
+      cacheKey,
+      tileSz,
+      assetMeta?.dominantHex || "#1A1816",
+    );
+    cachedPat = tileCanvas ? ctx.createPattern(tileCanvas, "repeat") : null;
+    tileCache.set(patCacheKey, cachedPat);
+  }
+  if (!cachedPat) return null;
+  return { pattern: cachedPat, patRatio };
 }
 
 /**
@@ -2017,7 +2164,7 @@ function drawWaterLayer(
   }
 }
 
-function drawObjectStamp(
+export function drawObjectStamp(
   ctx: CanvasRenderingContext2D,
   obj: ObjectStamp,
   ppc: number,
@@ -2025,6 +2172,7 @@ function drawObjectStamp(
   assetLookup: Map<string, VaultAsset>,
   isViewport = false,
   interactive = false,
+  dragLift = false,
 ) {
   const url = resolveAssetUrl(obj.assetId, assetLookup);
   const rawImg = texturePool.get(url);
@@ -2048,14 +2196,38 @@ function drawObjectStamp(
   ctx.globalAlpha = obj.opacity * layerOpacity;
 
   if (img) {
-    if (!interactive && obj.castsShadow !== false && assetMeta?.castsShadow !== false) {
+    if (dragLift) {
+      ctx.shadowColor = "rgba(4, 8, 16, 0.58)";
+      ctx.shadowBlur = Math.min(14, Math.max(5, ppc * 0.16));
+      ctx.shadowOffsetX = Math.min(8, Math.max(3, ppc * 0.08));
+      ctx.shadowOffsetY = Math.min(12, Math.max(5, ppc * 0.14));
+    } else if (!interactive && obj.castsShadow !== false && assetMeta?.castsShadow !== false) {
       // Grounded directional shadow (capped in screen/device px so 400-800% zoom never creates 40px blurs!)
       ctx.shadowColor = "rgba(5, 9, 16, 0.5)";
       ctx.shadowBlur = Math.min(8, Math.max(2.5, ppc * 0.1));
       ctx.shadowOffsetX = Math.min(6, ppc * 0.06);
       ctx.shadowOffsetY = Math.min(9, ppc * 0.1);
     }
-    ctx.drawImage(img, -wPx / 2, -hPx / 2, wPx, hPx);
+    const morphed = hasActiveObjectMorph(obj)
+      ? getMorphedObjectCanvas(
+          img,
+          `${getRecolorCacheKey(url, obj.recolor, assetMeta)}@${texCap}`,
+          obj,
+          ppc,
+          { preview: interactive || dragLift, maxDimPx: !isViewport ? 1024 : 640 },
+        )
+      : null;
+    if (morphed) {
+      ctx.drawImage(
+        morphed.canvas,
+        morphed.minXCells * ppc,
+        morphed.minYCells * ppc,
+        morphed.widthCells * ppc,
+        morphed.heightCells * ppc,
+      );
+    } else {
+      ctx.drawImage(img, -wPx / 2, -hPx / 2, wPx, hPx);
+    }
   } else {
     ctx.fillStyle = "rgba(139, 92, 246, 0.25)";
     ctx.strokeStyle = "#8B5CF6";
@@ -2234,21 +2406,22 @@ function drawLightingPass(
   overridePresetId?: string,
   clipPx?: ClipRectPx,
   vp?: WorldViewportCells,
+  interactive = false,
 ) {
   if (!doc.lighting.enabled) return;
 
   let ambientHex = doc.lighting.ambientColorHex;
   let ambientIntensity = doc.lighting.ambientIntensity;
   if (overridePresetId) {
-    const preset = doc.lighting.presets.find((p) => p.id === overridePresetId);
+    const preset = (doc.lighting.presets ?? []).find((p) => p.id === overridePresetId);
     if (preset) {
       ambientHex = preset.ambientColorHex;
       ambientIntensity = preset.ambientIntensity;
     }
   }
 
-  // Cap live viewport lightmap resolution <= 560px (hardware-upscaled smoothly & cached across pan/zoom!)
-  const maxLmSide = vp ? 560 : 1024;
+  // Cap live viewport lightmap resolution <= 560px (384px during interactive light drags -> crisp 560px on settle!)
+  const maxLmSide = vp ? (interactive ? 384 : 560) : 1024;
   const baseScale = wPx > 1200 ? 0.25 : 0.35;
   const maxSideScale = maxLmSide / Math.max(1, wPx, hPx);
   const lmScale = Math.min(baseScale, maxSideScale);
@@ -2284,13 +2457,16 @@ function drawLightingPass(
     lctx.fillStyle = `rgb(${mr}, ${mg}, ${mb})`;
     lctx.fillRect(0, 0, lmW, lmH);
 
-    const occluders = extractLightOccluders(walls, portals);
-    const softnessPx = Math.max(0, Math.min(5, (doc.lighting.shadowSoftness ?? 0.5) * 4.2));
+    const indexedOccluders = buildIndexedOccluders(extractLightOccluders(walls, portals));
+    const softnessPx = interactive
+      ? 0
+      : Math.max(0, Math.min(5, (doc.lighting.shadowSoftness ?? 0.5) * 4.2));
+    const radialSamples = interactive ? 28 : 44;
     const lightPolys: Array<{ light: LightNode; poly: Point2D[] }> = [];
 
     lctx.globalCompositeOperation = "lighter";
     for (const light of lights) {
-      const poly = computeVisibilityPolygon(light, occluders, 44);
+      const { poly } = computeVisibilityPolygonCached(light, indexedOccluders, radialSamples);
       if (poly.length < 3) continue;
       lightPolys.push({ light, poly });
 
@@ -2541,40 +2717,28 @@ function drawVttAndDmOverlays(
     ctx.restore();
   }
 
-  // DM-Only Secret Notes & Trap Callouts (stripped automatically in Player View!)
-  if (opts.dmView) {
+  // DM-Only Secret Notes & Trap Callouts (plus Revealed-to-Players campaign pins!)
+  if (!opts.skipDmNotes) {
+    const pinStyle = opts.dmPinDisplayStyle ?? "pill";
+    const numberMap = buildDmNoteNumberMap(doc);
+    const pinScaleMult = doc.mode === "world" ? (doc.world?.dmPinScale ?? 1) : (doc.canvas.dmPinScale ?? 1);
     for (const layer of doc.layers) {
       if (opts.isolatedLevelId) {
-        if (layer.levelId !== opts.isolatedLevelId || !layer.dmOnly) continue;
-      } else if (!layer.visible || !layer.dmOnly) {
+        if (layer.levelId !== opts.isolatedLevelId) continue;
+      } else if (!layer.visible) {
         continue;
       }
       for (const note of layer.dmNotes ?? []) {
-        if (!isRectVisible(note.x - 4, note.y - 1.5, note.x + 4, note.y + 1.5, vp)) continue;
-        const nx = note.x * ppc;
-        const ny = note.y * ppc;
-        const selected = opts.selectedId === note.id;
-        ctx.save();
-        ctx.font = `600 ${Math.max(10, Math.round(ppc * 0.24))}px Inter, system-ui, sans-serif`;
-        const label = `[${note.badge}] ${note.title}`;
-        const metrics = ctx.measureText(label);
-        const padX = Math.max(6, ppc * 0.16);
-        const boxH = Math.max(20, ppc * 0.52);
-        const boxW = metrics.width + padX * 2;
-
-        ctx.fillStyle = "rgba(18, 20, 26, 0.90)";
-        ctx.strokeStyle = selected ? "#E5A93C" : note.colorHex;
-        ctx.lineWidth = selected ? 2.5 : 1.5;
-        ctx.beginPath();
-        ctx.roundRect(nx - boxW / 2, ny - boxH / 2, boxW, boxH, 5);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = note.colorHex;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(label, nx, ny + 0.5);
-        ctx.restore();
+        if (!opts.dmView && !note.revealedToPlayers) continue;
+        if (!isRectVisible(note.x - 5, note.y - 2.5, note.x + 5, note.y + 1.5, vp)) continue;
+        drawDmNotePinCanvas(ctx, note, {
+          x: note.x * ppc,
+          y: note.y * ppc,
+          scalePx: Math.max(24, ppc * 0.85 * pinScaleMult),
+          style: pinStyle,
+          pinNumber: numberMap.get(note.id),
+          selected: opts.selectedId === note.id,
+        });
       }
     }
   }
@@ -2997,7 +3161,18 @@ export function renderMapScene(
       if (roofLevelIds.has(layer.levelId) && layer.objects && layer.objects.length > 0) {
         const sorted = getSortedObjects(layer.objects);
         for (const obj of sorted) {
-          const pad = Math.max(obj.widthCells, obj.heightCells) * 0.8 + 0.5;
+          if (opts.excludeObjectKeys?.has(`${layer.id}:${obj.id}`)) continue;
+          let pad = Math.max(obj.widthCells, obj.heightCells) * 0.8 + 0.5;
+          if (hasActiveObjectMorph(obj)) {
+            const mb = getObjectMorphLocalBounds(obj);
+            const maxR = Math.max(
+              Math.abs(mb.minX),
+              Math.abs(mb.maxX),
+              Math.abs(mb.minY),
+              Math.abs(mb.maxY),
+            );
+            pad = Math.max(pad, maxR * 1.45 + 0.5);
+          }
           if (!isRectVisible(obj.x - pad, obj.y - pad, obj.x + pad, obj.y + pad, vp)) continue;
           drawObjectStamp(ctx, obj, ppc, layer.opacity, assetLookup, Boolean(vp), interactive);
         }
@@ -3420,39 +3595,47 @@ export function renderMapScene(
               tctx.fillRect(bx, by, bw, bh);
 
               // Step B1: outward linear fade from cave mouth into normal outdoor terrain
-              tctx.globalCompositeOperation = "destination-in";
-              const outGrad = tctx.createLinearGradient(
-                apron.gradStart.x * ppc,
-                apron.gradStart.y * ppc,
-                apron.gradEnd.x * ppc,
-                apron.gradEnd.y * ppc,
-              );
-              outGrad.addColorStop(0, "rgba(0, 0, 0, 1)");
-              outGrad.addColorStop(0.25, "rgba(0, 0, 0, 0.86)");
-              outGrad.addColorStop(0.62, "rgba(0, 0, 0, 0.34)");
-              outGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
-              tctx.fillStyle = outGrad;
-              tctx.fillRect(bx, by, bw, bh);
+              const safeNormalRad = Number.isFinite(ent.normalRad) ? ent.normalRad : 0;
+              if (
+                Number.isFinite(apron.gradStart.x) &&
+                Number.isFinite(apron.gradStart.y) &&
+                Number.isFinite(apron.gradEnd.x) &&
+                Number.isFinite(apron.gradEnd.y)
+              ) {
+                tctx.globalCompositeOperation = "destination-in";
+                const outGrad = tctx.createLinearGradient(
+                  apron.gradStart.x * ppc,
+                  apron.gradStart.y * ppc,
+                  apron.gradEnd.x * ppc,
+                  apron.gradEnd.y * ppc,
+                );
+                outGrad.addColorStop(0, "rgba(0, 0, 0, 1)");
+                outGrad.addColorStop(0.25, "rgba(0, 0, 0, 0.86)");
+                outGrad.addColorStop(0.62, "rgba(0, 0, 0, 0.34)");
+                outGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+                tctx.fillStyle = outGrad;
+                tctx.fillRect(bx, by, bw, bh);
 
-              // Step B2: soft lateral side-edge feather so left & right apron flanks melt organically too!
-              const halfLat = Math.max(14, ent.widthCells * ppc * 0.68);
-              const tx = -Math.sin(ent.normalRad);
-              const ty = Math.cos(ent.normalRad);
-              const ex = ent.x * ppc;
-              const ey = ent.y * ppc;
-              const latGrad = tctx.createLinearGradient(
-                ex - tx * halfLat,
-                ey - ty * halfLat,
-                ex + tx * halfLat,
-                ey + ty * halfLat,
-              );
-              latGrad.addColorStop(0, "rgba(0, 0, 0, 0)");
-              latGrad.addColorStop(0.22, "rgba(0, 0, 0, 0.92)");
-              latGrad.addColorStop(0.5, "rgba(0, 0, 0, 1)");
-              latGrad.addColorStop(0.78, "rgba(0, 0, 0, 0.92)");
-              latGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
-              tctx.fillStyle = latGrad;
-              tctx.fillRect(bx, by, bw, bh);
+                // Step B2: soft lateral side-edge feather so left & right apron flanks melt organically too!
+                const halfLat = Math.max(14, (Number.isFinite(ent.widthCells) ? ent.widthCells : 2.2) * ppc * 0.68);
+                const tx = -Math.sin(safeNormalRad);
+                const ty = Math.cos(safeNormalRad);
+                const ex = ent.x * ppc;
+                const ey = ent.y * ppc;
+                const latGrad = tctx.createLinearGradient(
+                  ex - tx * halfLat,
+                  ey - ty * halfLat,
+                  ex + tx * halfLat,
+                  ey + ty * halfLat,
+                );
+                latGrad.addColorStop(0, "rgba(0, 0, 0, 0)");
+                latGrad.addColorStop(0.22, "rgba(0, 0, 0, 0.92)");
+                latGrad.addColorStop(0.5, "rgba(0, 0, 0, 1)");
+                latGrad.addColorStop(0.78, "rgba(0, 0, 0, 0.92)");
+                latGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+                tctx.fillStyle = latGrad;
+                tctx.fillRect(bx, by, bw, bh);
+              }
               tctx.restore();
 
               ctx.save();
@@ -3512,7 +3695,7 @@ export function renderMapScene(
 
           ctx.save();
           ctx.translate(ex, ey);
-          ctx.rotate(ent.normalRad);
+          ctx.rotate(Number.isFinite(ent.normalRad) ? ent.normalRad : 0);
 
           if (ent.thresholdStyle === "rock_mouth") {
             // Subtle cave mouth overhang shadow + twin rugged hand-inked rock buttress jambs
@@ -3617,270 +3800,82 @@ export function renderMapScene(
       );
     } else if (layer.kind === "paths") {
       for (const path of layer.paths ?? []) {
+        if (opts.excludePathKeys?.has(`${layer.id}:${path.id}`)) continue;
         if (!isPointBoxVisible(path.points, vp, path.widthCells + 1.5)) continue;
-        const sampled = getCachedSampledPath(path);
-        const pathUrl = resolveAssetUrl(path.assetId, assetLookup);
-        const rawImg = texturePool.get(pathUrl);
-        const processed = rawImg
-          ? getProcessedTexture(rawImg, pathUrl, path.recolor, assetLookup.get(path.assetId))
-          : null;
-        const aidLow = path.assetId.toLowerCase();
-        const isOrganicGroundPath =
-          aidLow.includes("dirt_") ||
-          aidLow.includes("gravel") ||
-          aidLow.includes("wagon_rut") ||
-          aidLow.includes("brook") ||
-          aidLow.includes("rapids");
-        const isStructuralPath =
-          aidLow.includes("pier") ||
-          aidLow.includes("dock") ||
-          aidLow.includes("bridge") ||
-          aidLow.includes("gangplank") ||
-          aidLow.includes("stairs") ||
-          aidLow.includes("seawall") ||
-          aidLow.includes("quay") ||
-          aidLow.includes("rope") ||
-          aidLow.includes("chain") ||
-          aidLow.includes("fence") ||
-          aidLow.includes("rail") ||
-          aidLow.includes("track") ||
-          aidLow.includes("keel");
-        const img =
-          processed && isOrganicGroundPath
-            ? getSideFeatheredStrip(processed, `${pathUrl}|${getRecolorCacheKey(pathUrl, path.recolor, assetLookup.get(path.assetId))}`)
-            : processed;
-
-        ctx.save();
-        ctx.globalAlpha = path.opacity * layer.opacity;
-        if (isStructuralPath && !interactive) {
-          ctx.shadowColor = "rgba(4, 8, 16, 0.48)";
-          ctx.shadowBlur = Math.min(8, Math.max(2, ppc * 0.08));
-          ctx.shadowOffsetX = Math.min(5, ppc * 0.05);
-          ctx.shadowOffsetY = Math.min(7, ppc * 0.08);
-        }
-        drawTexturedStrip(
-          ctx,
-          img,
-          sampled,
-          path.widthCells * ppc,
-          ppc,
-          false,
-          path.taperEnds,
-          "#94A3B8",
-          Boolean(path.flipSide),
-          Boolean(path.fadeEnds),
-          clipPx,
-        );
-        ctx.restore();
+        drawSinglePath(ctx, path, ppc, layer.opacity, assetLookup, clipPx, interactive);
       }
     } else if (layer.kind === "roofs") {
       for (const roof of layer.roofs ?? []) {
+        if (opts.excludeRoofKeys?.has(`${layer.id}:${roof.id}`)) continue;
         drawRoofStructure(ctx, roof, ppc, layer.opacity, assetLookup, vp, interactive);
       }
     } else if (layer.kind === "walls") {
       const layerPortals = layer.portals ?? [];
       for (const wall of layer.walls ?? []) {
+        // Always include wall in `allWalls` before visual exclusion so lightmapCache stays a 0ms hit on drag start!
         allWalls.push(wall);
+        if (opts.excludeWallKeys?.has(`${layer.id}:${wall.id}`)) continue;
         const maxBulge = wall.segmentCurves
           ? wall.segmentCurves.reduce<number>((m, v) => Math.max(m, Math.abs(v ?? 0)), 0)
           : 0;
         if (!isPointBoxVisible(wall.points, vp, wall.thicknessCells + 1.2 + maxBulge)) continue;
-        const carvedSegments = cutWallSegmentsForPortals(wall, layerPortals);
-        if (carvedSegments.length === 0) continue;
-
-        // Group contiguous uninterrupted carved segments into continuous runs so
-        // 90° Box corners, Hex/Octagon turrets & L-walls get seamless mitered joins
-        // while portal cutouts keep razor-sharp square door/window jambs!
-        const runs: Array<{ pts: Point2D[]; closed: boolean }> = [];
-        for (const [sa, sb] of carvedSegments) {
-          const curRun = runs[runs.length - 1];
-          if (curRun) {
-            const last = curRun.pts[curRun.pts.length - 1];
-            if (Math.hypot(sa.x - last.x, sa.y - last.y) < 1e-3) {
-              curRun.pts.push(sb);
-              continue;
-            }
-          }
-          runs.push({ pts: [sa, sb], closed: false });
-        }
-        // If a closed wall had a portal cut mid-perimeter, stitch the wrap-around run cleanly
-        if (wall.closed && runs.length > 1) {
-          const firstPt = runs[0].pts[0];
-          const lastRun = runs[runs.length - 1];
-          const lastPt = lastRun.pts[lastRun.pts.length - 1];
-          if (Math.hypot(firstPt.x - lastPt.x, firstPt.y - lastPt.y) < 1e-3) {
-            lastRun.pts.push(...runs[0].pts.slice(1));
-            runs.shift();
-          }
-        }
-        // Mark single uninterrupted closed loop cleanly so vertex 0 also gets a seamless corner join
-        if (wall.closed && runs.length === 1 && runs[0].pts.length >= 4) {
-          const r = runs[0];
-          const first = r.pts[0];
-          const last = r.pts[r.pts.length - 1];
-          if (Math.hypot(first.x - last.x, first.y - last.y) < 1e-3) {
-            r.pts.pop();
-            r.closed = true;
-          }
-        }
-
-        const wallUrl = resolveAssetUrl(wall.assetId, assetLookup);
-        const rawWallImg = texturePool.get(wallUrl);
-        const img = rawWallImg
-          ? getProcessedTexture(rawWallImg, wallUrl, wall.recolor, assetLookup.get(wall.assetId))
-          : null;
-        const stripW = wall.thicknessCells * ppc * 2.1;
-
-        ctx.save();
-        ctx.globalAlpha = layer.opacity;
-        // Fast single-pass vector contact drop shadow with true mitered corners across each run
-        ctx.save();
-        ctx.translate(Math.max(2, ppc * 0.08), Math.max(3, ppc * 0.12));
-        ctx.strokeStyle = "rgba(5, 8, 15, 0.52)";
-        ctx.lineWidth = wall.thicknessCells * ppc * 1.9;
-        ctx.lineCap = "butt";
-        ctx.lineJoin = "miter";
-        ctx.miterLimit = 2.6;
-        ctx.beginPath();
-        for (const run of runs) {
-          if (run.pts.length < 2) continue;
-          ctx.moveTo(run.pts[0].x * ppc, run.pts[0].y * ppc);
-          for (let pi = 1; pi < run.pts.length; pi++) {
-            ctx.lineTo(run.pts[pi].x * ppc, run.pts[pi].y * ppc);
-          }
-          if (run.closed) ctx.closePath();
-        }
-        ctx.stroke();
-        ctx.restore();
-
-        // Draw each uninterrupted masonry run with true picture-frame mitered trapezoid corners!
-        for (const run of runs) {
-          drawMiteredWallRun(
-            ctx,
-            img,
-            run.pts,
-            stripW,
-            ppc,
-            run.closed,
-            "#475569",
-            clipPx,
-          );
-        }
-        ctx.restore();
+        drawSingleWall(ctx, wall, layerPortals, ppc, layer.opacity, assetLookup, clipPx);
       }
       for (const portal of layerPortals) {
         allPortals.push(portal);
+        if (opts.excludePortalKeys?.has(`${layer.id}:${portal.id}`)) continue;
         const portalPad = portal.widthCells + 1.2;
         if (!isRectVisible(portal.x - portalPad, portal.y - portalPad, portal.x + portalPad, portal.y + portalPad, vp)) {
           continue;
         }
-        const portalUrl = resolveAssetUrl(portal.assetId, assetLookup);
-        const rawPortalImg = texturePool.get(portalUrl);
-        const img = rawPortalImg
-          ? getProcessedTexture(rawPortalImg, portalUrl, portal.recolor, assetLookup.get(portal.assetId))
-          : null;
-        const pw = portal.widthCells * ppc;
-        const wallThickPx = Math.max(10, ppc * 0.44);
-        const ph = Math.max(wallThickPx * 1.35, pw * 0.44);
-        const jambW = Math.max(3, ppc * 0.13);
-
-        ctx.save();
-        ctx.translate(portal.x * ppc, portal.y * ppc);
-        ctx.rotate(portal.rotationRad);
-        ctx.globalAlpha = layer.opacity;
-
-        // 1. Recessed wall threshold / window sill pocket seated inside carved masonry
-        ctx.fillStyle =
-          portal.kind === "window"
-            ? "rgba(18, 28, 44, 0.72)"
-            : "rgba(12, 14, 20, 0.45)";
-        ctx.fillRect(-pw / 2, -wallThickPx * 0.55, pw, wallThickPx * 1.1);
-
-        // 2. Crisp architectural masonry/brass wall-end jambs framing the inset opening
-        ctx.fillStyle = portal.kind === "window" ? "#3A4458" : "#2D3342";
-        ctx.strokeStyle = "#10131A";
-        ctx.lineWidth = Math.max(1, ppc * 0.03);
-        ctx.fillRect(-pw / 2 - jambW * 0.35, -wallThickPx * 0.72, jambW, wallThickPx * 1.44);
-        ctx.strokeRect(-pw / 2 - jambW * 0.35, -wallThickPx * 0.72, jambW, wallThickPx * 1.44);
-        ctx.fillRect(pw / 2 - jambW * 0.65, -wallThickPx * 0.72, jambW, wallThickPx * 1.44);
-        ctx.strokeRect(pw / 2 - jambW * 0.65, -wallThickPx * 0.72, jambW, wallThickPx * 1.44);
-
-        // 3. Draw door/gate leaf (sliding gates retract into jamb pockets; hinged doors swing open)
-        if (!portal.closed && portal.kind === "gate") {
-          const leafW = Math.max(4, (pw - jambW) * 0.2);
-          ctx.save();
-          if (img) {
-            ctx.drawImage(img, -pw / 2 + jambW * 0.4, -ph * 0.36, leafW, ph * 0.72);
-            ctx.drawImage(img, pw / 2 - jambW * 0.4 - leafW, -ph * 0.36, leafW, ph * 0.72);
-          } else {
-            ctx.fillStyle = "#38BDF8";
-            ctx.fillRect(-pw / 2 + jambW * 0.4, -wallThickPx * 0.25, leafW, wallThickPx * 0.5);
-            ctx.fillRect(pw / 2 - jambW * 0.4 - leafW, -wallThickPx * 0.25, leafW, wallThickPx * 0.5);
-          }
-          ctx.restore();
-        } else if (!portal.closed && portal.kind !== "window") {
-          // Subtle architectural swing arc + swung-open leaf on hinge
-          // Respects swingInvert (Inward / Outward) and hingeFlip (Left / Right jamb)
-          const sx = portal.hingeFlip ? -1 : 1;
-          const sy = portal.swingInvert ? -1 : 1;
-          ctx.save();
-          ctx.scale(sx, sy);
-          ctx.strokeStyle = "rgba(229, 169, 60, 0.34)";
-          ctx.lineWidth = Math.max(1, ppc * 0.025);
-          ctx.setLineDash([4, 3]);
-          ctx.beginPath();
-          ctx.arc(-pw / 2 + jambW * 0.4, 0, pw - jambW, 0, Math.PI * 0.44);
-          ctx.stroke();
-          ctx.setLineDash([]);
-
-          ctx.translate(-pw / 2 + jambW * 0.4, 0);
-          ctx.rotate(Math.PI * 0.42);
-          if (img) {
-            ctx.drawImage(img, 0, -ph * 0.36, pw - jambW * 0.8, ph * 0.72);
-          } else {
-            ctx.fillStyle = "#9A5B2C";
-            ctx.fillRect(0, -wallThickPx * 0.25, pw - jambW, wallThickPx * 0.5);
-          }
-          ctx.restore();
-        } else if (img) {
-          ctx.drawImage(img, -pw / 2, -ph / 2, pw, ph);
-        } else {
-          ctx.fillStyle = portal.kind === "window" ? "#56CCF2" : "#B45309";
-          ctx.fillRect(-pw / 2, -wallThickPx * 0.35, pw, wallThickPx * 0.7);
-        }
-
-        if (opts.selectedId === portal.id) {
-          ctx.strokeStyle = "#E5A93C";
-          ctx.lineWidth = 2;
-          ctx.strokeRect(-pw / 2 - 4, -ph / 2 - 4, pw + 8, ph + 8);
-        }
-        ctx.restore();
+        drawSinglePortal(
+          ctx,
+          portal,
+          ppc,
+          layer.opacity,
+          assetLookup,
+          opts.selectedId === portal.id,
+        );
       }
     } else if (layer.kind === "scatter_zone") {
       for (const zone of layer.scatterZones ?? []) {
         if (!isPointBoxVisible(zone.polygon, vp, 4.5)) continue;
-        for (const pl of zone.placements) {
+        // Sort by layered zOrder so floor rugs (~8) sit under furniture (~14) under tabletop clutter (~18)
+        const orderedPlacements =
+          zone.placements.length > 1 && zone.placements.some((p) => p.zOrder !== undefined)
+            ? [...zone.placements].sort((a, b) => (a.zOrder ?? 14) - (b.zOrder ?? 14))
+            : zone.placements;
+        for (const pl of orderedPlacements) {
           const meta = assetLookup.get(pl.assetId);
           const natW = meta
-            ? Math.max(0.45, Math.min(4.2, meta.widthPx / Math.max(64, meta.defaultPpi)))
+            ? Math.max(0.32, Math.min(4.8, meta.widthPx / Math.max(64, meta.defaultPpi)))
             : 1.5;
           const natH = meta
-            ? Math.max(0.45, Math.min(4.2, meta.heightPx / Math.max(64, meta.defaultPpi)))
+            ? Math.max(0.32, Math.min(4.8, meta.heightPx / Math.max(64, meta.defaultPpi)))
             : 1.5;
-          const cullPad = Math.max(natW, natH) * pl.scale * 0.8 + 0.5;
+          const worldW = pl.widthCells ?? natW * pl.scale;
+          const worldH = pl.heightCells ?? natH * pl.scale;
+          const cullPad = Math.max(worldW, worldH) * 0.8 + 0.5;
           if (!isRectVisible(pl.x - cullPad, pl.y - cullPad, pl.x + cullPad, pl.y + cullPad, vp)) {
             continue;
           }
-          const img = texturePool.get(resolveAssetUrl(pl.assetId, assetLookup));
+          const url = resolveAssetUrl(pl.assetId, assetLookup);
+          const rawImg = texturePool.get(url);
+          if (!rawImg) continue;
+          const img = pl.recolor?.enabled
+            ? getProcessedTexture(rawImg, url, pl.recolor, meta, 512)
+            : rawImg;
           if (!img) continue;
-          const drawW = natW * ppc * pl.scale;
-          const drawH = natH * ppc * pl.scale;
+          const drawW = worldW * ppc;
+          const drawH = worldH * ppc;
+          const castsShadow =
+            pl.castsShadow !== undefined ? pl.castsShadow : meta?.castsShadow !== false;
           ctx.save();
           ctx.translate(pl.x * ppc, pl.y * ppc);
           ctx.rotate(pl.rotationRad);
           ctx.scale(pl.flipX ? -1 : 1, 1);
           ctx.globalAlpha = layer.opacity;
-          if (!interactive && meta?.castsShadow !== false) {
+          if (!interactive && castsShadow) {
             ctx.shadowColor = "rgba(8, 10, 16, 0.42)";
             ctx.shadowBlur = Math.min(7, Math.max(2, ppc * 0.09));
             ctx.shadowOffsetX = Math.min(5, ppc * 0.05);
@@ -3891,8 +3886,13 @@ export function renderMapScene(
         }
         if (opts.showScatterOutlines && zone.polygon.length >= 3) {
           ctx.save();
+          const isSmart = zone.layoutMode && zone.layoutMode !== "organic";
           ctx.strokeStyle =
-            opts.selectedId === zone.id ? "#E5A93C" : "rgba(139, 92, 246, 0.72)";
+            opts.selectedId === zone.id
+              ? "#E5A93C"
+              : isSmart
+                ? "rgba(56, 189, 248, 0.72)"
+                : "rgba(139, 92, 246, 0.72)";
           ctx.lineWidth = opts.selectedId === zone.id ? 2.5 : 1.6;
           ctx.setLineDash([7, 5]);
           ctx.beginPath();
@@ -3909,10 +3909,22 @@ export function renderMapScene(
       const objects = layer.objects;
       if (objects && objects.length > 0) {
         const sorted = getSortedObjects(objects);
+        const excl = opts.excludeObjectKeys;
         for (let oi = 0; oi < sorted.length; oi++) {
           const obj = sorted[oi];
+          if (excl && excl.has(`${layer.id}:${obj.id}`)) continue;
           if (vp) {
-            const pad = Math.max(obj.widthCells, obj.heightCells) * 0.8 + 0.6;
+            let pad = Math.max(obj.widthCells, obj.heightCells) * 0.8 + 0.6;
+            if (hasActiveObjectMorph(obj)) {
+              const mb = getObjectMorphLocalBounds(obj);
+              const maxR = Math.max(
+                Math.abs(mb.minX),
+                Math.abs(mb.maxX),
+                Math.abs(mb.minY),
+                Math.abs(mb.maxY),
+              );
+              pad = Math.max(pad, maxR * 1.45 + 0.6);
+            }
             if (
               obj.x + pad < vp.minX ||
               obj.x - pad > vp.maxX ||
@@ -3962,6 +3974,7 @@ export function renderMapScene(
             opts.forceLightingPresetId,
             clipPx,
             vp,
+            interactive,
           );
           outCtx.save();
           outCtx.setTransform(1, 0, 0, 1, 0, 0);
@@ -3987,6 +4000,7 @@ export function renderMapScene(
           opts.forceLightingPresetId,
           clipPx,
           vp,
+          interactive,
         );
         bandBufs.bandCtx.save();
         bandBufs.bandCtx.setTransform(1, 0, 0, 1, 0, 0);
@@ -4011,6 +4025,7 @@ export function renderMapScene(
         opts.forceLightingPresetId,
         clipPx,
         vp,
+        interactive,
       );
       renderedBaseLighting = true;
     }
@@ -4018,7 +4033,7 @@ export function renderMapScene(
 
   ctx = outCtx;
   if (!isTransparentIsolated && !renderedBaseLighting) {
-    drawLightingPass(ctx, doc, fullW, fullH, ppc, [], [], [], opts.forceLightingPresetId, clipPx, vp);
+    drawLightingPass(ctx, doc, fullW, fullH, ppc, [], [], [], opts.forceLightingPresetId, clipPx, vp, interactive);
   }
 
   // 4. Crisp Grid Overlay (omitted on transparent isolated overlays so base floor's grid isn't doubled!)
@@ -4026,57 +4041,102 @@ export function renderMapScene(
     drawGridOverlay(ctx, doc, ppc, vp);
   }
 
-  // 4b. Onion-Skin Architectural Blueprint of Adjacent Floor (align stairs, hatches, manholes, roofs & load-bearing walls!)
+  // 4b. Onion-Skin Architectural Blueprint of Reference Floor (align stairs, hatches, manholes, roofs & load-bearing walls!)
   if (opts.showOnionSkin && activeLevel) {
-    const refLevel = getOnionSkinReferenceLevel(doc);
+    const g = opts.ghostOptions ?? DEFAULT_GHOST_OPTIONS;
+    const scopedDoc =
+      opts.isolatedLevelId && opts.isolatedLevelId !== doc.activeLevelId
+        ? { ...doc, activeLevelId: opts.isolatedLevelId }
+        : doc;
+    const refLevel = getOnionSkinReferenceLevel(scopedDoc, g.targetLevelId);
 
     if (refLevel) {
-      const refLayers = doc.layers.filter((l) => l.levelId === refLevel!.id);
+      const refLayers = doc.layers.filter((l) => l.levelId === refLevel.id);
+      const tintHex = resolveGhostTintHex(g.tint, refLevel, false);
+      const [tr, tg, tb] = hexToRgbTriplet(tintHex);
+      const opScale = Math.max(0.32, Math.min(1.85, g.opacity / 0.45));
       ctx.save();
-      ctx.strokeStyle = "rgba(56, 189, 248, 0.42)";
-      ctx.fillStyle = "rgba(56, 189, 248, 0.12)";
+      ctx.strokeStyle = `rgba(${tr}, ${tg}, ${tb}, ${Math.min(0.92, 0.42 * opScale).toFixed(3)})`;
+      ctx.fillStyle = `rgba(${tr}, ${tg}, ${tb}, ${Math.min(0.32, 0.12 * opScale).toFixed(3)})`;
       ctx.lineWidth = Math.max(1.5, ppc * 0.06);
-      ctx.setLineDash([6, 4]);
+      ctx.setLineDash([Math.max(5, ppc * 0.16), Math.max(3.5, ppc * 0.11)]);
 
       for (const rl of refLayers) {
-        for (const w of rl.walls ?? []) {
-          const pts = sampleWallPoints(w, 8);
-          if (pts.length < 2) continue;
-          ctx.beginPath();
-          pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x * ppc, p.y * ppc) : ctx.lineTo(p.x * ppc, p.y * ppc)));
-          if (w.closed) ctx.closePath();
-          ctx.stroke();
+        if (g.showWalls !== false) {
+          for (const w of rl.walls ?? []) {
+            const pts = sampleWallPoints(w, 8);
+            if (pts.length < 2) continue;
+            ctx.beginPath();
+            pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x * ppc, p.y * ppc) : ctx.lineTo(p.x * ppc, p.y * ppc)));
+            if (w.closed) ctx.closePath();
+            ctx.stroke();
+          }
         }
-        for (const p of rl.portals ?? []) {
-          ctx.save();
-          ctx.translate(p.x * ppc, p.y * ppc);
-          ctx.rotate(p.rotationRad);
-          ctx.setLineDash([]);
-          ctx.strokeStyle = "rgba(250, 204, 21, 0.55)";
-          ctx.strokeRect((-p.widthCells * ppc) / 2, -ppc * 0.22, p.widthCells * ppc, ppc * 0.44);
-          ctx.restore();
-        }
-        // Highlight stairs, companionways, ladders & hatches on the reference floor so vertical connections snap dead-on!
-        for (const o of rl.objects ?? []) {
-          if (
-            o.assetId.includes("stair") ||
-            o.assetId.includes("companionway") ||
-            o.assetId.includes("ladder") ||
-            o.assetId.includes("hatch") ||
-            o.assetId.includes("trapdoor")
-          ) {
+        if (g.showPortals !== false) {
+          for (const p of rl.portals ?? []) {
             ctx.save();
-            ctx.translate(o.x * ppc, o.y * ppc);
-            ctx.rotate(o.rotationRad);
-            ctx.setLineDash([3, 3]);
-            ctx.strokeStyle = "rgba(52, 211, 153, 0.72)";
-            ctx.fillStyle = "rgba(16, 185, 129, 0.16)";
-            ctx.fillRect((-o.widthCells * ppc) / 2, (-o.heightCells * ppc) / 2, o.widthCells * ppc, o.heightCells * ppc);
-            ctx.strokeRect((-o.widthCells * ppc) / 2, (-o.heightCells * ppc) / 2, o.widthCells * ppc, o.heightCells * ppc);
+            ctx.translate(p.x * ppc, p.y * ppc);
+            ctx.rotate(p.rotationRad);
+            ctx.setLineDash([]);
+            ctx.strokeStyle = `rgba(250, 204, 21, ${Math.min(0.95, 0.55 * opScale).toFixed(3)})`;
+            ctx.strokeRect((-p.widthCells * ppc) / 2, -ppc * 0.22, p.widthCells * ppc, ppc * 0.44);
             ctx.restore();
           }
         }
+        // Highlight stairs, companionways, ladders & hatches on the reference floor so vertical connections snap dead-on!
+        if (g.showStairs !== false) {
+          for (const o of rl.objects ?? []) {
+            if (
+              o.assetId.includes("stair") ||
+              o.assetId.includes("companionway") ||
+              o.assetId.includes("ladder") ||
+              o.assetId.includes("hatch") ||
+              o.assetId.includes("trapdoor")
+            ) {
+              ctx.save();
+              ctx.translate(o.x * ppc, o.y * ppc);
+              ctx.rotate(o.rotationRad);
+              ctx.setLineDash([Math.max(3, ppc * 0.08), Math.max(3, ppc * 0.08)]);
+              ctx.strokeStyle = `rgba(52, 211, 153, ${Math.min(0.95, 0.72 * opScale).toFixed(3)})`;
+              ctx.fillStyle = `rgba(16, 185, 129, ${Math.min(0.38, 0.16 * opScale).toFixed(3)})`;
+              ctx.fillRect((-o.widthCells * ppc) / 2, (-o.heightCells * ppc) / 2, o.widthCells * ppc, o.heightCells * ppc);
+              ctx.strokeRect((-o.widthCells * ppc) / 2, (-o.heightCells * ppc) / 2, o.widthCells * ppc, o.heightCells * ppc);
+              ctx.restore();
+            }
+          }
+        }
       }
+
+      // Optional top-right Ghost Blueprint corner pill for static exports when explicitly opted-in
+      if (!vp && g.showBadge === true) {
+        const scale = Math.max(0.75, ppc / 28);
+        const badgeFont = 11 * scale;
+        const badgeText = `GHOST · ${refLevel.shortCode} (${refLevel.name})`;
+        ctx.setLineDash([]);
+        ctx.font = `700 ${badgeFont.toFixed(1)}px ui-monospace, SFMono-Regular, monospace`;
+        const bw = ctx.measureText(badgeText).width + 16 * scale;
+        const bh = 22 * scale;
+        const bx = Math.max(10 * scale, fullW - bw - 14 * scale);
+        const by = 14 * scale;
+        const majorTextCss = `rgb(${Math.round(tr * 0.34 + 255 * 0.66)}, ${Math.round(
+          tg * 0.34 + 255 * 0.66,
+        )}, ${Math.round(tb * 0.34 + 255 * 0.66)})`;
+
+        ctx.globalAlpha = 0.88;
+        ctx.fillStyle = "rgba(11, 18, 32, 0.86)";
+        ctx.strokeStyle = `rgba(${tr}, ${tg}, ${tb}, 0.75)`;
+        ctx.lineWidth = 1.1 * scale;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, 6 * scale);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = majorTextCss;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(badgeText, bx + 8 * scale, by + bh * 0.5);
+      }
+
       ctx.restore();
     }
   }
@@ -4085,6 +4145,282 @@ export function renderMapScene(
   drawVttAndDmOverlays(ctx, doc, ppc, opts);
 
   ctx.restore();
+}
+
+/** Render a single textured path strip (shared by full scene renderer and 60 FPS live drag overlay). */
+export function drawSinglePath(
+  ctx: CanvasRenderingContext2D,
+  path: SplinePath,
+  ppc: number,
+  layerOpacity: number,
+  assetLookup: Map<string, VaultAsset>,
+  clipPx?: ClipRectPx,
+  interactive = false,
+) {
+  const sampled = getCachedSampledPath(path);
+  const pathUrl = resolveAssetUrl(path.assetId, assetLookup);
+  const rawImg = texturePool.get(pathUrl);
+  const processed = rawImg
+    ? getProcessedTexture(rawImg, pathUrl, path.recolor, assetLookup.get(path.assetId))
+    : null;
+  const aidLow = path.assetId.toLowerCase();
+  const isOrganicGroundPath =
+    aidLow.includes("dirt_") ||
+    aidLow.includes("gravel") ||
+    aidLow.includes("wagon_rut") ||
+    aidLow.includes("brook") ||
+    aidLow.includes("rapids");
+  const isStructuralPath =
+    aidLow.includes("pier") ||
+    aidLow.includes("dock") ||
+    aidLow.includes("bridge") ||
+    aidLow.includes("gangplank") ||
+    aidLow.includes("stairs") ||
+    aidLow.includes("seawall") ||
+    aidLow.includes("quay") ||
+    aidLow.includes("rope") ||
+    aidLow.includes("chain") ||
+    aidLow.includes("fence") ||
+    aidLow.includes("rail") ||
+    aidLow.includes("track") ||
+    aidLow.includes("keel");
+  const img =
+    processed && isOrganicGroundPath
+      ? getSideFeatheredStrip(
+          processed,
+          `${pathUrl}|${getRecolorCacheKey(pathUrl, path.recolor, assetLookup.get(path.assetId))}`,
+        )
+      : processed;
+
+  ctx.save();
+  ctx.globalAlpha = path.opacity * layerOpacity;
+  if (isStructuralPath && !interactive) {
+    ctx.shadowColor = "rgba(4, 8, 16, 0.48)";
+    ctx.shadowBlur = Math.min(8, Math.max(2, ppc * 0.08));
+    ctx.shadowOffsetX = Math.min(5, ppc * 0.05);
+    ctx.shadowOffsetY = Math.min(7, ppc * 0.08);
+  }
+  drawTexturedStrip(
+    ctx,
+    img,
+    sampled,
+    path.widthCells * ppc,
+    ppc,
+    false,
+    path.taperEnds,
+    "#94A3B8",
+    Boolean(path.flipSide),
+    Boolean(path.fadeEnds),
+    clipPx,
+  );
+  ctx.restore();
+}
+
+/** Render a single portal-carved, mitered textured wall run (shared by full scene renderer and 60 FPS live drag overlay). */
+export function drawSingleWall(
+  ctx: CanvasRenderingContext2D,
+  wall: WallSegment,
+  layerPortals: PortalNode[] | undefined,
+  ppc: number,
+  layerOpacity: number,
+  assetLookup: Map<string, VaultAsset>,
+  clipPx?: ClipRectPx,
+) {
+  const carvedSegments = getCachedCutWallSegments(wall, layerPortals);
+  if (carvedSegments.length === 0) return;
+
+  // Group contiguous uninterrupted carved segments into continuous runs so
+  // 90° Box corners, Hex/Octagon turrets & L-walls get seamless mitered joins
+  // while portal cutouts keep razor-sharp square door/window jambs!
+  const runs: Array<{ pts: Point2D[]; closed: boolean }> = [];
+  for (const [sa, sb] of carvedSegments) {
+    const curRun = runs[runs.length - 1];
+    if (curRun) {
+      const last = curRun.pts[curRun.pts.length - 1];
+      if (Math.hypot(sa.x - last.x, sa.y - last.y) < 1e-3) {
+        curRun.pts.push(sb);
+        continue;
+      }
+    }
+    runs.push({ pts: [sa, sb], closed: false });
+  }
+  if (wall.closed && runs.length > 1) {
+    const firstPt = runs[0].pts[0];
+    const lastRun = runs[runs.length - 1];
+    const lastPt = lastRun.pts[lastRun.pts.length - 1];
+    if (Math.hypot(firstPt.x - lastPt.x, firstPt.y - lastPt.y) < 1e-3) {
+      lastRun.pts.push(...runs[0].pts.slice(1));
+      runs.shift();
+    }
+  }
+  if (wall.closed && runs.length === 1 && runs[0].pts.length >= 4) {
+    const r = runs[0];
+    const first = r.pts[0];
+    const last = r.pts[r.pts.length - 1];
+    if (Math.hypot(first.x - last.x, first.y - last.y) < 1e-3) {
+      r.pts.pop();
+      r.closed = true;
+    }
+  }
+
+  const wallUrl = resolveAssetUrl(wall.assetId, assetLookup);
+  const rawWallImg = texturePool.get(wallUrl);
+  const img = rawWallImg
+    ? getProcessedTexture(rawWallImg, wallUrl, wall.recolor, assetLookup.get(wall.assetId))
+    : null;
+  const stripW = wall.thicknessCells * ppc * 2.1;
+
+  ctx.save();
+  ctx.globalAlpha = layerOpacity;
+  ctx.save();
+  ctx.translate(Math.max(2, ppc * 0.08), Math.max(3, ppc * 0.12));
+  ctx.strokeStyle = "rgba(5, 8, 15, 0.52)";
+  ctx.lineWidth = wall.thicknessCells * ppc * 1.9;
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "miter";
+  ctx.miterLimit = 2.6;
+  ctx.beginPath();
+  for (const run of runs) {
+    if (run.pts.length < 2) continue;
+    ctx.moveTo(run.pts[0].x * ppc, run.pts[0].y * ppc);
+    for (let pi = 1; pi < run.pts.length; pi++) {
+      ctx.lineTo(run.pts[pi].x * ppc, run.pts[pi].y * ppc);
+    }
+    if (run.closed) ctx.closePath();
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  for (const run of runs) {
+    drawMiteredWallRun(
+      ctx,
+      img,
+      run.pts,
+      stripW,
+      ppc,
+      run.closed,
+      "#475569",
+      clipPx,
+    );
+  }
+  ctx.restore();
+}
+
+/** Render a single inset door, window, gate, or hatch (shared by full scene renderer and 60 FPS live wall-drag overlay). */
+export function drawSinglePortal(
+  ctx: CanvasRenderingContext2D,
+  portal: PortalNode,
+  ppc: number,
+  layerOpacity: number,
+  assetLookup: Map<string, VaultAsset>,
+  isSelected = false,
+) {
+  const portalUrl = resolveAssetUrl(portal.assetId, assetLookup);
+  const rawPortalImg = texturePool.get(portalUrl);
+  const img = rawPortalImg
+    ? getProcessedTexture(rawPortalImg, portalUrl, portal.recolor, assetLookup.get(portal.assetId))
+    : null;
+  const pw = portal.widthCells * ppc;
+  const wallThickPx = Math.max(10, ppc * 0.44);
+  const ph = Math.max(wallThickPx * 1.35, pw * 0.44);
+  const jambW = Math.max(3, ppc * 0.13);
+
+  ctx.save();
+  ctx.translate(portal.x * ppc, portal.y * ppc);
+  ctx.rotate(portal.rotationRad);
+  ctx.globalAlpha = layerOpacity;
+
+  // 1. Recessed wall threshold / window sill pocket seated inside carved masonry
+  ctx.fillStyle =
+    portal.kind === "window"
+      ? "rgba(18, 28, 44, 0.72)"
+      : "rgba(12, 14, 20, 0.45)";
+  ctx.fillRect(-pw / 2, -wallThickPx * 0.55, pw, wallThickPx * 1.1);
+
+  // 2. Crisp architectural masonry/brass wall-end jambs framing the inset opening
+  ctx.fillStyle = portal.kind === "window" ? "#3A4458" : "#2D3342";
+  ctx.strokeStyle = "#10131A";
+  ctx.lineWidth = Math.max(1, ppc * 0.03);
+  ctx.fillRect(-pw / 2 - jambW * 0.35, -wallThickPx * 0.72, jambW, wallThickPx * 1.44);
+  ctx.strokeRect(-pw / 2 - jambW * 0.35, -wallThickPx * 0.72, jambW, wallThickPx * 1.44);
+  ctx.fillRect(pw / 2 - jambW * 0.65, -wallThickPx * 0.72, jambW, wallThickPx * 1.44);
+  ctx.strokeRect(pw / 2 - jambW * 0.65, -wallThickPx * 0.72, jambW, wallThickPx * 1.44);
+
+  // 3. Draw door/gate leaf (sliding gates retract into jamb pockets; hinged doors swing open)
+  if (!portal.closed && portal.kind === "gate") {
+    const leafW = Math.max(4, (pw - jambW) * 0.2);
+    ctx.save();
+    if (img) {
+      ctx.drawImage(img, -pw / 2 + jambW * 0.4, -ph * 0.36, leafW, ph * 0.72);
+      ctx.drawImage(img, pw / 2 - jambW * 0.4 - leafW, -ph * 0.36, leafW, ph * 0.72);
+    } else {
+      ctx.fillStyle = "#38BDF8";
+      ctx.fillRect(-pw / 2 + jambW * 0.4, -wallThickPx * 0.25, leafW, wallThickPx * 0.5);
+      ctx.fillRect(pw / 2 - jambW * 0.4 - leafW, -wallThickPx * 0.25, leafW, wallThickPx * 0.5);
+    }
+    ctx.restore();
+  } else if (!portal.closed && portal.kind !== "window") {
+    // Subtle architectural swing arc + swung-open leaf on hinge
+    // Respects swingInvert (Inward / Outward) and hingeFlip (Left / Right jamb)
+    const sx = portal.hingeFlip ? -1 : 1;
+    const sy = portal.swingInvert ? -1 : 1;
+    ctx.save();
+    ctx.scale(sx, sy);
+    ctx.strokeStyle = "rgba(229, 169, 60, 0.34)";
+    ctx.lineWidth = Math.max(1, ppc * 0.025);
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.arc(-pw / 2 + jambW * 0.4, 0, pw - jambW, 0, Math.PI * 0.44);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.translate(-pw / 2 + jambW * 0.4, 0);
+    ctx.rotate(Math.PI * 0.42);
+    if (img) {
+      ctx.drawImage(img, 0, -ph * 0.36, pw - jambW * 0.8, ph * 0.72);
+    } else {
+      ctx.fillStyle = "#9A5B2C";
+      ctx.fillRect(0, -wallThickPx * 0.25, pw - jambW, wallThickPx * 0.5);
+    }
+    ctx.restore();
+  } else if (img) {
+    ctx.drawImage(img, -pw / 2, -ph / 2, pw, ph);
+  } else {
+    ctx.fillStyle = portal.kind === "window" ? "#56CCF2" : "#B45309";
+    ctx.fillRect(-pw / 2, -wallThickPx * 0.35, pw, wallThickPx * 0.7);
+  }
+
+  if (isSelected) {
+    ctx.strokeStyle = "#E5A93C";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-pw / 2 - 4, -ph / 2 - 4, pw + 8, ph + 8);
+  }
+  ctx.restore();
+}
+
+const layerAssetIdsCache = new WeakMap<MapLayer, string[]>();
+
+function getLayerAssetIds(layer: MapLayer): string[] {
+  const cached = layerAssetIdsCache.get(layer);
+  if (cached) return cached;
+  const ids = new Set<string>();
+  layer.terrainStrokes?.forEach((s) => ids.add(s.assetId));
+  if (layer.caveSystem) {
+    ids.add(layer.caveSystem.floorAssetId);
+    ids.add(layer.caveSystem.wallAssetId);
+  }
+  layer.waterRegions?.forEach((w) => {
+    if (w.textureAssetId) ids.add(w.textureAssetId);
+  });
+  layer.paths?.forEach((p) => ids.add(p.assetId));
+  layer.roofs?.forEach((r) => ids.add(r.assetId));
+  layer.walls?.forEach((w) => ids.add(w.assetId));
+  layer.portals?.forEach((p) => ids.add(p.assetId));
+  layer.objects?.forEach((o) => ids.add(o.assetId));
+  layer.scatterZones?.forEach((z) => z.assetIds.forEach((id) => ids.add(id)));
+  const arr = Array.from(ids);
+  layerAssetIdsCache.set(layer, arr);
+  return arr;
 }
 
 export function collectAllDocAssetUrls(
@@ -4107,20 +4443,8 @@ export function collectAllDocAssetUrls(
     }
   }
   for (const layer of doc.layers) {
-    layer.terrainStrokes?.forEach((s) => ids.add(s.assetId));
-    if (layer.caveSystem) {
-      ids.add(layer.caveSystem.floorAssetId);
-      ids.add(layer.caveSystem.wallAssetId);
-    }
-    layer.waterRegions?.forEach((w) => {
-      if (w.textureAssetId) ids.add(w.textureAssetId);
-    });
-    layer.paths?.forEach((p) => ids.add(p.assetId));
-    layer.roofs?.forEach((r) => ids.add(r.assetId));
-    layer.walls?.forEach((w) => ids.add(w.assetId));
-    layer.portals?.forEach((p) => ids.add(p.assetId));
-    layer.objects?.forEach((o) => ids.add(o.assetId));
-    layer.scatterZones?.forEach((z) => z.assetIds.forEach((id) => ids.add(id)));
+    const lIds = getLayerAssetIds(layer);
+    for (let i = 0; i < lIds.length; i++) ids.add(lIds[i]);
   }
   return Array.from(ids).map((id) => resolveAssetUrl(id, assetLookup));
 }

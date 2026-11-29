@@ -2,14 +2,27 @@ import {
   writeBlobToDirectoryPath,
   type DirectoryHandleLike,
 } from "@/engine/fileSaveService";
+import { ensureDocumentFontsReady } from "@/engine/fontLibraryEngine";
 import { buildUvttPayload, computeTvCalibration } from "@/engine/geometry";
+import {
+  DEFAULT_GHOST_OPTIONS,
+  getOnionSkinReferenceLevel,
+  getWorldDataForLevel,
+  type GhostBlueprintOptions,
+} from "@/engine/layerMeta";
 import {
   collectAllDocAssetUrls,
   renderMapScene,
   texturePool,
 } from "@/engine/sceneRenderer";
 import { buildZipBlob, type ZipInputEntry } from "@/engine/zipArchive";
-import type { DcMapDocument, LevelKind, MapLevel, VaultAsset } from "@/types/map";
+import type {
+  DcMapDocument,
+  DmPinDisplayStyle,
+  LevelKind,
+  MapLevel,
+  VaultAsset,
+} from "@/types/map";
 
 export type ExportPresetId = "tv" | "uvtt" | "pdf" | "image";
 
@@ -26,6 +39,7 @@ export type ExportFolderStructure =
 export type ExportJobRole =
   | "player"
   | "dm"
+  | "ghost"
   | "daylight"
   | "vtt"
   | "roofs"
@@ -44,9 +58,14 @@ export interface ExportJobConfig {
   includeGrid: boolean;
   variantPlayer: boolean;
   variantDm: boolean;
+  dmPinDisplayStyle?: DmPinDisplayStyle;
   variantDayNight: boolean;
   variantUvtt: boolean;
   variantRoofs: boolean;
+  /** When true, emits extra Ghost-overlaid variant files mirroring enabled Player / DM toggles. */
+  variantGhost?: boolean;
+  /** Export-local Ghost Blueprint styling & optional pinned reference Realm/Floor. */
+  ghostOptions?: GhostBlueprintOptions;
   tileSizePx: number;
   /**
    * Controls multi-floor export behavior:
@@ -85,6 +104,12 @@ export interface ExportBatchJob {
   stackedLevelId?: string;
   /** True when the output requires an alpha channel (PNG/WebP, never JPEG). */
   requiresAlpha?: boolean;
+  /** When true, composites the resolved Ghost Blueprint / Ghost Realm overlay into this export. */
+  includeGhost?: boolean;
+  /** Resolved Ghost Blueprint styling & pinned target level for this specific export job. */
+  ghostOptions?: GhostBlueprintOptions;
+  /** Short code of the ghosted reference Realm/Floor (e.g. "MAP", "1F") for UI & filenames. */
+  ghostSourceShortCode?: string;
   levelShortCode?: string;
   /** Clean sortable floor folder name, e.g. "02_1F_+0ft" or "1F". */
   levelFolder?: string;
@@ -129,14 +154,39 @@ export function sortLevelsBottomUp(levels: MapLevel[]): MapLevel[] {
   });
 }
 
-export function isTransparentFloorLevel(level: MapLevel | undefined): boolean {
+export function isTransparentFloorLevel(
+  level: MapLevel | undefined,
+  docMode?: DcMapDocument["mode"],
+): boolean {
+  if (docMode === "world") return false;
   return Boolean(level && level.kind !== "ground" && level.kind !== "underground");
 }
 
 /**
+ * Resolves the Ghost Reference Realm/Floor for a given export target level.
+ * - Returns `null` on single-level documents.
+ * - Returns `null` when a pinned `ghostOptions.targetLevelId` equals `targetLevelId`
+ *   so multi-floor / multi-realm exports never emit bogus self-ghosted duplicates.
+ */
+export function resolveGhostLevelForExportJob(
+  doc: DcMapDocument,
+  targetLevelId: string,
+  ghostOptions?: GhostBlueprintOptions,
+): MapLevel | null {
+  if (doc.levels.length < 2) return null;
+  const pinnedId = ghostOptions?.targetLevelId ?? null;
+  if (pinnedId && pinnedId === targetLevelId) return null;
+  const scopedDoc =
+    doc.activeLevelId === targetLevelId
+      ? doc
+      : { ...doc, activeLevelId: targetLevelId };
+  return getOnionSkinReferenceLevel(scopedDoc, pinnedId);
+}
+
+/**
  * Pure, side-effect-free document snapshot with stacked level visibility applied for `targetLevelId`
- * (matching the live Elevator Shaft rules: B1 standalone, 1F ground, 2F over 1F, ROOF over 1F,
- * SKY-H/SKY over ROOF+1F, SKY-U over SKY+ROOF+1F).
+ * (matching the live Elevator Shaft rules in Battlemap mode, and binding the target Realm's
+ * `worldRealms` data in World Atlas mode).
  */
 export function createLevelSnapshotDoc(
   doc: DcMapDocument,
@@ -144,6 +194,30 @@ export function createLevelSnapshotDoc(
 ): DcMapDocument {
   const target = doc.levels.find((lv) => lv.id === targetLevelId) ?? doc.levels[0];
   if (!target) return doc;
+
+  if (doc.mode === "world") {
+    const syncedRealms = {
+      ...(doc.worldRealms ?? {}),
+      ...(doc.world ? { [doc.activeLevelId]: doc.world } : {}),
+    };
+    const targetWorld = getWorldDataForLevel(doc, target.id) ?? doc.world;
+    const levels = doc.levels.map((lv) => ({
+      ...lv,
+      visible: lv.id === target.id,
+    }));
+    const layers = doc.layers.map((l) => ({
+      ...l,
+      visible: l.levelId === target.id ? l.visible : false,
+    }));
+    return {
+      ...doc,
+      activeLevelId: target.id,
+      world: targetWorld,
+      worldRealms: syncedRealms,
+      levels,
+      layers,
+    };
+  }
 
   const belowDeckId =
     target.kind === "sky" &&
@@ -174,12 +248,18 @@ export function createLevelSnapshotDoc(
   });
 
   const levelMap = new Map(levels.map((lv) => [lv.id, lv]));
+  const nonSkyDmLayerCount = doc.layers.filter(
+    (x) => x.kind === "dm_notes" && levelMap.get(x.levelId)?.kind !== "sky",
+  ).length;
   const layers = doc.layers.map((l) => {
     const lv = levelMap.get(l.levelId);
     if (l.kind === "dm_notes") {
       return {
         ...l,
-        visible: target.kind === "sky" ? l.levelId === target.id : lv?.kind !== "sky",
+        visible:
+          target.kind === "sky" || nonSkyDmLayerCount > 1
+            ? l.levelId === target.id
+            : lv?.kind !== "sky",
       };
     }
     return {
@@ -309,8 +389,11 @@ export async function renderExportCanvas(
   targetPpi: number,
   options: {
     dmView: boolean;
+    dmPinDisplayStyle?: DmPinDisplayStyle;
     showVttOverlay: boolean;
     showGrid: boolean;
+    showOnionSkin?: boolean;
+    ghostOptions?: GhostBlueprintOptions;
     forceLightingPresetId?: string;
     onlyRoofsLayer?: boolean;
     isolatedLevelId?: string;
@@ -321,7 +404,9 @@ export async function renderExportCanvas(
 ): Promise<HTMLCanvasElement> {
   const renderDoc = options.stackedLevelId
     ? createLevelSnapshotDoc(doc, options.stackedLevelId)
-    : doc;
+    : options.isolatedLevelId && doc.mode === "world"
+      ? createLevelSnapshotDoc(doc, options.isolatedLevelId)
+      : doc;
 
   await texturePool.ensureLoaded(collectAllDocAssetUrls(renderDoc, assetLookup));
 
@@ -345,12 +430,16 @@ export async function renderExportCanvas(
   renderMapScene(ctx, renderDoc, assetLookup, {
     pixelsPerCell: dims.pixelsPerCell,
     dmView: options.dmView,
+    dmPinDisplayStyle: options.dmPinDisplayStyle,
     showVttOverlay: options.showVttOverlay,
     showScatterOutlines: false,
     showGrid: options.showGrid,
+    showOnionSkin: Boolean(options.showOnionSkin),
+    ghostOptions: options.ghostOptions,
     forceLightingPresetId: options.forceLightingPresetId,
     onlyRoofsLayer: options.onlyRoofsLayer,
-    isolatedLevelId: options.isolatedLevelId,
+    isolatedLevelId:
+      doc.mode === "world" ? undefined : options.isolatedLevelId,
   });
 
   if (upscale > 1 && options.sharpenUpscale) {
@@ -399,6 +488,7 @@ function buildVariantJobs(
   config: ExportJobConfig,
   opts: {
     prefix: string;
+    targetLevelId: string;
     isolatedLevelId?: string;
     stackedLevelId?: string;
     requiresAlpha?: boolean;
@@ -408,6 +498,7 @@ function buildVariantJobs(
   },
 ): ExportBatchJob[] {
   const upscaleTag = config.upscaleFactor > 1 ? `_${config.upscaleFactor}x` : "";
+  const tvTag = config.preset === "tv" ? `_${config.tvDiagonalInches}in_TV` : "";
   const daylightId = resolveDaylightPresetId(doc);
   const jobs: ExportBatchJob[] = [];
   const pfx = opts.prefix;
@@ -423,10 +514,7 @@ function buildVariantJobs(
     jobs.push({
       ...common,
       role: "player",
-      suffix:
-        config.preset === "tv"
-          ? `${pfx}_${config.tvDiagonalInches}in_TV${upscaleTag}_Player`
-          : `${pfx}${upscaleTag}_Player`,
+      suffix: `${pfx}${tvTag}${upscaleTag}_Player`,
       dmView: false,
       vttOverlay: false,
     });
@@ -439,6 +527,58 @@ function buildVariantJobs(
       dmView: true,
       vttOverlay: true,
     });
+  }
+  if (config.variantGhost) {
+    const ghostRef = resolveGhostLevelForExportJob(
+      doc,
+      opts.targetLevelId,
+      config.ghostOptions,
+    );
+    if (ghostRef) {
+      const srcTag = sanitizePathSegment(ghostRef.shortCode, "Ghost");
+      const resolvedGhostOpts: GhostBlueprintOptions = {
+        ...DEFAULT_GHOST_OPTIONS,
+        showBadge: false,
+        ...(config.ghostOptions ?? {}),
+        targetLevelId: ghostRef.id,
+      };
+      if (config.variantPlayer) {
+        jobs.push({
+          ...common,
+          role: "ghost",
+          suffix: `${pfx}${tvTag}${upscaleTag}_Player_Ghost_${srcTag}`,
+          dmView: false,
+          vttOverlay: false,
+          includeGhost: true,
+          ghostOptions: resolvedGhostOpts,
+          ghostSourceShortCode: ghostRef.shortCode,
+        });
+      }
+      if (config.variantDm) {
+        jobs.push({
+          ...common,
+          role: "ghost",
+          suffix: `${pfx}${upscaleTag}_DM_Reference_Ghost_${srcTag}`,
+          dmView: true,
+          vttOverlay: true,
+          includeGhost: true,
+          ghostOptions: resolvedGhostOpts,
+          ghostSourceShortCode: ghostRef.shortCode,
+        });
+      }
+      if (!config.variantPlayer && !config.variantDm) {
+        jobs.push({
+          ...common,
+          role: "ghost",
+          suffix: `${pfx}${tvTag}${upscaleTag}_Ghost_${srcTag}`,
+          dmView: false,
+          vttOverlay: false,
+          includeGhost: true,
+          ghostOptions: resolvedGhostOpts,
+          ghostSourceShortCode: ghostRef.shortCode,
+        });
+      }
+    }
   }
   if (config.variantDayNight) {
     jobs.push({
@@ -497,6 +637,7 @@ export function resolveBatchJobs(
       : "1F";
     return buildVariantJobs(doc, config, {
       prefix: "",
+      targetLevelId: activeLv?.id ?? doc.activeLevelId,
       levelShortCode: activeLv?.shortCode,
       levelFolder: safeCode,
     });
@@ -525,9 +666,10 @@ export function resolveBatchJobs(
     allJobs.push(
       ...buildVariantJobs(doc, config, {
         prefix,
+        targetLevelId: lv.id,
         isolatedLevelId: isSep ? lv.id : undefined,
         stackedLevelId: isSep ? undefined : lv.id,
-        requiresAlpha: isSep && isTransparentFloorLevel(lv),
+        requiresAlpha: isSep && isTransparentFloorLevel(lv, doc.mode),
         levelShortCode: lv.shortCode,
         levelFolder,
         // Avoid duplicating the separate Roofs overlay pass when exporting every floor already
@@ -557,6 +699,8 @@ function getRoleFolderName(role: ExportJobRole): string {
       return "Daylight";
     case "dm":
       return "DM_Reference";
+    case "ghost":
+      return "Ghost_Reference";
     case "vtt":
       return "VTT";
     case "roofs":
@@ -707,6 +851,9 @@ export async function runBatchExport(
     throw new Error("No target folder selected for folder export.");
   }
 
+  // Guarantee all bundled SIL OFL and user-imported custom fonts are decoded before canvas export
+  await ensureDocumentFontsReady(doc);
+
   const jobs = resolveBatchJobs(doc, config);
   const produced: string[] = [];
   const zipEntries: ZipInputEntry[] = [];
@@ -728,8 +875,11 @@ export async function runBatchExport(
 
     const canvas = await renderExportCanvas(doc, assetLookup, effectivePpi, {
       dmView: job.dmView,
+      dmPinDisplayStyle: config.dmPinDisplayStyle,
       showVttOverlay: job.vttOverlay,
       showGrid: job.onlyRoofs || job.requiresAlpha ? false : config.includeGrid,
+      showOnionSkin: Boolean(job.includeGhost),
+      ghostOptions: job.ghostOptions,
       forceLightingPresetId: job.lightingPresetId,
       onlyRoofsLayer: job.onlyRoofs,
       isolatedLevelId: job.isolatedLevelId,

@@ -1,7 +1,11 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { hasWallSegmentCurves } from "@/engine/geometry";
 import { getOnionSkinDirection, getOnionSkinReferenceLevel } from "@/engine/layerMeta";
+import { DM_NOTE_BADGES, DM_NOTE_BADGE_META } from "@/engine/dmNoteMeta";
+import { hydrateCustomFonts, registerBundledFonts } from "@/engine/fontLibraryEngine";
+import { formatStatusBarCursor } from "@/engine/mapPresets";
 import { describeSelection } from "@/engine/selectionInfo";
+import { useConfirmStore } from "@/store/confirmStore";
 import { useDocumentStore } from "@/store/documentStore";
 import { useVaultStore } from "@/store/vaultStore";
 import {
@@ -9,11 +13,14 @@ import {
   type ContextMenuEntry,
   type ContextMenuState,
 } from "@/ui/common/ContextMenu";
+import { ConfirmDialog } from "@/ui/common/ConfirmDialog";
+import { StudioToastStack } from "@/ui/common/StudioToastStack";
 import { AssetVaultDrawer } from "@/ui/vault/AssetVaultDrawer";
 import { LeftToolRail } from "@/ui/workspace/LeftToolRail";
 import { MapCanvas } from "@/ui/workspace/MapCanvas";
 import { RightInspectorDock } from "@/ui/workspace/RightInspectorDock";
 import { TopHeaderBar } from "@/ui/workspace/TopHeaderBar";
+import { ConnectionsEntityDossierPopover } from "@/ui/workspace/ConnectionsDossierPopover";
 import type { ToolId } from "@/types/map";
 
 const LazyAssetVaultModal = lazy(() =>
@@ -24,6 +31,12 @@ const LazyExportStudioModal = lazy(() =>
 );
 const LazyMapImportModal = lazy(() =>
   import("@/ui/modals/MapImportModal").then((m) => ({ default: m.MapImportModal })),
+);
+const LazyNewMapModal = lazy(() =>
+  import("@/ui/modals/NewMapModal").then((m) => ({ default: m.NewMapModal })),
+);
+const LazyResizeMapModal = lazy(() =>
+  import("@/ui/modals/ResizeMapModal").then((m) => ({ default: m.ResizeMapModal })),
 );
 const LazyPreferencesModal = lazy(() =>
   import("@/ui/modals/PreferencesModal").then((m) => ({ default: m.PreferencesModal })),
@@ -122,6 +135,7 @@ const StudioStatusBar: React.FC = React.memo(() => {
   const activeTool = useDocumentStore((s) => s.activeTool);
   const snapMode = useDocumentStore((s) => s.snapMode);
   const selection = useDocumentStore((s) => s.selection);
+  const preferences = useDocumentStore((s) => s.preferences);
   const doc = useDocumentStore(
     (s) => s.documents.find((d) => d.id === s.activeDocId) ?? s.documents[0],
   );
@@ -137,7 +151,7 @@ const StudioStatusBar: React.FC = React.memo(() => {
         <span>
           GRID:{" "}
           {cursorGridPos
-            ? `${cursorGridPos.x.toFixed(1)}, ${cursorGridPos.y.toFixed(1)} (${cursorGridPos.x.toFixed(1)}" × ${cursorGridPos.y.toFixed(1)}" TV)`
+            ? formatStatusBarCursor(cursorGridPos, doc, preferences)
             : "—"}
         </span>
         <span>TOOL: {activeTool.toUpperCase()}</span>
@@ -172,23 +186,10 @@ const StudioStatusBar: React.FC = React.memo(() => {
       <div className="dc-status-group">
         <span>VAULT: {totalAssets} ASSETS INDEXED</span>
         <span style={{ color: "var(--accent-emerald)" }}>
-          ● v1.0.0-beta.1 · OFFLINE LOCAL-FIRST · GPL-3.0
+          ● v1.0.0-beta.2 · OFFLINE LOCAL-FIRST · GPL-3.0
         </span>
       </div>
     </footer>
-  );
-});
-
-const StudioToastStack: React.FC = React.memo(() => {
-  const toasts = useDocumentStore((s) => s.toasts);
-  return (
-    <div className="dc-toast-stack" aria-live="polite">
-      {toasts.map((t) => (
-        <div key={t.id} className={`dc-toast ${t.tone}`}>
-          {t.message}
-        </div>
-      ))}
-    </div>
   );
 });
 
@@ -202,15 +203,29 @@ const StudioModalsHost: React.FC<{
 }> = React.memo(({ onOpenContextMenu }) => {
   const vaultOpen = useDocumentStore((s) => s.vaultExpandedModal);
   const exportOpen = useDocumentStore((s) => s.exportModalOpen);
+  const newMapOpen = useDocumentStore((s) => s.newMapModalOpen);
+  const resizeMapOpen = useDocumentStore((s) => s.resizeMapModalOpen);
   const importOpen = useDocumentStore((s) => s.mapImportModalOpen);
   const prefsOpen = useDocumentStore((s) => s.preferencesModalOpen);
   const shortcutsOpen = useDocumentStore((s) => s.shortcutsModalOpen);
 
-  if (!vaultOpen && !exportOpen && !importOpen && !prefsOpen && !shortcutsOpen) return null;
+  if (
+    !vaultOpen &&
+    !exportOpen &&
+    !newMapOpen &&
+    !resizeMapOpen &&
+    !importOpen &&
+    !prefsOpen &&
+    !shortcutsOpen
+  ) {
+    return null;
+  }
   return (
     <Suspense fallback={null}>
       {vaultOpen && <LazyAssetVaultModal onOpenContextMenu={onOpenContextMenu} />}
       {exportOpen && <LazyExportStudioModal />}
+      {newMapOpen && <LazyNewMapModal />}
+      {resizeMapOpen && <LazyResizeMapModal />}
       {importOpen && <LazyMapImportModal />}
       {prefsOpen && <LazyPreferencesModal />}
       {shortcutsOpen && <LazyShortcutsModal />}
@@ -241,14 +256,30 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    registerBundledFonts();
+    void hydrateCustomFonts();
     initVault();
     useDocumentStore.getState().restoreAutosavedSession();
   }, [initVault]);
+
+  // Warn before closing browser tab / refreshing page when any open map has unsaved edits
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      const dirtyMap = useDocumentStore.getState().dirtyDocIds;
+      if (Object.values(dirtyMap).some(Boolean)) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, []);
 
   // Global studio keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
+      if (useConfirmStore.getState().active) return;
       const target = e.target as HTMLElement | null;
       const isTextInput = Boolean(
         target &&
@@ -266,13 +297,17 @@ export const App: React.FC = () => {
       const lower = e.key.toLowerCase();
 
       if (e.ctrlKey || e.metaKey) {
-        if (lower === "z" && !e.shiftKey) {
+        const isZ = lower === "z" || e.code === "KeyZ";
+        const isY = lower === "y" || e.code === "KeyY";
+        if (isZ && !e.shiftKey && !e.altKey) {
           e.preventDefault();
-          st.undo();
+          window.dispatchEvent(new CustomEvent("dc-cancel-transient-drag"));
+          st.undo({ notifyIfEmpty: true });
           return;
         }
-        if (lower === "y" || (lower === "z" && e.shiftKey)) {
+        if ((isY && !e.altKey) || (isZ && e.shiftKey && !e.altKey)) {
           e.preventDefault();
+          window.dispatchEvent(new CustomEvent("dc-cancel-transient-drag"));
           st.redo();
           return;
         }
@@ -296,6 +331,16 @@ export const App: React.FC = () => {
           st.duplicateSelection();
           return;
         }
+        if (lower === "n") {
+          e.preventDefault();
+          st.setNewMapModalOpen(true, st.getActiveDoc().mode);
+          return;
+        }
+        if (lower === "r" && e.shiftKey) {
+          e.preventDefault();
+          st.setResizeMapModalOpen(true);
+          return;
+        }
         if (lower === "e") {
           e.preventDefault();
           st.setExportModalOpen(true);
@@ -306,6 +351,43 @@ export const App: React.FC = () => {
           st.setPreferencesModalOpen(true);
           return;
         }
+        if (lower === "o" || e.code === "KeyO") {
+          e.preventDefault();
+          if (e.shiftKey) {
+            void st
+              .openDocumentFromPicker("all", {
+                onPickedZip: async (file) => {
+                  try {
+                    const res = await useVaultStore.getState().importWonderdraftPack(file);
+                    if (res.count > 0) {
+                      st.pushToast(
+                        `Mounted Wonderdraft pack "${res.name}" (${res.count} symbols)!`,
+                        "success",
+                      );
+                    } else {
+                      st.pushToast(
+                        `No PNG/WebP symbols found inside "${file.name}"`,
+                        "warning",
+                      );
+                    }
+                  } catch (err) {
+                    st.pushToast(
+                      `Failed importing Wonderdraft zip: ${String(err)}`,
+                      "warning",
+                    );
+                  }
+                },
+              })
+              .then((res) => {
+                if (res === "unsupported") {
+                  st.openExternalMapImportEmpty();
+                }
+              });
+          } else {
+            st.openExternalMapImportEmpty();
+          }
+          return;
+        }
         if (lower === "s") {
           e.preventDefault();
           void st.saveDocumentToFile(undefined, { saveAs: e.shiftKey });
@@ -314,8 +396,24 @@ export const App: React.FC = () => {
         return;
       }
 
-      if (e.key === "Escape" && st.selection) {
-        st.setSelection(null);
+      if (e.key === "Escape") {
+        if (st.referenceAlignState) {
+          st.cancelReferenceTwoPointAlign();
+          st.pushToast("Cancelled 2-Point Landmark Alignment", "info");
+          return;
+        }
+        if (st.canvasEdgeResizeMode) {
+          st.setCanvasEdgeResizeMode(false);
+          return;
+        }
+        if (st.selection) {
+          st.setSelection(null);
+          return;
+        }
+      }
+      if (e.key === "Backspace" && st.referenceAlignState) {
+        e.preventDefault();
+        st.stepBackReferenceAlign();
         return;
       }
 
@@ -326,18 +424,26 @@ export const App: React.FC = () => {
       }
       if (e.shiftKey && lower === "g") {
         e.preventDefault();
-        const next = !st.showOnionSkin;
-        st.setShowOnionSkin(next);
         const curDoc = st.getActiveDoc();
         const activeLv = curDoc.levels.find((lv) => lv.id === curDoc.activeLevelId);
-        const refLv = getOnionSkinReferenceLevel(curDoc);
+        const refLv = getOnionSkinReferenceLevel(curDoc, st.ghostOptions.targetLevelId);
+        if (curDoc.mode === "world" && !refLv) {
+          st.pushToast("Add another Realm first to overlay Ghost alignment coastlines");
+          return;
+        }
+        const next = !st.showOnionSkin;
+        st.setShowOnionSkin(next);
         const dir = activeLv && refLv ? getOnionSkinDirection(activeLv, refLv) : null;
         st.pushToast(
           next
             ? refLv
-              ? `Ghost Blueprint ON (${refLv.shortCode} ${dir === "up" ? "above" : "below"})`
+              ? curDoc.mode === "world"
+                ? `Ghost Realm ON (${refLv.shortCode} — ${refLv.name})`
+                : `Ghost Blueprint ON (${refLv.shortCode} ${dir === "up" ? "above" : "below"})`
               : "Ghost Blueprint ON"
-            : "Ghost Blueprint OFF",
+            : curDoc.mode === "world"
+              ? "Ghost Realm OFF"
+              : "Ghost Blueprint OFF",
         );
         return;
       }
@@ -359,6 +465,31 @@ export const App: React.FC = () => {
         st.stepActiveLayer(e.key === "ArrowUp" ? "up" : "down");
         return;
       }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && /^[1-9]$/.test(e.key)) {
+        const tabIdx = Number(e.key) - 1;
+        const targetDoc = st.documents[tabIdx];
+        if (targetDoc) {
+          e.preventDefault();
+          st.switchDocument(targetDoc.id);
+        }
+        return;
+      }
+      if (
+        !e.altKey &&
+        !st.selection &&
+        st.multiSelectedObjects.length > 0 &&
+        (e.key === "ArrowLeft" ||
+          e.key === "ArrowRight" ||
+          e.key === "ArrowUp" ||
+          e.key === "ArrowDown")
+      ) {
+        e.preventDefault();
+        const step = e.shiftKey ? 1.0 : 0.25;
+        const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+        const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+        st.bulkMoveSelectedObjects(dx, dy, true);
+        return;
+      }
 
       if (e.key === "F2") {
         e.preventDefault();
@@ -368,6 +499,18 @@ export const App: React.FC = () => {
       if (e.key === "/") {
         e.preventDefault();
         window.dispatchEvent(new CustomEvent("dc-focus-vault-search"));
+        return;
+      }
+      if (e.key === "\\" && !e.shiftKey && !e.altKey) {
+        const curDoc = st.getActiveDoc();
+        e.preventDefault();
+        if (curDoc.referenceOverlay) {
+          const nextVis = !curDoc.referenceOverlay.visible;
+          st.updateReferenceOverlay({ visible: nextVis }, false);
+          st.pushToast(nextVis ? "Reference Trace ON" : "Reference Trace OFF", "info");
+        } else {
+          st.toggleReferencePanel();
+        }
         return;
       }
       if (e.key === "PageUp") {
@@ -392,12 +535,20 @@ export const App: React.FC = () => {
         if (st.selection) {
           e.preventDefault();
           st.deleteSelection();
+        } else if (st.multiSelectedObjects.length > 0) {
+          e.preventDefault();
+          st.bulkDeleteSelectedObjects();
+        } else if (st.multiSelectedWorldEntities.length > 0) {
+          e.preventDefault();
+          st.bulkDeleteSelectedWorldEntities();
         }
         return;
       }
       if (lower === "q") {
         if (st.selection?.kind === "object") st.transformSelectedObject("rotCCW");
-        else if (
+        else if (!st.selection && st.multiSelectedObjects.length > 0) {
+          st.bulkRotateSelectedObjects(-Math.PI / 12, "group", true);
+        } else if (
           st.activeTool === "wall" &&
           (st.wallDrawMode === "box" || st.wallDrawMode === "circle")
         ) {
@@ -419,6 +570,8 @@ export const App: React.FC = () => {
       if (lower === "e") {
         if (st.selection?.kind === "object") {
           st.transformSelectedObject("rotCW");
+        } else if (!st.selection && st.multiSelectedObjects.length > 0) {
+          st.bulkRotateSelectedObjects(Math.PI / 12, "group", true);
         } else if (
           st.activeTool === "wall" &&
           (st.wallDrawMode === "box" || st.wallDrawMode === "circle")
@@ -569,7 +722,7 @@ export const App: React.FC = () => {
             worldBiomeRadiusCells: Math.max(0.8, Math.min(10, Math.round((st.worldBiomeRadiusCells + dir * 0.4) * 100) / 100)),
           });
         } else if (st.activeTool === "terrain") {
-          st.setBrushParams({ brushRadiusCells: Math.max(0.5, Math.min(8, st.brushRadiusCells + dir * 0.25)) });
+          st.setBrushParams({ brushRadiusCells: Math.max(0.2, Math.min(8, Math.round((st.brushRadiusCells + dir * 0.2) * 100) / 100)) });
         } else if (st.activeTool === "wall") {
           if (st.wallDrawMode === "split" && st.wallSplitSubMode === "breach") {
             st.setBrushParams({
@@ -594,22 +747,22 @@ export const App: React.FC = () => {
             });
           }
         } else if (st.activeTool === "path") {
-          st.setBrushParams({ pathWidthCells: Math.max(0.3, Math.min(4, Math.round((st.pathWidthCells + dir * 0.15) * 100) / 100)) });
+          st.setBrushParams({ pathWidthCells: Math.max(0.3, Math.min(10, Math.round((st.pathWidthCells + dir * 0.2) * 100) / 100)) });
         } else if (st.activeTool === "roof") {
-          st.setBrushParams({ roofWidthCells: Math.max(1.5, Math.min(20, Math.round((st.roofWidthCells + dir * 0.5) * 10) / 10)) });
+          st.setBrushParams({ roofWidthCells: Math.max(1.2, Math.min(20, Math.round((st.roofWidthCells + dir * 0.5) * 10) / 10)) });
         } else if (st.selection?.kind === "roof") {
           const rf = st
             .getActiveDoc()
             .layers.find((l) => l.id === st.selection!.layerId)
             ?.roofs?.find((x) => x.id === st.selection!.id);
           if (rf && rf.style !== "cone") {
-            const nextW = Math.max(1.5, Math.min(20, Math.round((rf.widthCells + dir * 0.5) * 10) / 10));
+            const nextW = Math.max(1.2, Math.min(20, Math.round((rf.widthCells + dir * 0.5) * 10) / 10));
             st.updateRoof(st.selection.layerId, rf.id, { widthCells: nextW }, true);
           }
         } else if (st.activeTool === "portal") {
-          st.setBrushParams({ activePortalWidthCells: Math.max(0.8, Math.min(3.5, Math.round((st.activePortalWidthCells + dir * 0.15) * 100) / 100)) });
+          st.setBrushParams({ activePortalWidthCells: Math.max(0.7, Math.min(3.5, Math.round((st.activePortalWidthCells + dir * 0.15) * 100) / 100)) });
         } else if (st.activeTool === "light") {
-          st.setBrushParams({ activeLightRadiusCells: Math.max(2, Math.min(20, st.activeLightRadiusCells + dir * 0.5)) });
+          st.setBrushParams({ activeLightRadiusCells: Math.max(1, Math.min(24, st.activeLightRadiusCells + dir * 0.5)) });
         } else if (st.activeTool === "cave") {
           if (st.caveDrawMode === "entrance") {
             st.setBrushParams({
@@ -646,10 +799,28 @@ export const App: React.FC = () => {
           st.setTemplateTransform({
             scale: Math.max(0.35, Math.min(3.0, Math.round((st.templateScale + dir * 0.1) * 100) / 100)),
           });
+        } else if (st.activeTool === "stamp" && st.stampEraseMode) {
+          st.setBrushParams({
+            stampEraseRadiusCells: Math.max(0.4, Math.min(8.0, Math.round((st.stampEraseRadiusCells + dir * 0.25) * 100) / 100)),
+          });
+        } else if (st.activeTool === "select" && !st.selection && st.multiSelectedObjects.length > 0) {
+          st.bulkScaleSelectedObjects(dir > 0 ? 1.1 : 1 / 1.1, true, undefined, true);
         } else {
-          st.setBrushParams({ stampScale: Math.max(0.25, Math.min(4.0, Math.round((st.stampScale + dir * 0.1) * 100) / 100)) });
+          const maxScale = st.getActiveDoc().mode === "world" ? 8.0 : 4.0;
+          st.setBrushParams({ stampScale: Math.max(0.25, Math.min(maxScale, Math.round((st.stampScale + dir * 0.1) * 100) / 100)) });
         }
         return;
+      }
+      if (st.activeTool === "dm_note" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const idx = Number(e.key) - 1;
+        if (idx >= 0 && idx < DM_NOTE_BADGES.length) {
+          e.preventDefault();
+          const badge = DM_NOTE_BADGES[idx];
+          const meta = DM_NOTE_BADGE_META[badge];
+          st.setDmNoteDefaults({ badge, colorHex: meta.defaultColorHex });
+          st.pushToast(`DM Pin Badge: ${meta.label} (${meta.hotkey})`);
+          return;
+        }
       }
       if (st.activeTool === "world_land" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const landModes: Record<string, "raise" | "lower" | "smooth" | "lake_carve" | "lake_erase"> = {
@@ -758,7 +929,15 @@ export const App: React.FC = () => {
           }
           return;
         }
+        if (lower === "a" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          st.selectWorldBiomeTarget("atmosphere");
+          st.setActiveTool("world_biome");
+          return;
+        }
         if (WORLD_TOOL_KEYS[lower]) {
+          if (WORLD_TOOL_KEYS[lower] === "world_biome" && st.worldBiomeTarget === "atmosphere") {
+            st.selectWorldBiomeTarget("land");
+          }
           st.setActiveTool(WORLD_TOOL_KEYS[lower]);
           if (WORLD_TOOL_KEYS[lower] === "stamp") {
             useVaultStore.getState().setActiveCategory("symbol");
@@ -877,6 +1056,9 @@ export const App: React.FC = () => {
       }
 
       if (st.getActiveDoc().mode === "battlemap" && TOOL_KEYS[lower]) {
+        if (lower === "b") {
+          st.setBrushParams({ terrainMode: "brush" });
+        }
         st.setActiveTool(TOOL_KEYS[lower]);
       }
     };
@@ -908,6 +1090,12 @@ export const App: React.FC = () => {
 
       {/* Lazy-mounted Native <dialog> Modals (zero startup cost when closed!) */}
       <StudioModalsHost onOpenContextMenu={openContextMenu} />
+
+      {/* Read-Only DiceChaosConnections Entity Dossier Popover (Unified Data Spine) */}
+      <ConnectionsEntityDossierPopover />
+
+      {/* Centralized Native <dialog> Confirmation Modal (always top-most in Top Layer) */}
+      <ConfirmDialog />
 
       {/* Non-blocking Toast Notifications */}
       <StudioToastStack />

@@ -173,6 +173,8 @@ export default defineConfig({
             id.includes("/src/data/trofraderraWorldMap") ||
             id.includes("/src/data/worldShowcaseMap") ||
             id.includes("/src/data/funicularShowcaseMap") ||
+            id.includes("/src/data/harvestHollowMap") ||
+            id.includes("/src/data/harvestHollowDoc") ||
             id.includes("/src/data/hiddenSloopMap") ||
             id.includes("/src/data/lakeYachtMap")
           ) {

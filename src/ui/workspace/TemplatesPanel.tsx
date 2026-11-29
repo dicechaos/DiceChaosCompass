@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from "react";
 import {
   BookmarkPlus,
+  FlipHorizontal2,
+  FlipVertical2,
   LayoutGrid,
   Pencil,
   RotateCcw,
@@ -8,8 +10,10 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
+import { requestConfirm } from "@/store/confirmStore";
 import { useDocumentStore } from "@/store/documentStore";
 import { useVaultStore } from "@/store/vaultStore";
+import { TemplatePrefabPreview } from "@/ui/vault/TemplatePrefabPreview";
 import type { ObjectTemplateCategory } from "@/types/map";
 
 const CATEGORY_TABS: Array<{ id: "all" | ObjectTemplateCategory; label: string }> = [
@@ -26,7 +30,10 @@ export const TemplatesPanel: React.FC = () => {
   const activeTemplateId = useDocumentStore((s) => s.activeTemplateId);
   const templateRotationRad = useDocumentStore((s) => s.templateRotationRad);
   const templateScale = useDocumentStore((s) => s.templateScale);
+  const templateFlipX = useDocumentStore((s) => s.templateFlipX);
+  const templateFlipY = useDocumentStore((s) => s.templateFlipY);
   const selection = useDocumentStore((s) => s.selection);
+  const multiSelectedObjects = useDocumentStore((s) => s.multiSelectedObjects);
   const doc = useDocumentStore((s) => s.getActiveDoc());
 
   const selectObjectTemplate = useDocumentStore((s) => s.selectObjectTemplate);
@@ -35,17 +42,14 @@ export const TemplatesPanel: React.FC = () => {
   const renameObjectTemplate = useDocumentStore((s) => s.renameObjectTemplate);
   const deleteObjectTemplate = useDocumentStore((s) => s.deleteObjectTemplate);
 
-  const assets = useVaultStore((s) => s.assets);
-  const assetThumbMap = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const a of assets) m.set(a.id, a.thumbUrl || a.url);
-    return m;
-  }, [assets]);
+  const assetById = useVaultStore((s) => s.assetById);
 
   const [categoryFilter, setCategoryFilter] = useState<"all" | ObjectTemplateCategory>("all");
   const [search, setSearch] = useState("");
   const [saveName, setSaveName] = useState("");
-  const [saveScope, setSaveScope] = useState<"cluster" | "layer">("cluster");
+  const [saveScope, setSaveScope] = useState<"selection" | "cluster" | "layer">(
+    multiSelectedObjects.length > 0 ? "selection" : "cluster",
+  );
   const [clusterRadius, setClusterRadius] = useState(3.5);
 
   const filtered = useMemo(() => {
@@ -73,6 +77,10 @@ export const TemplatesPanel: React.FC = () => {
 
   // Live preview of how many objects would be captured by the current Save scope
   const capturePreviewCount = useMemo(() => {
+    if (saveScope === "selection") {
+      if (multiSelectedObjects.length > 0) return multiSelectedObjects.length;
+      return selection?.kind === "object" ? 1 : 0;
+    }
     if (saveScope === "cluster" && selection?.kind === "object") {
       const layer = doc.layers.find((l) => l.id === selection.layerId);
       const anchor = layer?.objects?.find((o) => o.id === selection.id);
@@ -93,13 +101,17 @@ export const TemplatesPanel: React.FC = () => {
         (l) => l.levelId === doc.activeLevelId && l.kind === "objects" && (l.objects?.length ?? 0) > 0,
       );
     return fallbackLayer?.objects?.length ?? 0;
-  }, [doc, selection, saveScope, clusterRadius]);
+  }, [doc, selection, multiSelectedObjects, saveScope, clusterRadius]);
 
   const rotDeg = Math.round((((templateRotationRad * 180) / Math.PI) % 360 + 360) % 360);
 
   const handleSave = () => {
-    const effectiveScope =
-      saveScope === "cluster" && selection?.kind === "object" ? "cluster" : "layer";
+    const effectiveScope: "selection" | "cluster" | "layer" =
+      saveScope === "selection"
+        ? "selection"
+        : saveScope === "cluster" && selection?.kind === "object"
+          ? "cluster"
+          : "layer";
     const ok = saveCustomObjectTemplate({
       name: saveName.trim() || `Custom Group ${savedCount + 1}`,
       category: "saved",
@@ -187,8 +199,8 @@ export const TemplatesPanel: React.FC = () => {
             <button
               type="button"
               className="dc-mini-icon-btn"
-              title="Reset Rotation & Scale"
-              onClick={() => setTemplateTransform({ rotationRad: 0, scale: 1 })}
+              title="Reset Rotation, Scale & Flips"
+              onClick={() => setTemplateTransform({ rotationRad: 0, scale: 1, flipX: false, flipY: false })}
             >
               <RotateCcw size={11} />
             </button>
@@ -205,6 +217,29 @@ export const TemplatesPanel: React.FC = () => {
           }
           style={{ width: "100%", accentColor: "var(--accent-gold)" }}
         />
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+          <button
+            type="button"
+            className={`dc-pill-btn ${templateFlipX ? "active" : ""}`}
+            style={{ fontSize: 10, justifyContent: "center", gap: 4 }}
+            onClick={() => setTemplateTransform({ flipX: !templateFlipX })}
+            title="Mirror template horizontally before stamping"
+          >
+            <FlipHorizontal2 size={11} />
+            <span>Flip H</span>
+          </button>
+          <button
+            type="button"
+            className={`dc-pill-btn ${templateFlipY ? "active" : ""}`}
+            style={{ fontSize: 10, justifyContent: "center", gap: 4 }}
+            onClick={() => setTemplateTransform({ flipY: !templateFlipY })}
+            title="Mirror template vertically before stamping"
+          >
+            <FlipVertical2 size={11} />
+            <span>Flip V</span>
+          </button>
+        </div>
       </div>
 
       {/* Save Premade Object Group Composer */}
@@ -249,20 +284,29 @@ export const TemplatesPanel: React.FC = () => {
           style={{ fontSize: 11, padding: "4px 7px" }}
         />
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4 }}>
+          <button
+            type="button"
+            className={`dc-pill-btn ${saveScope === "selection" ? "active" : ""}`}
+            style={{ fontSize: 9.5, justifyContent: "center", padding: "3px 4px" }}
+            onClick={() => setSaveScope("selection")}
+            title="Capture marquee multi-selected props (or single selected prop)"
+          >
+            Selected{multiSelectedObjects.length > 0 ? ` (${multiSelectedObjects.length})` : ""}
+          </button>
           <button
             type="button"
             className={`dc-pill-btn ${saveScope === "cluster" ? "active" : ""}`}
-            style={{ fontSize: 10, justifyContent: "center" }}
+            style={{ fontSize: 9.5, justifyContent: "center", padding: "3px 4px" }}
             onClick={() => setSaveScope("cluster")}
             title="Capture all objects near the currently selected prop"
           >
-            Near Selected
+            Near Prop
           </button>
           <button
             type="button"
             className={`dc-pill-btn ${saveScope === "layer" ? "active" : ""}`}
-            style={{ fontSize: 10, justifyContent: "center" }}
+            style={{ fontSize: 9.5, justifyContent: "center", padding: "3px 4px" }}
             onClick={() => setSaveScope("layer")}
             title="Capture all objects on the active object layer"
           >
@@ -347,10 +391,6 @@ export const TemplatesPanel: React.FC = () => {
         ) : (
           filtered.map((tpl) => {
             const isSelected = tpl.id === activeTemplateId;
-            const thumbs = tpl.items
-              .slice(0, 4)
-              .map((it) => assetThumbMap.get(it.assetId))
-              .filter((u): u is string => Boolean(u));
             return (
               <div
                 key={tpl.id}
@@ -431,7 +471,14 @@ export const TemplatesPanel: React.FC = () => {
                           title="Delete Saved Template"
                           onClick={(e) => {
                             e.stopPropagation();
-                            deleteObjectTemplate(tpl.id);
+                            requestConfirm({
+                              title: `Delete template "${tpl.name}"?`,
+                              message: `Permanently delete this saved template (${tpl.items.length} item${tpl.items.length === 1 ? "" : "s"}) from your library?`,
+                              hint: "Existing stamps already placed on maps are unaffected, but this library entry cannot be restored.",
+                              confirmLabel: "Delete Template",
+                              tone: "danger",
+                              onConfirm: () => deleteObjectTemplate(tpl.id),
+                            });
                           }}
                         >
                           <Trash2 size={10} />
@@ -441,38 +488,15 @@ export const TemplatesPanel: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Mini visual strip of the objects inside this premade group */}
-                {thumbs.length > 0 && (
-                  <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
-                    {thumbs.map((url, idx) => (
-                      <div
-                        key={`${tpl.id}-th-${idx}`}
-                        style={{
-                          width: 34,
-                          height: 34,
-                          borderRadius: 5,
-                          background: "rgba(2,6,23,0.65)",
-                          border: "1px solid rgba(148,163,184,0.16)",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          overflow: "hidden",
-                        }}
-                      >
-                        <img
-                          src={url}
-                          alt=""
-                          style={{ maxWidth: "88%", maxHeight: "88%", objectFit: "contain" }}
-                        />
-                      </div>
-                    ))}
-                    {tpl.items.length > 4 && (
-                      <span style={{ fontSize: 10, color: "var(--text-muted)", marginLeft: 2 }}>
-                        +{tpl.items.length - 4} more
-                      </span>
-                    )}
-                  </div>
-                )}
+                {/* Assembled miniature composite preview of this premade group */}
+                <TemplatePrefabPreview
+                  template={tpl}
+                  assetById={assetById}
+                  variant="compact"
+                  rotationRad={isSelected ? templateRotationRad : 0}
+                  flipX={isSelected ? templateFlipX : false}
+                  flipY={isSelected ? templateFlipY : false}
+                />
 
                 <div style={{ fontSize: 10.5, color: "var(--text-secondary)", lineHeight: 1.3 }}>
                   {tpl.description}

@@ -914,4 +914,349 @@ describe("documentStore — Per-Tab Undo/Redo, Selection Delete, Checkpoint & Lo
     );
     expect(useDocumentStore.getState().undoStack.length).toBe(undoBefore + 1);
   });
+
+  it("auto-furnishes a walled room via autoFurnishWallRoom and bakes preserving true aspect ratio, flipX, shadows, and layered zOrder", () => {
+    const st = useDocumentStore.getState();
+    st.addWall({
+      id: "w-furnish-room",
+      assetId: "walls/grunderzeit_brick_wall.png",
+      points: [
+        { x: 4, y: 4 },
+        { x: 14, y: 4 },
+        { x: 14, y: 12 },
+        { x: 4, y: 12 },
+      ],
+      closed: true,
+      curved: false,
+      thicknessCells: 0.32,
+      blocksLight: true,
+    });
+
+    const wallLayer = useDocumentStore
+      .getState()
+      .getActiveDoc()
+      .layers.find((l) => l.kind === "walls")!;
+    const ok = st.autoFurnishWallRoom(wallLayer.id, "w-furnish-room", "room-tavern-common");
+    expect(ok).toBe(true);
+
+    const sel = useDocumentStore.getState().selection;
+    expect(sel?.kind).toBe("scatter");
+    const scLayer = useDocumentStore
+      .getState()
+      .getActiveDoc()
+      .layers.find((l) => l.id === sel!.layerId)!;
+    const zone = scLayer.scatterZones?.find((z) => z.id === sel!.id)!;
+    expect(zone.layoutMode).toBe("smart_room");
+    expect(zone.sourceWallId).toBe("w-furnish-room");
+    expect(zone.placements.length).toBeGreaterThanOrEqual(3);
+
+    // Replace with custom exact-aspect placements to verify bake preserves widthCells/heightCells/zOrder/castsShadow
+    st.updateScatterZone(
+      sel!.layerId,
+      sel!.id,
+      {
+        name: "Baked Aspect Check",
+      },
+      false,
+      false,
+    );
+    useDocumentStore.getState().commitDocMutation((d) => {
+      const z = d.layers
+        .find((l) => l.id === sel!.layerId)
+        ?.scatterZones?.find((item) => item.id === sel!.id);
+      if (!z) return;
+      z.placements = [
+        {
+          assetId: "objects/ornate_persian_carpet.png",
+          x: 9,
+          y: 8,
+          scale: 1,
+          rotationRad: 0,
+          flipX: false,
+          widthCells: 3.2,
+          heightCells: 2.0,
+          zOrder: 8,
+          castsShadow: false,
+          role: "floor_overlay",
+        },
+        {
+          assetId: "modular-suite/props/tavern_clutter/tav_foamy_ale_mug.png",
+          x: 9.1,
+          y: 8.1,
+          scale: 0.8,
+          rotationRad: 0.4,
+          flipX: true,
+          widthCells: 0.42,
+          heightCells: 0.42,
+          zOrder: 18,
+          castsShadow: true,
+          role: "surface_clutter",
+        },
+      ];
+    }, false);
+
+    const bakedCount = st.bakeScatterZoneToObjects(sel!.layerId, sel!.id);
+    expect(bakedCount).toBe(2);
+
+    const objLayer = useDocumentStore
+      .getState()
+      .getActiveDoc()
+      .layers.find((l) => l.kind === "objects")!;
+    const bakedRug = objLayer.objects!.find((o) => o.assetId === "objects/ornate_persian_carpet.png")!;
+    const bakedMug = objLayer.objects!.find(
+      (o) => o.assetId === "modular-suite/props/tavern_clutter/tav_foamy_ale_mug.png",
+    )!;
+    expect(bakedRug.widthCells).toBeCloseTo(3.2, 2);
+    expect(bakedRug.heightCells).toBeCloseTo(2.0, 2);
+    expect(bakedRug.castsShadow).toBe(false);
+    expect(bakedMug.widthCells).toBeCloseTo(0.42, 2);
+    expect(bakedMug.flipX).toBe(true);
+    expect(bakedRug.zOrder).toBeLessThan(bakedMug.zOrder);
+  });
+
+  it("aborts commitDocMutation cleanly when mutator returns false without dirtying or altering undo/redo stacks", () => {
+    const st = useDocumentStore.getState();
+    const initialDoc = st.getActiveDoc();
+    expect(st.dirty).toBe(false);
+    expect(st.undoStack.length).toBe(0);
+
+    // Returning false aborts commit: returns false, doc reference unchanged, dirty stays false, undo stays empty
+    const aborted = st.commitDocMutation((d) => {
+      d.meta.title = "Should Not Commit";
+      return false;
+    });
+    expect(aborted).toBe(false);
+    expect(useDocumentStore.getState().getActiveDoc()).toBe(initialDoc);
+    expect(useDocumentStore.getState().dirty).toBe(false);
+    expect(useDocumentStore.getState().undoStack.length).toBe(0);
+
+    // Real commit followed by undo populates redoStack; subsequent aborted commit & 0-op clears must preserve redoStack!
+    const committed = st.commitDocMutation((d) => {
+      d.meta.title = "Committed Edit";
+    });
+    expect(committed).toBe(true);
+    expect(useDocumentStore.getState().undoStack.length).toBe(1);
+    useDocumentStore.getState().undo();
+    expect(useDocumentStore.getState().undoStack.length).toBe(0);
+    expect(useDocumentStore.getState().redoStack.length).toBe(1);
+
+    // Aborted commit, 0-op clearTerrainLayer, 0-op clearTerrainFloor, 0-op clearCaveLayer, and 0-op reseedAllRoomsOnFloor
+    expect(useDocumentStore.getState().commitDocMutation(() => false)).toBe(false);
+    expect(useDocumentStore.getState().clearTerrainLayer()).toBe(0);
+    expect(useDocumentStore.getState().clearTerrainFloor()).toBe(0);
+    useDocumentStore.getState().clearCaveLayer();
+    expect(useDocumentStore.getState().reseedAllRoomsOnFloor()).toBe(0);
+    expect(useDocumentStore.getState().autoNumberFloorDmNotes()).toBe(0);
+
+    // Undo and Redo stacks are completely untouched!
+    expect(useDocumentStore.getState().undoStack.length).toBe(0);
+    expect(useDocumentStore.getState().redoStack.length).toBe(1);
+  });
+
+  it("preserves live edits and undoStack if restoreAutosavedSession runs again (HMR remount) and notifies on empty interactive Undo", () => {
+    const storeMap = new Map<string, string>();
+    const prevStorage = globalThis.localStorage;
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (k: string) => storeMap.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          storeMap.set(k, v);
+        },
+        removeItem: (k: string) => {
+          storeMap.delete(k);
+        },
+        clear: () => storeMap.clear(),
+      },
+    });
+
+    try {
+      const st = useDocumentStore.getState();
+
+      // Empty interactive undo pushes an informative toast instead of silent inaction
+      st.undo({ notifyIfEmpty: true });
+      expect(
+        useDocumentStore.getState().toasts.some((t) => t.message === "Nothing to undo"),
+      ).toBe(true);
+
+      // Perform a Rect fill terrain stroke and autosave the session
+      st.addTerrainStroke({
+        id: "trect-hmr-guard",
+        assetId: "terrain/berlin_wet_cobble.png",
+        points: [
+          { x: 1, y: 1 },
+          { x: 5, y: 1 },
+          { x: 5, y: 5 },
+          { x: 1, y: 5 },
+        ],
+        radiusCells: 0,
+        opacity: 1,
+        softness: 0,
+        shape: "polygon",
+      });
+      expect(useDocumentStore.getState().undoStack.length).toBe(1);
+      expect(st.autosaveSession(true)).toBe(true);
+
+      // Simulate an <App /> remount under Vite HMR calling restoreAutosavedSession()
+      expect(st.restoreAutosavedSession()).toBe(false);
+
+      // Undo history MUST still be intact and undo the Rect fill cleanly!
+      expect(useDocumentStore.getState().undoStack.length).toBe(1);
+      st.undo();
+      const terrainStrokes = useDocumentStore
+        .getState()
+        .getActiveDoc()
+        .layers.flatMap((l) => l.terrainStrokes ?? []);
+      expect(terrainStrokes.some((s) => s.id === "trect-hmr-guard")).toBe(false);
+    } finally {
+      Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        value: prevStorage,
+      });
+    }
+  });
+
+  it("moves Lines / Paths between paths layers, to a new paths layer, across floors, and reorders stack order with full Undo/Redo safety", () => {
+    const st = useDocumentStore.getState();
+
+    // Add two paths on the default 1F paths layer
+    st.addPath({
+      id: "path-alpha",
+      assetId: "paths/steel_haul_cable.png",
+      points: [
+        { x: 2, y: 2 },
+        { x: 8, y: 2 },
+      ],
+      widthCells: 0.6,
+      curved: false,
+      taperEnds: false,
+      fadeEnds: false,
+      opacity: 1,
+      blocksScatter: false,
+    });
+    st.addPath({
+      id: "path-beta",
+      assetId: "paths/steel_haul_cable.png",
+      points: [
+        { x: 2, y: 5 },
+        { x: 8, y: 5 },
+      ],
+      widthCells: 0.6,
+      curved: false,
+      taperEnds: false,
+      fadeEnds: false,
+      opacity: 1,
+      blocksScatter: false,
+    });
+
+    let doc = useDocumentStore.getState().getActiveDoc();
+    const srcLayer = doc.layers.find((l) => l.kind === "paths" && l.levelId === "lvl-ground")!;
+    expect(srcLayer.paths?.map((p) => p.id)).toEqual(["path-alpha", "path-beta"]);
+
+    // 1. Reorder within layer: path-beta is currently selected at top (index 1) -> Send to Back -> Undo -> Redo
+    expect(useDocumentStore.getState().selection).toEqual({
+      kind: "path",
+      layerId: srcLayer.id,
+      id: "path-beta",
+    });
+    st.reorderSelectedPath("back");
+    expect(
+      useDocumentStore.getState().getActiveDoc().layers.find((l) => l.id === srcLayer.id)?.paths?.map((p) => p.id),
+    ).toEqual(["path-beta", "path-alpha"]);
+
+    // Step forward brings path-beta back to top; duplicate "front" is a no-op with zero spurious undo entries
+    st.reorderSelectedPath("stepFwd");
+    expect(
+      useDocumentStore.getState().getActiveDoc().layers.find((l) => l.id === srcLayer.id)?.paths?.map((p) => p.id),
+    ).toEqual(["path-alpha", "path-beta"]);
+    const undoBeforeNoOp = useDocumentStore.getState().undoStack.length;
+    st.reorderSelectedPath("front");
+    expect(useDocumentStore.getState().undoStack.length).toBe(undoBeforeNoOp);
+
+    // 2. Add a second paths layer on 1F and move path-beta onto it via moveSelectionToLayer
+    st.addLayer("paths", "Overhead Cables", false, "lvl-ground");
+    doc = useDocumentStore.getState().getActiveDoc();
+    const dstLayer = doc.layers.find((l) => l.name === "Overhead Cables")!;
+    const objLayer = doc.layers.find((l) => l.kind === "objects" && l.levelId === "lvl-ground")!;
+
+    // Guard: non-paths target layer must no-op without mutating selection or pushing undo history
+    const undoBeforeGuard = useDocumentStore.getState().undoStack.length;
+    st.moveSelectionToLayer(objLayer.id);
+    expect(useDocumentStore.getState().selection?.layerId).toBe(srcLayer.id);
+    expect(useDocumentStore.getState().undoStack.length).toBe(undoBeforeGuard);
+
+    // Guard: locked destination layer must no-op
+    st.toggleLayerLocked(dstLayer.id);
+    const undoBeforeLocked = useDocumentStore.getState().undoStack.length;
+    st.moveSelectionToLayer(dstLayer.id);
+    expect(useDocumentStore.getState().selection?.layerId).toBe(srcLayer.id);
+    expect(useDocumentStore.getState().undoStack.length).toBe(undoBeforeLocked);
+    st.toggleLayerLocked(dstLayer.id);
+
+    // Actual move to unlocked paths layer succeeds, updates selection.layerId, and undoes/redoes cleanly
+    st.moveSelectionToLayer(dstLayer.id);
+    doc = useDocumentStore.getState().getActiveDoc();
+    expect(doc.layers.find((l) => l.id === srcLayer.id)?.paths?.map((p) => p.id)).toEqual(["path-alpha"]);
+    expect(doc.layers.find((l) => l.id === dstLayer.id)?.paths?.map((p) => p.id)).toEqual(["path-beta"]);
+    expect(useDocumentStore.getState().selection).toEqual({
+      kind: "path",
+      layerId: dstLayer.id,
+      id: "path-beta",
+    });
+
+    st.undo();
+    doc = useDocumentStore.getState().getActiveDoc();
+    expect(doc.layers.find((l) => l.id === srcLayer.id)?.paths?.map((p) => p.id)).toEqual([
+      "path-alpha",
+      "path-beta",
+    ]);
+    expect(doc.layers.find((l) => l.id === dstLayer.id)?.paths ?? []).toEqual([]);
+
+    st.redo();
+    doc = useDocumentStore.getState().getActiveDoc();
+    expect(doc.layers.find((l) => l.id === dstLayer.id)?.paths?.map((p) => p.id)).toEqual(["path-beta"]);
+
+    // 3. Atomic "+ Move to New Lines Layer": creates new paths layer, moves path, and 1 Undo removes both
+    st.setSelection({ kind: "path", layerId: dstLayer.id, id: "path-beta" });
+    const layerCountBeforeNew = useDocumentStore.getState().getActiveDoc().layers.length;
+    st.moveSelectedPathToNewLayer();
+    doc = useDocumentStore.getState().getActiveDoc();
+    expect(doc.layers.length).toBe(layerCountBeforeNew + 1);
+    const createdLayerId = useDocumentStore.getState().selection!.layerId;
+    expect(createdLayerId).not.toBe(dstLayer.id);
+    const createdLayer = doc.layers.find((l) => l.id === createdLayerId)!;
+    expect(createdLayer.kind).toBe("paths");
+    expect(createdLayer.levelId).toBe("lvl-ground");
+    expect(createdLayer.paths?.map((p) => p.id)).toEqual(["path-beta"]);
+    expect(doc.layers.find((l) => l.id === dstLayer.id)?.paths ?? []).toEqual([]);
+
+    st.undo();
+    doc = useDocumentStore.getState().getActiveDoc();
+    expect(doc.layers.length).toBe(layerCountBeforeNew);
+    expect(doc.layers.some((l) => l.id === createdLayerId)).toBe(false);
+    expect(doc.layers.find((l) => l.id === dstLayer.id)?.paths?.map((p) => p.id)).toEqual(["path-beta"]);
+
+    // 4. Cross-floor movePathToLevel auto-creates a paths layer on 2F if needed and updates selection
+    st.addLevelAbove("upper");
+    doc = useDocumentStore.getState().getActiveDoc();
+    const level2f = doc.levels.find((lv) => lv.shortCode === "2F")!;
+    st.setSelection({ kind: "path", layerId: dstLayer.id, id: "path-beta" });
+    st.movePathToLevel(dstLayer.id, "path-beta", level2f.id);
+    doc = useDocumentStore.getState().getActiveDoc();
+    const selAfterFloor = useDocumentStore.getState().selection!;
+    const layerOn2f = doc.layers.find((l) => l.id === selAfterFloor.layerId)!;
+    expect(layerOn2f.kind).toBe("paths");
+    expect(layerOn2f.levelId).toBe(level2f.id);
+    expect(layerOn2f.paths?.map((p) => p.id)).toEqual(["path-beta"]);
+    expect(doc.layers.find((l) => l.id === dstLayer.id)?.paths ?? []).toEqual([]);
+
+    // 5. Deleting a layer pushes a clear Ctrl+Z undo-reminder toast and restores cleanly on Undo
+    st.deleteLayer(dstLayer.id);
+    expect(useDocumentStore.getState().getActiveDoc().layers.some((l) => l.id === dstLayer.id)).toBe(false);
+    expect(
+      useDocumentStore.getState().toasts.some((t) => t.message === `Deleted layer "Overhead Cables" · Ctrl+Z to undo`),
+    ).toBe(true);
+    st.undo();
+    expect(useDocumentStore.getState().getActiveDoc().layers.some((l) => l.id === dstLayer.id)).toBe(true);
+  });
 });

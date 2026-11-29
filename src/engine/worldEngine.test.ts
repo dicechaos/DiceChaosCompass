@@ -3,6 +3,7 @@ import worldAtlasManifest from "../../public/assets/world-atlas-cc0/manifest.jso
 import { createWorldShowcaseMap } from "@/data/worldShowcaseMap";
 import {
   buildMeanderingRiverGeometry,
+  buildWorldSymbolAutoWashStroke,
   createDefaultWorldData,
   createDetailWorldFromBounds,
   decodeMaskB64,
@@ -17,9 +18,16 @@ import {
   hitTestWorldTrail,
   isPointOnLand,
   pickNextWorldVariant,
+  resolveWorldSymbolAutoWashColor,
   sampleWorldBiomeColor,
   sculptWorldHeightmap,
 } from "@/engine/worldEngine";
+import {
+  WORLD_LABEL_STYLE_PRESETS,
+  WORLD_SURFACE_FINISH_PRESETS,
+} from "@/engine/worldThemes";
+import { getMaskContentSig } from "@/engine/worldRenderer";
+import { useDocumentStore } from "@/store/documentStore";
 import type { VaultAsset, WorldLandmassPreset } from "@/types/map";
 
 describe("worldEngine", () => {
@@ -142,6 +150,18 @@ describe("worldEngine", () => {
       softness: 0.5,
       roughness: 0.3,
       seed: 3,
+    });
+    world.biomeStrokes.push({
+      id: "wb-cracked-only",
+      target: "land",
+      pattern: "cracked_earth",
+      points: [{ x: 10, y: 10 }],
+      radiusCells: 6,
+      colorHex: "#1C140C",
+      opacity: 0.85,
+      softness: 0.5,
+      roughness: 0.3,
+      seed: 4,
     });
     expect(sampleWorldBiomeColor(world, { x: 10, y: 10 })).toBe("#206020");
   });
@@ -360,5 +380,359 @@ describe("worldEngine", () => {
     expect(mutable).not.toBe(cachedA);
     mutable[10] = (mutable[10] ^ 0xff) & 255;
     expect(decodeMaskB64Cached(b64, src.length)[10]).toBe(src[10]);
+  });
+
+  it("resolves smart Auto Ground Wash biome colors and builds organic ground washes under World Symbols", () => {
+    expect(
+      resolveWorldSymbolAutoWashColor({
+        id: "world-atlas/trees/exp_pine_tall_narrow.png",
+        worldGroup: "trees",
+        tags: ["world", "trees", "set_pine"],
+      }),
+    ).toBe("#466B32");
+    expect(
+      resolveWorldSymbolAutoWashColor({
+        id: "world-atlas/trees/exp_oak_spreading_grand.png",
+        worldGroup: "trees",
+        tags: ["world", "trees", "set_oak"],
+      }),
+    ).toBe("#5E7E38");
+    expect(
+      resolveWorldSymbolAutoWashColor({
+        id: "world-atlas/trees/exp_snow_heavy_fir.png",
+        worldGroup: "trees",
+        tags: ["world", "trees", "set_snow_trees"],
+      }),
+    ).toBe("#DFE9EE");
+    expect(
+      resolveWorldSymbolAutoWashColor({
+        id: "world-atlas/mountains/exp_rock_shale_crag.png",
+        worldGroup: "mountains",
+        tags: ["world", "mountains", "set_rocky_peaks"],
+      }),
+    ).toBe("#9B7E52");
+    expect(
+      resolveWorldSymbolAutoWashColor({
+        id: "world-atlas/mountains/hero_smoking_volcano_peak.png",
+        worldGroup: "mountains",
+        tags: ["world", "mountains", "set_volcanic"],
+      }),
+    ).toBe("#5C4942");
+    expect(
+      resolveWorldSymbolAutoWashColor({
+        id: "world-atlas/mountains/exp_dune_ridge.png",
+        worldGroup: "mountains",
+        tags: ["world", "mountains", "set_desert_dunes"],
+      }),
+    ).toBe("#CFA96E");
+
+    const wash = buildWorldSymbolAutoWashStroke({
+      id: "wash-1",
+      point: { x: 14, y: 12 },
+      symbolWidthCells: 1.4,
+      symbolHeightCells: 1.2,
+      asset: { worldGroup: "mountains", tags: ["set_rocky_peaks"] },
+      opacity: 0.4,
+      radiusMult: 1.8,
+      seed: 42,
+    });
+    expect(wash.target).toBe("land");
+    expect(wash.pattern).toBe("watercolor_cloud");
+    expect(wash.blendMode).toBe("watercolor");
+    expect(wash.colorHex).toBe("#9B7E52");
+    expect(wash.opacity).toBe(0.4);
+    expect(wash.radiusCells).toBeCloseTo(1.4 * 0.52 * 1.8, 3);
+
+    // Store Round 2 parameters & single-checkpoint undo for symbol + auto-wash
+    const st = useDocumentStore.getState();
+    st.openShowcaseWorld();
+    st.setBrushParams({
+      worldBiomeBlendSmudge: true,
+      worldSymbolAutoWash: true,
+      worldSymbolWashOpacity: 0.42,
+      worldSymbolWashRadiusMult: 2.0,
+    });
+    expect(useDocumentStore.getState().worldBiomeBlendSmudge).toBe(true);
+    expect(useDocumentStore.getState().worldSymbolAutoWash).toBe(true);
+    expect(useDocumentStore.getState().worldSymbolWashOpacity).toBe(0.42);
+    expect(useDocumentStore.getState().worldSymbolWashRadiusMult).toBe(2.0);
+
+    const beforeDoc = useDocumentStore.getState().getActiveDoc();
+    const strokesBefore = beforeDoc.world!.biomeStrokes.length;
+    const objsBefore = beforeDoc.layers.reduce((s, l) => s + (l.objects?.length ?? 0), 0);
+
+    useDocumentStore.getState().checkpointHistory();
+    useDocumentStore.getState().addObjectStamp(
+      {
+        id: "sym-wash-test",
+        assetId: "world-atlas/trees/exp_pine_tall_narrow.png",
+        x: 10,
+        y: 10,
+        widthCells: 0.8,
+        heightCells: 0.8,
+        rotationRad: 0,
+        flipX: false,
+        flipY: false,
+        opacity: 1,
+        castsShadow: true,
+        locked: false,
+        recolor: {
+          enabled: false,
+          mode: "auto",
+          tintHex: "#2E86AB",
+          channelR: "#C0392B",
+          channelG: "#2E8B57",
+          channelB: "#D4A438",
+          strength: 0.72,
+          hueShift: 0,
+          saturation: 1,
+          brightness: 1,
+          contrast: 1,
+        },
+        zOrder: 30,
+      },
+      false,
+    );
+    useDocumentStore.getState().addWorldBiomeStroke(wash, false);
+
+    const afterAdd = useDocumentStore.getState().getActiveDoc();
+    expect(afterAdd.world!.biomeStrokes.length).toBe(strokesBefore + 1);
+    expect(afterAdd.layers.reduce((s, l) => s + (l.objects?.length ?? 0), 0)).toBe(objsBefore + 1);
+
+    // One undo reverts BOTH symbol and auto ground wash!
+    useDocumentStore.getState().undo();
+    const afterUndo = useDocumentStore.getState().getActiveDoc();
+    expect(afterUndo.world!.biomeStrokes.length).toBe(strokesBefore);
+    expect(afterUndo.layers.reduce((s, l) => s + (l.objects?.length ?? 0), 0)).toBe(objsBefore);
+
+    useDocumentStore.getState().switchToBattlemapMode();
+  });
+
+  it("supports Round 3 Surface Finish presets, Label Style presets, haloBlur, showCardinals & batchStyleWorldLabelsByCategory", () => {
+    expect(WORLD_SURFACE_FINISH_PRESETS.map((p) => p.id)).toEqual([
+      "aged_vellum",
+      "clean_atlas",
+      "sea_chart",
+      "painted_relief",
+      "trofraderra_vellum",
+    ]);
+    const validIds = new Set(worldAtlasManifest.assets.map((a) => `world-atlas/${a.path}`));
+    for (const preset of WORLD_SURFACE_FINISH_PRESETS) {
+      if (preset.patch.landTextureAssetId) {
+        expect(validIds.has(preset.patch.landTextureAssetId)).toBe(true);
+      }
+      if (preset.patch.oceanTextureAssetId) {
+        expect(validIds.has(preset.patch.oceanTextureAssetId)).toBe(true);
+      }
+    }
+
+    expect(WORLD_LABEL_STYLE_PRESETS.map((p) => p.id)).toEqual([
+      "title",
+      "continent",
+      "ocean",
+      "region",
+      "capital",
+      "village",
+      "landmark",
+      "banner",
+    ]);
+
+    const st = useDocumentStore.getState();
+    st.openShowcaseWorld();
+    const baseLandColor = useDocumentStore.getState().getActiveDoc().world!.theme.landBaseColorHex;
+    const baseFrame = useDocumentStore.getState().getActiveDoc().world!.overlays.frame.style;
+
+    // 1-Click Surface Finish preserves user base colors & frame and supports undo
+    const seaChart = WORLD_SURFACE_FINISH_PRESETS.find((p) => p.id === "sea_chart")!;
+    st.updateWorldTheme(seaChart.patch, true);
+    let activeWorld = useDocumentStore.getState().getActiveDoc().world!;
+    expect(activeWorld.theme.landTextureAssetId).toBe(seaChart.patch.landTextureAssetId);
+    expect(activeWorld.theme.oceanMottleStrength).toBe(0.82);
+    expect(activeWorld.theme.symbolPaperIntegration).toBe(0.82);
+    expect(activeWorld.theme.paperToothEmboss).toBe(0.92);
+    expect(activeWorld.theme.printOverOverlays).toBe(true);
+    expect(activeWorld.theme.landBaseColorHex).toBe(baseLandColor);
+    expect(activeWorld.overlays.frame.style).toBe(baseFrame);
+
+    st.undo();
+    activeWorld = useDocumentStore.getState().getActiveDoc().world!;
+    expect(activeWorld.theme.symbolPaperIntegration).not.toBe(0.56);
+
+    // Compass Cardinals toggle & WorldLabel haloBlur + batchStyleWorldLabelsByCategory
+    st.updateWorldOverlays({ compass: { showCardinals: true } }, true);
+    expect(useDocumentStore.getState().getActiveDoc().world!.overlays.compass.showCardinals).toBe(true);
+
+    st.setBrushParams({ worldLabelHaloBlur: 4.5 });
+    expect(useDocumentStore.getState().worldLabelHaloBlur).toBe(4.5);
+
+    const cityCount = activeWorld.labels.filter((l) => l.category === "city").length;
+    expect(cityCount).toBeGreaterThanOrEqual(2);
+    st.batchStyleWorldLabelsByCategory("city", {
+      haloBlur: 3.5,
+      outlineColorHex: "#EFE2C4",
+      colorHex: "#1A120A",
+    });
+    const restyledCities = useDocumentStore
+      .getState()
+      .getActiveDoc()
+      .world!.labels.filter((l) => l.category === "city");
+    expect(restyledCities.every((l) => l.haloBlur === 3.5 && l.colorHex === "#1A120A")).toBe(true);
+
+    // Single undo reverts all batch-styled city labels together
+    st.undo();
+    const revertedCities = useDocumentStore
+      .getState()
+      .getActiveDoc()
+      .world!.labels.filter((l) => l.category === "city");
+    expect(revertedCities.every((l) => l.haloBlur !== 3.5)).toBe(true);
+
+    st.switchToBattlemapMode();
+  });
+
+  it("raises and carves landmasses on the first pass and supports interactive UI slider scrubbing", () => {
+    // 1. Deep ocean (hm = 0 everywhere) should emerge as dry land on the VERY FIRST raise stroke at default 72% strength!
+    const oceanWorld = createDefaultWorldData({ preset: "continents", seed: 99 });
+    const zeroHm = new Uint8Array(oceanWorld.gridW * oceanWorld.gridH);
+    const allOcean = { ...oceanWorld, heightmapB64: encodeMaskB64(zeroHm) };
+
+    const raisedOnce = sculptWorldHeightmap(allOcean, [{ x: 24, y: 13.5 }], 48, 27, {
+      mode: "raise",
+      radiusCells: 2.4,
+      roughness: 0.64,
+      strength: 0.72,
+      seed: 42,
+    });
+    const afterRaise = { ...allOcean, heightmapB64: raisedOnce.heightmapB64 };
+    expect(isPointOnLand(afterRaise, { x: 24, y: 13.5 }, 48, 27)).toBe(true);
+
+    // Interior-only sculpt preserves fixed base64 length and corner bytes (regression check for old slice(0,24) bug!)
+    expect(raisedOnce.heightmapB64.length).toBe(allOcean.heightmapB64.length);
+    expect(raisedOnce.heightmapB64.slice(0, 24)).toBe(allOcean.heightmapB64.slice(0, 24));
+    expect(raisedOnce.heightmapB64.slice(-24)).toBe(allOcean.heightmapB64.slice(-24));
+    expect(raisedOnce.heightmapB64).not.toBe(allOcean.heightmapB64);
+    expect(getMaskContentSig(raisedOnce.heightmapB64)).not.toBe(
+      getMaskContentSig(allOcean.heightmapB64),
+    );
+
+    // Low-strength raise (< 32%) still gently nudges deep ocean without snapping to land immediately
+    const gentleRaise = sculptWorldHeightmap(allOcean, [{ x: 24, y: 13.5 }], 48, 27, {
+      mode: "raise",
+      radiusCells: 2.4,
+      roughness: 0.4,
+      strength: 0.2,
+      seed: 42,
+    });
+    expect(isPointOnLand({ ...allOcean, heightmapB64: gentleRaise.heightmapB64 }, { x: 24, y: 13.5 }, 48, 27)).toBe(
+      false,
+    );
+
+    // 2. Solid highland (hm = 255 everywhere) should carve below seaLevel on the VERY FIRST lower stroke at 72% strength!
+    const fullHm = new Uint8Array(oceanWorld.gridW * oceanWorld.gridH).fill(255);
+    const allLand = { ...oceanWorld, heightmapB64: encodeMaskB64(fullHm) };
+    const loweredOnce = sculptWorldHeightmap(allLand, [{ x: 24, y: 13.5 }], 48, 27, {
+      mode: "lower",
+      radiusCells: 2.4,
+      roughness: 0.64,
+      strength: 0.72,
+      seed: 42,
+    });
+    expect(isPointOnLand({ ...allLand, heightmapB64: loweredOnce.heightmapB64 }, { x: 24, y: 13.5 }, 48, 27)).toBe(
+      false,
+    );
+
+    // 3. UI slider scrubbing flag toggles cleanly and Trail Width/Dash Scale scrubs coalesce into a single Undo step!
+    const st = useDocumentStore.getState();
+    st.openShowcaseWorld();
+    expect(useDocumentStore.getState().uiScrubbing).toBe(false);
+    st.setUiScrubbing(true);
+    expect(useDocumentStore.getState().uiScrubbing).toBe(true);
+    st.setUiScrubbing(false);
+    expect(useDocumentStore.getState().uiScrubbing).toBe(false);
+
+    const trail = useDocumentStore.getState().getActiveDoc().world!.trails[0];
+    const origWidth = trail.widthCells;
+    const origDash = trail.dashScale ?? 1;
+    st.checkpointHistory();
+    st.updateWorldTrail(trail.id, { widthCells: 0.18 }, false);
+    st.updateWorldTrail(trail.id, { widthCells: 0.24, dashScale: 1.8 }, false);
+    const updatedTrail = useDocumentStore
+      .getState()
+      .getActiveDoc()
+      .world!.trails.find((x) => x.id === trail.id)!;
+    expect(updatedTrail.widthCells).toBe(0.24);
+    expect(updatedTrail.dashScale).toBe(1.8);
+
+    st.undo();
+    const undoneTrail = useDocumentStore
+      .getState()
+      .getActiveDoc()
+      .world!.trails.find((x) => x.id === trail.id)!;
+    expect(undoneTrail.widthCells).toBe(origWidth);
+    expect(undoneTrail.dashScale ?? 1).toBe(origDash);
+
+    // 4. Font-Only category batch restyling preserves individual sizes/colors/rotations and reverts in 1 undo
+    const citiesBefore = useDocumentStore
+      .getState()
+      .getActiveDoc()
+      .world!.labels.filter((l) => l.category === "city");
+    const origSizes = citiesBefore.map((l) => l.fontSizePx);
+    const origColors = citiesBefore.map((l) => l.colorHex);
+    st.batchStyleWorldLabelsByCategory("city", {
+      fontFamily: "'Pirata One', Georgia, serif",
+    });
+    const citiesAfter = useDocumentStore
+      .getState()
+      .getActiveDoc()
+      .world!.labels.filter((l) => l.category === "city");
+    expect(citiesAfter.every((l) => l.fontFamily === "'Pirata One', Georgia, serif")).toBe(true);
+    expect(citiesAfter.map((l) => l.fontSizePx)).toEqual(origSizes);
+    expect(citiesAfter.map((l) => l.colorHex)).toEqual(origColors);
+
+    st.undo();
+    const citiesReverted = useDocumentStore
+      .getState()
+      .getActiveDoc()
+      .world!.labels.filter((l) => l.category === "city");
+    expect(citiesReverted.every((l) => l.fontFamily !== "'Pirata One', Georgia, serif")).toBe(true);
+
+    // 5. Name Generator v2 Auto-Roll and Place-Type store state updates cleanly
+    st.setBrushParams({ worldNameAutoRoll: true, worldNamePlaceType: "water" });
+    expect(useDocumentStore.getState().worldNameAutoRoll).toBe(true);
+    expect(useDocumentStore.getState().worldNamePlaceType).toBe("water");
+    st.setBrushParams({ worldNameAutoRoll: false, worldNamePlaceType: "auto" });
+
+    // 6. Art Director Painterly Brush Patterns & Blend Modes (vellum_mottle, color_tint, darken, lighten)
+    st.setBrushParams({ worldBiomePattern: "vellum_mottle", worldBiomeBlendMode: "darken" });
+    expect(useDocumentStore.getState().worldBiomePattern).toBe("vellum_mottle");
+    expect(useDocumentStore.getState().worldBiomeBlendMode).toBe("darken");
+    st.setBrushParams({ worldBiomeBlendMode: "lighten" });
+    expect(useDocumentStore.getState().worldBiomeBlendMode).toBe("lighten");
+    st.setBrushParams({ worldBiomePattern: "solid", worldBiomeBlendMode: "watercolor" });
+
+    // 7. Physical Print & Paper Integration fine controls + undo
+    st.updateWorldTheme(
+      {
+        symbolPaperIntegration: 0.76,
+        paperToothEmboss: 0.88,
+        inkAbsorptionStrength: 0.82,
+        symbolGroundingStrength: 0.80,
+        trailHandInkedStrength: 0.55,
+        labelPrintBlendStrength: 0.68,
+        printOverOverlays: false,
+      },
+      true,
+    );
+    const printedTheme = useDocumentStore.getState().getActiveDoc().world!.theme;
+    expect(printedTheme.symbolPaperIntegration).toBe(0.76);
+    expect(printedTheme.paperToothEmboss).toBe(0.88);
+    expect(printedTheme.inkAbsorptionStrength).toBe(0.82);
+    expect(printedTheme.symbolGroundingStrength).toBe(0.80);
+    expect(printedTheme.trailHandInkedStrength).toBe(0.55);
+    expect(printedTheme.labelPrintBlendStrength).toBe(0.68);
+    expect(printedTheme.printOverOverlays).toBe(false);
+    st.undo();
+    expect(useDocumentStore.getState().getActiveDoc().world!.theme.printOverOverlays).not.toBe(false);
+
+    st.switchToBattlemapMode();
   });
 });

@@ -2,14 +2,18 @@ import { describe, expect, it } from "vitest";
 import { createBlankMap, createFunicularShowcaseMap } from "@/data/funicularShowcaseMap";
 import { createHiddenSloopMap } from "@/data/hiddenSloopMap";
 import { createLakeYachtMap } from "@/data/lakeYachtMap";
+import { createWorldShowcaseMap } from "@/data/worldShowcaseMap";
+import { computeVisualLayerDropTarget, type VisualLayerRowMetric } from "@/engine/layerDragMath";
 import { DEFAULT_RECOLOR, type MapLayer } from "@/types/map";
 import {
   describeLayerContents,
   findPreferredLayerForKind,
   getLayerKindMeta,
+  getMoveTargetLayers,
   getNextDefaultLayerName,
   getOnionSkinDirection,
   getOnionSkinReferenceLevel,
+  materializeWorldEntityLayerIds,
   suggestLayerNameFromContents,
   summarizeLevel,
   toolToLayerKind,
@@ -399,5 +403,146 @@ describe("Layer Metadata Engine", () => {
     expect(sum.lockedLayerCount).toBe(1);
     expect(sum.allLocked).toBe(false);
     expect(sum.allVisible).toBe(true);
+  });
+
+  it("materializes explicit layerId ownership on legacy World cartography entities while preserving existing valid assignments", () => {
+    const doc = createWorldShowcaseMap();
+    const w = doc.world!;
+    const primaryLabels = doc.layers.find((l) => l.kind === "world_labels")!;
+    const primaryTrails = doc.layers.find((l) => l.kind === "world_trails")!;
+    const primaryRivers = doc.layers.find((l) => l.kind === "world_rivers")!;
+    const primaryRegions = doc.layers.find((l) => l.kind === "world_regions")!;
+
+    // Add a second labels layer and simulate legacy unowned items alongside an explicitly owned item
+    const secondLabelsId = "lyr-world-labels-2";
+    doc.layers.push({
+      id: secondLabelsId,
+      name: "Map Labels 2",
+      kind: "world_labels",
+      visible: true,
+      locked: false,
+      dmOnly: false,
+      opacity: 1,
+      blendMode: "normal",
+      levelId: doc.activeLevelId,
+    });
+    for (const lbl of w.labels) delete lbl.layerId;
+    w.labels[0].layerId = secondLabelsId;
+    w.labels[1].layerId = "stale-deleted-layer";
+    for (const tr of w.trails) delete tr.layerId;
+    for (const rv of w.rivers) delete rv.layerId;
+    for (const rg of w.regions) delete rg.layerId;
+
+    expect(materializeWorldEntityLayerIds(doc)).toBe(true);
+    expect(w.labels[0].layerId).toBe(secondLabelsId);
+    expect(w.labels[1].layerId).toBe(primaryLabels.id);
+    expect(w.labels.slice(2).every((l) => l.layerId === primaryLabels.id)).toBe(true);
+    expect(w.trails.every((t) => t.layerId === primaryTrails.id)).toBe(true);
+    expect(w.rivers.every((r) => r.layerId === primaryRivers.id)).toBe(true);
+    expect(w.regions.every((rg) => rg.layerId === primaryRegions.id)).toBe(true);
+    // Second run is idempotent
+    expect(materializeWorldEntityLayerIds(doc)).toBe(false);
+  });
+
+  it("computes visual layer drag drop targets with zero own-slot no-op markers and pinned biome clamping", () => {
+    // Visual top-to-bottom order (highest Z at index 0, pinned world_biomes at bottom)
+    const rows: VisualLayerRowMetric[] = [
+      { id: "dm", kind: "dm_notes", levelId: "lvl-world", top: 100, bottom: 130 },
+      { id: "labels-2", kind: "world_labels", levelId: "lvl-world", top: 134, bottom: 164 },
+      { id: "labels-1", kind: "world_labels", levelId: "lvl-world", top: 168, bottom: 198 },
+      { id: "fog", kind: "world_fog", levelId: "lvl-world", top: 202, bottom: 232 },
+      { id: "overhead", kind: "objects", levelId: "lvl-world", top: 236, bottom: 266 },
+      { id: "biomes", kind: "world_biomes", levelId: "lvl-world", top: 270, bottom: 300 },
+    ];
+
+    // Dragging labels-2 inside its own gap (bottom of dm, over itself, or top half of labels-1) => null (no fake gold line!)
+    expect(computeVisualLayerDropTarget(rows, "labels-2", 120)).toBeNull();
+    expect(computeVisualLayerDropTarget(rows, "labels-2", 149)).toBeNull();
+    expect(computeVisualLayerDropTarget(rows, "labels-2", 174)).toBeNull();
+
+    // Dragging labels-2 upward past dm midpoint => drop above dm
+    expect(computeVisualLayerDropTarget(rows, "labels-2", 110)).toEqual({
+      targetLayerId: "dm",
+      placement: "above",
+    });
+
+    // Dragging labels-2 downward past labels-1 midpoint (183) => drop below labels-1 (or above fog)
+    expect(computeVisualLayerDropTarget(rows, "labels-2", 190)).toEqual({
+      targetLayerId: "labels-1",
+      placement: "below",
+    });
+    expect(computeVisualLayerDropTarget(rows, "labels-2", 206)).toEqual({
+      targetLayerId: "fog",
+      placement: "above",
+    });
+
+    // Dragging labels-2 past fog midpoint => below fog / above overhead
+    expect(computeVisualLayerDropTarget(rows, "labels-2", 224)).toEqual({
+      targetLayerId: "fog",
+      placement: "below",
+    });
+
+    // Dragging labels-2 below pinned Ground Biomes clamps cleanly to "above" biomes
+    expect(computeVisualLayerDropTarget(rows, "labels-2", 315)).toEqual({
+      targetLayerId: "biomes",
+      placement: "above",
+    });
+
+    // Dragging overhead (already directly above biomes) below biomes clamps to its own slot => null!
+    expect(computeVisualLayerDropTarget(rows, "overhead", 315)).toBeNull();
+
+    // Dragging overhead upward past fog midpoint => above fog (no dead zone!)
+    expect(computeVisualLayerDropTarget(rows, "overhead", 210)).toEqual({
+      targetLayerId: "fog",
+      placement: "above",
+    });
+
+    // Cross-floor drop on a multi-floor list is never suppressed as an own-slot no-op
+    const multiFloorRows: VisualLayerRowMetric[] = [
+      { id: "f2-a", kind: "objects", levelId: "lvl-2f", top: 100, bottom: 130 },
+      { id: "f1-a", kind: "objects", levelId: "lvl-1f", top: 170, bottom: 200 },
+      { id: "f1-b", kind: "walls", levelId: "lvl-1f", top: 204, bottom: 234 },
+    ];
+    expect(computeVisualLayerDropTarget(multiFloorRows, "f1-a", 125)).toEqual({
+      targetLayerId: "f2-a",
+      placement: "below",
+    });
+  });
+
+  it("orders Move to Layer targets top-to-bottom matching the Layers panel and updates dynamically when layers move", () => {
+    const doc = createFunicularShowcaseMap();
+    const initialPathLayers = getMoveTargetLayers(doc, "paths", {
+      levelId: "lvl-ground",
+      currentLayerId: "layer-paths",
+    });
+    // Top-to-bottom stack order on Berlin Funicular 1F: Haulage Cables (top) -> Tracks & Conduits -> Retaining Walls (bottom)
+    expect(initialPathLayers.map((l) => l.name)).toEqual([
+      "Haulage Cables",
+      "Tracks & Conduits",
+      "Retaining Walls",
+    ]);
+
+    // Moving Retaining Walls to the very top of doc.layers immediately moves it to index 0 (top) in the menu!
+    const rwIdx = doc.layers.findIndex((l) => l.id === "layer-embankment-cliffs");
+    const [rw] = doc.layers.splice(rwIdx, 1);
+    doc.layers.push(rw);
+    const reorderedPathLayers = getMoveTargetLayers(doc, "paths", {
+      levelId: "lvl-ground",
+      currentLayerId: "layer-paths",
+    });
+    expect(reorderedPathLayers.map((l) => l.name)).toEqual([
+      "Retaining Walls",
+      "Haulage Cables",
+      "Tracks & Conduits",
+    ]);
+
+    // Locked non-current layers are excluded, while a locked current layer stays included so its checkmark renders
+    const hc = doc.layers.find((l) => l.id === "layer-funicular-cables")!;
+    hc.locked = true;
+    const filteredLocked = getMoveTargetLayers(doc, "paths", {
+      levelId: "lvl-ground",
+      currentLayerId: "layer-paths",
+    });
+    expect(filteredLocked.map((l) => l.name)).toEqual(["Retaining Walls", "Tracks & Conduits"]);
   });
 });

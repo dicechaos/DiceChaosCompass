@@ -154,7 +154,43 @@ export const WATER_BIOME_PRESETS: WaterBiomePreset[] = [
   },
 ];
 
+const CUSTOM_WATER_PRESETS_KEY = "dice-chaos-compass-water-presets-v1";
+
+export function loadCustomWaterPresets(): WaterBiomePreset[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_WATER_PRESETS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomWaterPreset(preset: WaterBiomePreset): WaterBiomePreset[] {
+  const existing = loadCustomWaterPresets().filter((p) => p.id !== preset.id);
+  const next = [preset, ...existing].slice(0, 12);
+  try {
+    localStorage.setItem(CUSTOM_WATER_PRESETS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage errors
+  }
+  return next;
+}
+
+export function deleteCustomWaterPreset(presetId: string): WaterBiomePreset[] {
+  const next = loadCustomWaterPresets().filter((p) => p.id !== presetId);
+  try {
+    localStorage.setItem(CUSTOM_WATER_PRESETS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage errors
+  }
+  return next;
+}
+
 export function getWaterPreset(id?: string): WaterBiomePreset {
+  const custom = loadCustomWaterPresets().find((p) => p.id === id);
+  if (custom) return custom;
   return WATER_BIOME_PRESETS.find((p) => p.id === id) ?? WATER_BIOME_PRESETS[0];
 }
 

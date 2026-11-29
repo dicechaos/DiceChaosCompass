@@ -16,12 +16,14 @@ import {
   supportsNativeDirectoryPicker,
 } from "@/engine/fileSaveService";
 import { computeTvCalibration } from "@/engine/geometry";
+import { resolveEffectiveTargetProfile } from "@/engine/mapPresets";
 import {
   buildExportFolderTreePreview,
   computeExportDimensions,
   createLevelSnapshotDoc,
   isTransparentFloorLevel,
   resolveBatchJobs,
+  resolveGhostLevelForExportJob,
   runBatchExport,
   sanitizePathSegment,
   sortLevelsBottomUp,
@@ -32,6 +34,13 @@ import {
   type ExportPresetId,
   type ExportProgress,
 } from "@/engine/exportEngine";
+import {
+  DEFAULT_GHOST_OPTIONS,
+  GHOST_TINT_PRESETS,
+  resolveGhostTintHex,
+  type GhostBlueprintOptions,
+  type GhostTintPreset,
+} from "@/engine/layerMeta";
 import {
   collectAllDocAssetUrls,
   renderMapScene,
@@ -100,6 +109,7 @@ export const ExportStudioModal: React.FC = () => {
     s.documents.find((d) => d.id === s.activeDocId) ?? s.documents[0],
   );
   const preferences = useDocumentStore((s) => s.preferences);
+  const dmPinDisplayStyle = useDocumentStore((s) => s.dmPinDisplayStyle);
   const assetLookup = useVaultStore((s) => s.assetById);
   const idPrefix = useId();
   const canPickDirectory = supportsNativeDirectoryPicker();
@@ -122,6 +132,8 @@ export const ExportStudioModal: React.FC = () => {
       variantDayNight: true,
       variantUvtt: true,
       variantRoofs: false,
+      variantGhost: false,
+      ghostOptions: { ...DEFAULT_GHOST_OPTIONS, showBadge: false },
       tileSizePx: preferences.exportTileSize,
       floorScope: "active",
       selectedLevelIds: doc.levels.map((lv) => lv.id),
@@ -148,27 +160,68 @@ export const ExportStudioModal: React.FC = () => {
   }, [config.outputMode, config.folderStructure, config.includeMapRootFolder]);
 
   const [previewLevelId, setPreviewLevelId] = useState<string>(doc.activeLevelId);
+  const [previewWithGhost, setPreviewWithGhost] = useState<boolean>(false);
   const [splitPct, setSplitPct] = useState(50);
   const [treeOpen, setTreeOpen] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [progress, setProgress] = useState<ExportProgress | null>(null);
 
+  const isWorld = doc.mode === "world";
+  const canUseGhost = doc.levels.length > 1;
   const levelsTopDown = useMemo(() => sortLevelsTopDown(doc.levels), [doc.levels]);
   const levelsBottomUp = useMemo(() => sortLevelsBottomUp(doc.levels), [doc.levels]);
 
-  // Keep selectedLevelIds and previewLevelId synchronized when opening or switching documents
+  // Keep selectedLevelIds, previewLevelId, Ghost inheritance, and target export preset synchronized when opening or switching documents
   useEffect(() => {
     if (!open) return;
     setPreviewLevelId(doc.activeLevelId);
+    const liveState = useDocumentStore.getState();
+    const canGhost = doc.levels.length > 1;
+    const inheritedGhostOn = canGhost && liveState.showOnionSkin;
+    const validIds = new Set(doc.levels.map((l) => l.id));
+    const livePinned = liveState.ghostOptions.targetLevelId;
+    const seededGhostOpts: GhostBlueprintOptions = {
+      ...DEFAULT_GHOST_OPTIONS,
+      ...liveState.ghostOptions,
+      targetLevelId: livePinned && validIds.has(livePinned) ? livePinned : null,
+      // Keep exported maps clean by default; user can opt-in to Corner Badge inside Export Studio
+      showBadge: false,
+    };
+    setPreviewWithGhost(inheritedGhostOn);
+
+    const target = resolveEffectiveTargetProfile(doc, preferences);
+    const matchedPreset: ExportPresetId =
+      doc.mode === "world"
+        ? "image"
+        : target.kind === "tv"
+          ? "tv"
+          : target.kind === "print"
+            ? "pdf"
+            : target.kind === "vtt"
+              ? "uvtt"
+              : "image";
+    const matchedPaper: "letter" | "a4" | "tabloid" =
+      target.paperSize === "a4"
+        ? "a4"
+        : target.paperSize === "tabloid"
+          ? "tabloid"
+          : "letter";
     setConfig((prev) => {
-      const validIds = new Set(doc.levels.map((l) => l.id));
       const kept = (prev.selectedLevelIds ?? []).filter((id) => validIds.has(id));
       return {
         ...prev,
+        preset: matchedPreset,
+        imagePpi: doc.canvas.ppi,
+        tvDiagonalInches: target.tvDiagonalInches ?? preferences.defaultTvDiagonal,
+        tvResWidth: target.tvResWidth ?? preferences.defaultTvWidth,
+        tvResHeight: target.tvResHeight ?? preferences.defaultTvHeight,
+        pdfPaper: matchedPaper,
+        variantGhost: inheritedGhostOn,
+        ghostOptions: seededGhostOpts,
         selectedLevelIds: kept.length > 0 ? kept : doc.levels.map((l) => l.id),
       };
     });
-  }, [open, doc.id, doc.activeLevelId, doc.levels]);
+  }, [open, doc.id, doc.activeLevelId, doc.levels, doc.canvas.ppi, doc.canvas.targetProfile, doc.mode, preferences]);
 
   const floorScope: ExportFloorScope = config.floorScope ?? "active";
   const selectedLevelSet = useMemo(
@@ -180,7 +233,38 @@ export const ExportStudioModal: React.FC = () => {
     doc.levels.find((l) => l.id === doc.activeLevelId) ??
     doc.levels[0];
   const previewIsTransparent =
-    floorScope === "all_separate" && isTransparentFloorLevel(activePreviewLevel);
+    floorScope === "all_separate" && isTransparentFloorLevel(activePreviewLevel, doc.mode);
+  const exportGhostOpts: GhostBlueprintOptions = config.ghostOptions ?? {
+    ...DEFAULT_GHOST_OPTIONS,
+    showBadge: false,
+  };
+  const previewTargetLevelId = activePreviewLevel?.id ?? doc.activeLevelId;
+  const previewGhostRef = useMemo(
+    () => resolveGhostLevelForExportJob(doc, previewTargetLevelId, exportGhostOpts),
+    [doc, previewTargetLevelId, exportGhostOpts],
+  );
+  const effectivePreviewGhost =
+    canUseGhost && previewWithGhost && previewGhostRef !== null;
+  const activeGhostBadgeLabel = useMemo(() => {
+    if (!canUseGhost) return null;
+    if (exportGhostOpts.targetLevelId) {
+      const pinned = doc.levels.find((l) => l.id === exportGhostOpts.targetLevelId);
+      if (pinned) return pinned.shortCode;
+    }
+    return previewGhostRef ? `${previewGhostRef.shortCode} · Auto` : "Auto";
+  }, [canUseGhost, doc.levels, exportGhostOpts.targetLevelId, previewGhostRef]);
+
+  const updateExportGhostOptions = (patch: Partial<GhostBlueprintOptions>) => {
+    setConfig((c) => ({
+      ...c,
+      ghostOptions: {
+        ...DEFAULT_GHOST_OPTIONS,
+        showBadge: false,
+        ...(c.ghostOptions ?? {}),
+        ...patch,
+      },
+    }));
+  };
 
   const playerPreviewRef = useRef<HTMLCanvasElement>(null);
   const dmPreviewRef = useRef<HTMLCanvasElement>(null);
@@ -222,16 +306,23 @@ export const ExportStudioModal: React.FC = () => {
     [doc, config],
   );
 
-  // Render live Player vs DM/VTT split comparison previews whenever modal, floor mode, or preview floor changes
+  // Render live Player vs DM/VTT split comparison previews whenever modal, floor mode, ghost settings, or preview floor changes
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
     const renderDoc =
-      floorScope === "all_stacked" && activePreviewLevel
+      (floorScope === "all_stacked" || (isWorld && floorScope === "all_separate")) &&
+      activePreviewLevel
         ? createLevelSnapshotDoc(doc, activePreviewLevel.id)
         : doc;
     const isolatedId =
-      floorScope === "all_separate" && activePreviewLevel ? activePreviewLevel.id : undefined;
+      !isWorld && floorScope === "all_separate" && activePreviewLevel
+        ? activePreviewLevel.id
+        : undefined;
+    const previewGhostOptionsForRender: GhostBlueprintOptions | undefined =
+      effectivePreviewGhost && previewGhostRef
+        ? { ...exportGhostOpts, targetLevelId: previewGhostRef.id }
+        : undefined;
 
     texturePool.ensureLoaded(collectAllDocAssetUrls(renderDoc, assetLookup)).then(() => {
       if (cancelled) return;
@@ -252,9 +343,12 @@ export const ExportStudioModal: React.FC = () => {
         renderMapScene(ctx, renderDoc, assetLookup, {
           pixelsPerCell: ppc,
           dmView: dm,
+          dmPinDisplayStyle,
           showVttOverlay: vtt,
           showScatterOutlines: false,
           showGrid: previewIsTransparent ? false : config.includeGrid,
+          showOnionSkin: effectivePreviewGhost,
+          ghostOptions: previewGhostOptionsForRender,
           isolatedLevelId: isolatedId,
         });
       }
@@ -265,11 +359,16 @@ export const ExportStudioModal: React.FC = () => {
   }, [
     open,
     doc,
+    isWorld,
     assetLookup,
     config.includeGrid,
+    dmPinDisplayStyle,
     floorScope,
     activePreviewLevel,
     previewIsTransparent,
+    effectivePreviewGhost,
+    previewGhostRef,
+    exportGhostOpts,
   ]);
 
   const handleRunExport = async () => {
@@ -308,7 +407,7 @@ export const ExportStudioModal: React.FC = () => {
       const files = await runBatchExport(
         doc,
         assetLookup,
-        effectiveConfig,
+        { ...effectiveConfig, dmPinDisplayStyle },
         setProgress,
         targetDirectory ? { targetDirectory } : undefined,
       );
@@ -411,7 +510,7 @@ export const ExportStudioModal: React.FC = () => {
                       ? `Export .ZIP (${variantCount} File${variantCount === 1 ? "" : "s"})`
                       : floorScope === "active"
                         ? `Export ${variantCount} Variant${variantCount === 1 ? "" : "s"}`
-                        : `Export ${variantCount} File${variantCount === 1 ? "" : "s"} (${selectedFloorCount} Floor${selectedFloorCount === 1 ? "" : "s"})`}
+                        : `Export ${variantCount} File${variantCount === 1 ? "" : "s"} (${selectedFloorCount} ${isWorld ? "Realm" : "Floor"}${selectedFloorCount === 1 ? "" : "s"})`}
               </span>
             </button>
           </div>
@@ -489,25 +588,29 @@ export const ExportStudioModal: React.FC = () => {
               }}
             >
               <Layers size={12} style={{ color: "var(--accent-cyan)" }} />
-              <span>FLOORS &amp; STACKING</span>
+              <span>{isWorld ? "REALMS & LAYERS" : "FLOORS & STACKING"}</span>
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               {(
                 [
                   {
                     id: "active" as ExportFloorScope,
-                    title: "Active Floor Only",
-                    sub: `Current view (${doc.levels.find((l) => l.id === doc.activeLevelId)?.shortCode ?? "1F"})`,
+                    title: isWorld ? "Active Realm Only" : "Active Floor Only",
+                    sub: `Current view (${doc.levels.find((l) => l.id === doc.activeLevelId)?.shortCode ?? (isWorld ? "MAP" : "1F")})`,
                   },
                   {
                     id: "all_separate" as ExportFloorScope,
-                    title: "All Floors · Separate",
-                    sub: "Transparent PNG layers to re-stack",
+                    title: isWorld ? "All Realms · Individual" : "All Floors · Separate",
+                    sub: isWorld
+                      ? "Each Realm exported as its own map"
+                      : "Transparent PNG layers to re-stack",
                   },
                   {
                     id: "all_stacked" as ExportFloorScope,
-                    title: "All Floors · Stacked",
-                    sub: "Composited view per floor",
+                    title: isWorld ? "All Realms · Full Set" : "All Floors · Stacked",
+                    sub: isWorld
+                      ? "Full atlas set (pair with Ghost below)"
+                      : "Composited view per floor",
                   },
                 ]
               ).map((opt) => {
@@ -576,7 +679,7 @@ export const ExportStudioModal: React.FC = () => {
                   }}
                 >
                   <span style={{ fontWeight: 700, letterSpacing: "0.04em" }}>
-                    INCLUDE FLOORS ({selectedFloorCount}/{doc.levels.length})
+                    {isWorld ? "INCLUDE REALMS" : "INCLUDE FLOORS"} ({selectedFloorCount}/{doc.levels.length})
                   </span>
                   <div style={{ display: "inline-flex", gap: 6 }}>
                     <button
@@ -675,9 +778,11 @@ export const ExportStudioModal: React.FC = () => {
                     lineHeight: 1.35,
                   }}
                 >
-                  {floorScope === "all_separate"
-                    ? "1F & B1 export opaque; upper floors, roofs & airship decks export transparent PNGs for pixel-perfect re-stacking."
-                    : "Each floor exports as a full composited image with lower floors visible beneath it."}
+                  {isWorld
+                    ? "Each selected World Realm exports as a full-resolution map; enable With Ghost Layer to emit cross-realm alignment sheets."
+                    : floorScope === "all_separate"
+                      ? "1F & B1 export opaque; upper floors, roofs & airship decks export transparent PNGs for pixel-perfect re-stacking."
+                      : "Each floor exports as a full composited image with lower floors visible beneath it."}
                 </div>
               </div>
             )}
@@ -867,7 +972,6 @@ export const ExportStudioModal: React.FC = () => {
                 ["variantDayNight", "Day & Night Lighting Pass", false],
                 ["variantUvtt", "Export Walls & Lights (.dd2vtt)", false],
                 ["variantRoofs", "Separate Roofs Overlay (PNG)", false],
-                ["includeGrid", "Bake 1-Inch Tactical Grid", false],
               ] as const
             ).map(([key, label, violet]) => {
               const disabledRoofs = key === "variantRoofs" && floorScope !== "active";
@@ -896,6 +1000,293 @@ export const ExportStudioModal: React.FC = () => {
                 </div>
               );
             })}
+
+            {/* With Ghost Layer Overlay — Extra Batch Variant */}
+            {(() => {
+              const ghostOn = canUseGhost && Boolean(config.variantGhost);
+              const ghostSwitchLabelId = `${idPrefix}-ghost-switch-label`;
+              const ghostPanelId = `${idPrefix}-ghost-options-panel`;
+              const ghostSrcSelectId = `${idPrefix}-ghost-src`;
+              const tintList = GHOST_TINT_PRESETS.filter((p) => isWorld || !p.worldOnly);
+              const shortTintLabel = (id: GhostTintPreset): string =>
+                id === "cyan"
+                  ? "Cyan"
+                  : id === "realm_accent"
+                    ? "Realm"
+                    : id === "gold"
+                      ? "Gold"
+                      : id === "emerald"
+                        ? "Emerald"
+                        : id === "magenta"
+                          ? "Magenta"
+                          : "White";
+              const mirrorDesc =
+                config.variantPlayer && config.variantDm
+                  ? "Adds Player + DM Ghost files → Ghost_Reference/ (clean maps stay pure)"
+                  : config.variantDm
+                    ? "Adds DM Ghost file → Ghost_Reference/ (clean DM map stays pure)"
+                    : config.variantPlayer
+                      ? "Adds Player Ghost file → Ghost_Reference/ (clean Player map stays pure)"
+                      : "Adds clean Ghost map → Ghost_Reference/";
+              return (
+                <>
+                  <div
+                    className="dc-field-row"
+                    style={{ opacity: canUseGhost ? 1 : 0.45 }}
+                    title={
+                      canUseGhost
+                        ? "Emit extra Ghost-overlaid files in Ghost_Reference/ alongside your clean exports"
+                        : isWorld
+                          ? "Add a second Realm in the Realms rail to export with a Ghost overlay."
+                          : "Add another Floor in the Elevation rail to export with a Ghost blueprint."
+                    }
+                  >
+                    <span
+                      id={ghostSwitchLabelId}
+                      className="dc-field-label"
+                      style={{
+                        color: "var(--text-primary)",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                        minWidth: 0,
+                      }}
+                    >
+                      <span>With Ghost Layer Overlay</span>
+                      {activeGhostBadgeLabel && (
+                        <span
+                          style={{
+                            fontFamily: "var(--font-mono)",
+                            fontSize: 9.5,
+                            fontWeight: 700,
+                            padding: "1px 5px",
+                            borderRadius: 4,
+                            border: `1px solid ${ghostOn ? "rgba(34, 211, 238, 0.55)" : "var(--border-subtle)"}`,
+                            background: ghostOn ? "rgba(34, 211, 238, 0.14)" : "var(--bg-panel)",
+                            color: ghostOn ? "var(--accent-cyan)" : "var(--text-muted)",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {activeGhostBadgeLabel}
+                        </span>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-labelledby={ghostSwitchLabelId}
+                      aria-checked={ghostOn}
+                      aria-expanded={ghostOn}
+                      aria-controls={ghostPanelId}
+                      disabled={!canUseGhost}
+                      className="dc-switch cyan"
+                      onClick={() => {
+                        const next = !config.variantGhost;
+                        setConfig((c) => ({ ...c, variantGhost: next }));
+                        setPreviewWithGhost(next);
+                      }}
+                    />
+                  </div>
+
+                  {ghostOn && (
+                    <fieldset
+                      id={ghostPanelId}
+                      className="dc-export-fieldset dc-export-ghost-panel"
+                    >
+                      <legend
+                        className="dc-export-legend"
+                        style={{
+                          width: "100%",
+                          justifyContent: "space-between",
+                          color: "var(--accent-cyan)",
+                          marginBlockEnd: 2,
+                        }}
+                      >
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                          <Layers size={11} aria-hidden="true" />
+                          <span>Ghost Export Settings</span>
+                        </span>
+                        <span
+                          style={{
+                            fontSize: 9,
+                            fontWeight: 500,
+                            textTransform: "none",
+                            letterSpacing: 0,
+                            color: "var(--text-muted)",
+                          }}
+                        >
+                          Export-only
+                        </span>
+                      </legend>
+
+                      {/* Ghost Reference Source */}
+                      <div className="dc-export-ghost-row">
+                        <label
+                          htmlFor={ghostSrcSelectId}
+                          className="dc-export-ghost-row-label"
+                        >
+                          {isWorld ? "Ghost Source Realm" : "Ghost Source Floor"}
+                        </label>
+                        <select
+                          id={ghostSrcSelectId}
+                          className="dc-select"
+                          style={{ height: 26, fontSize: 11 }}
+                          value={exportGhostOpts.targetLevelId ?? "__auto__"}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            updateExportGhostOptions({
+                              targetLevelId: val === "__auto__" ? null : val,
+                            });
+                          }}
+                        >
+                          <option value="__auto__">
+                            Auto ({isWorld ? "Surface / Adjacent" : "Adjacent Floor"})
+                          </option>
+                          {levelsTopDown.map((lv) => {
+                            const isSelfInActive =
+                              floorScope === "active" && lv.id === doc.activeLevelId;
+                            return (
+                              <option
+                                key={lv.id}
+                                value={lv.id}
+                                disabled={isSelfInActive}
+                              >
+                                {lv.shortCode} · {lv.name}
+                                {isSelfInActive ? " (Active)" : ""}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+
+                      {/* Opacity / Intensity */}
+                      <div className="dc-export-ghost-row">
+                        <span className="dc-export-ghost-row-label">Intensity</span>
+                        <div className="dc-export-ghost-chips">
+                          {(
+                            [
+                              { label: "Subtle 20%", value: 0.2 },
+                              { label: "Balanced 45%", value: 0.45 },
+                              { label: "Strong 75%", value: 0.75 },
+                            ] as const
+                          ).map((preset) => {
+                            const active = Math.abs(exportGhostOpts.opacity - preset.value) < 0.06;
+                            return (
+                              <button
+                                key={preset.label}
+                                type="button"
+                                aria-pressed={active}
+                                className="dc-export-ghost-chip"
+                                onClick={() =>
+                                  updateExportGhostOptions({ opacity: preset.value })
+                                }
+                              >
+                                {preset.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Tint */}
+                      <div className="dc-export-ghost-row">
+                        <span className="dc-export-ghost-row-label">Tint</span>
+                        <div className="dc-export-ghost-chips">
+                          {tintList.map((preset) => {
+                            const active = exportGhostOpts.tint === preset.id;
+                            const swatchHex = resolveGhostTintHex(
+                              preset.id,
+                              previewGhostRef,
+                              isWorld,
+                            );
+                            return (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                aria-pressed={active}
+                                title={preset.label}
+                                className="dc-export-ghost-chip"
+                                onClick={() =>
+                                  updateExportGhostOptions({ tint: preset.id })
+                                }
+                              >
+                                <span
+                                  className="dc-export-ghost-swatch"
+                                  style={{ background: swatchHex }}
+                                  aria-hidden="true"
+                                />
+                                <span>{shortTintLabel(preset.id)}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Included Ghost Elements */}
+                      <div className="dc-export-ghost-row">
+                        <span className="dc-export-ghost-row-label">Include in Ghost</span>
+                        <div className="dc-export-ghost-chips">
+                          {(isWorld
+                            ? ([
+                                ["showCoastlines", "Coastlines"],
+                                ["showLabels", "Labels"],
+                                ["showTrails", "Trails"],
+                                ["showRivers", "Rivers"],
+                                ["showRegions", "Borders"],
+                                ["showBadge", "Corner Badge"],
+                              ] as const)
+                            : ([
+                                ["showWalls", "Walls"],
+                                ["showPortals", "Doors"],
+                                ["showStairs", "Stairs"],
+                                ["showBadge", "Corner Badge"],
+                              ] as const)
+                          ).map(([optKey, optLabel]) => {
+                            const active = Boolean(exportGhostOpts[optKey]);
+                            return (
+                              <button
+                                key={optKey}
+                                type="button"
+                                aria-pressed={active}
+                                className="dc-export-ghost-chip"
+                                onClick={() =>
+                                  updateExportGhostOptions({ [optKey]: !active })
+                                }
+                              >
+                                {optLabel}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          fontSize: 9.5,
+                          color: "var(--text-muted)",
+                          lineHeight: 1.35,
+                        }}
+                      >
+                        {mirrorDesc}
+                      </div>
+                    </fieldset>
+                  )}
+                </>
+              );
+            })()}
+
+            <div className="dc-field-row">
+              <span className="dc-field-label" style={{ color: "var(--text-primary)" }}>
+                Bake 1-Inch Tactical Grid
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={config.includeGrid}
+                className="dc-switch"
+                onClick={() => setConfig((c) => ({ ...c, includeGrid: !c.includeGrid }))}
+              />
+            </div>
           </div>
         </div>
 
@@ -919,9 +1310,33 @@ export const ExportStudioModal: React.FC = () => {
             >
               LIVE OUTPUT PREVIEW (DRAG SLIDER TO COMPARE)
             </span>
-            <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--accent-cyan)" }}>
-              {outW} × {outH} px
-            </span>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+              {canUseGhost && (
+                <button
+                  type="button"
+                  aria-pressed={effectivePreviewGhost}
+                  disabled={!previewGhostRef}
+                  className="dc-export-ghost-chip"
+                  title={
+                    previewGhostRef
+                      ? `Preview how ${previewGhostRef.shortCode} (${previewGhostRef.name}) Ghost overlays this export`
+                      : "Selected Ghost Source matches the previewed level — choose another source or Auto"
+                  }
+                  onClick={() => setPreviewWithGhost((v) => !v)}
+                  style={{ opacity: previewGhostRef ? 1 : 0.45 }}
+                >
+                  <Layers size={11} aria-hidden="true" />
+                  <span>
+                    {previewGhostRef
+                      ? `Ghost Preview (${previewGhostRef.shortCode})`
+                      : "Ghost Preview"}
+                  </span>
+                </button>
+              )}
+              <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--accent-cyan)" }}>
+                {outW} × {outH} px
+              </span>
+            </div>
           </div>
 
           {floorScope !== "active" && doc.levels.length > 1 && (
@@ -947,7 +1362,7 @@ export const ExportStudioModal: React.FC = () => {
                     marginRight: 4,
                   }}
                 >
-                  PREVIEW FLOOR:
+                  {isWorld ? "PREVIEW REALM:" : "PREVIEW FLOOR:"}
                 </span>
                 {levelsBottomUp.map((lv) => {
                   const isPrev = activePreviewLevel?.id === lv.id;
@@ -978,7 +1393,13 @@ export const ExportStudioModal: React.FC = () => {
                   whiteSpace: "nowrap",
                 }}
               >
-                {previewIsTransparent ? "TRANSPARENT PNG" : floorScope === "all_stacked" ? "STACKED VIEW" : "OPAQUE BASE"}
+                {isWorld
+                  ? "REALM MAP"
+                  : previewIsTransparent
+                    ? "TRANSPARENT PNG"
+                    : floorScope === "all_stacked"
+                      ? "STACKED VIEW"
+                      : "OPAQUE BASE"}
               </span>
             </div>
           )}
@@ -1057,13 +1478,15 @@ export const ExportStudioModal: React.FC = () => {
                 padding: "3px 8px",
                 borderRadius: 5,
                 background: "rgba(18,20,26,0.88)",
-                border: "1px solid var(--border-strong)",
+                border: `1px solid ${effectivePreviewGhost ? "rgba(34,211,238,0.55)" : "var(--border-strong)"}`,
                 fontSize: 10,
                 fontWeight: 700,
                 letterSpacing: "0.05em",
               }}
             >
-              PLAYER VIEW (SPOILER-FREE)
+              {effectivePreviewGhost && previewGhostRef
+                ? `PLAYER + GHOST (${previewGhostRef.shortCode})`
+                : "PLAYER VIEW (SPOILER-FREE)"}
             </span>
             <span
               style={{
@@ -1080,7 +1503,9 @@ export const ExportStudioModal: React.FC = () => {
                 letterSpacing: "0.05em",
               }}
             >
-              DM / VTT VIEW
+              {effectivePreviewGhost && previewGhostRef
+                ? `DM / VTT + GHOST (${previewGhostRef.shortCode})`
+                : "DM / VTT VIEW"}
             </span>
 
             <input
@@ -1221,7 +1646,7 @@ export const ExportStudioModal: React.FC = () => {
                         {
                           id: "by_role" as ExportFolderStructure,
                           title: "View & Light",
-                          sub: "Player / Daylight / DM / VTT",
+                          sub: "Player / DM / Ghost / VTT",
                         },
                         {
                           id: "by_file_type" as ExportFolderStructure,
@@ -1230,8 +1655,8 @@ export const ExportStudioModal: React.FC = () => {
                         },
                         {
                           id: "by_floor" as ExportFolderStructure,
-                          title: "By Floor",
-                          sub: "B1 / 1F / 2F / ROOF",
+                          title: isWorld ? "By Realm" : "By Floor",
+                          sub: isWorld ? "MAP / UND / SKY" : "B1 / 1F / 2F / ROOF",
                         },
                         {
                           id: "flat_in_map" as ExportFolderStructure,

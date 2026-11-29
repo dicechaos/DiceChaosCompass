@@ -335,4 +335,112 @@ describe("terrainFill smart wall flood fill & polygons", () => {
       useDocumentStore.getState().getActiveDoc().layers.find((l) => l.id === tLayer2.id)!.terrainStrokes!.length,
     ).toBeGreaterThan(0);
   });
+
+  it("undoes and redoes Rect fills and Erase Rect cutouts cleanly without 0-op terrain mutations polluting undo history", () => {
+    const st = useDocumentStore.getState();
+    st.openShowcaseFunicular();
+    st.selectLevel("lvl-ground");
+    st.setActiveTool("terrain");
+    st.setBrushParams({ terrainMode: "rect" });
+
+    const beforeDoc = useDocumentStore.getState().getActiveDoc();
+    const targetLayerId = beforeDoc.activeLayerId;
+    const beforeStrokes =
+      beforeDoc.layers.find((l) => l.id === targetLayerId)?.terrainStrokes?.length ?? 0;
+    const undoBefore = useDocumentStore.getState().undoStack.length;
+
+    // 1) Draw a Rect fill over the clinic white-tiled room on Funicular 1F
+    st.addTerrainStroke({
+      id: "trect-clinic-test",
+      assetId: "terrain/berlin_wet_cobble.png",
+      points: makeRectPolygon({ x: 0.8, y: 4.5 }, { x: 5.2, y: 9.5 }),
+      radiusCells: 0,
+      opacity: 1,
+      softness: 0,
+      shape: "polygon",
+    });
+
+    expect(useDocumentStore.getState().undoStack.length).toBe(undoBefore + 1);
+    const afterRect = useDocumentStore
+      .getState()
+      .getActiveDoc()
+      .layers.find((l) => l.id === targetLayerId)!;
+    expect(afterRect.terrainStrokes!.length).toBe(beforeStrokes + 1);
+    expect(afterRect.terrainStrokes!.some((s) => s.id === "trect-clinic-test")).toBe(true);
+
+    // 2) No-op terrain mutations MUST NOT push duplicate snapshots onto undoStack
+    expect(st.deleteTerrainStroke(targetLayerId, "nonexistent-stroke-id")).toBe(false);
+    expect(
+      st.replaceTerrainStroke(targetLayerId, "nonexistent-stroke-id", "terrain/herringbone_parquet.png"),
+    ).toBe(false);
+    expect(
+      st.replaceTerrainMaterial(
+        "terrain/nonexistent_texture.png",
+        "terrain/herringbone_parquet.png",
+        "floor",
+      ),
+    ).toBe(0);
+    expect(useDocumentStore.getState().undoStack.length).toBe(undoBefore + 1);
+
+    // 3) Single Undo removes the Rect fill immediately!
+    st.undo();
+    expect(useDocumentStore.getState().undoStack.length).toBe(undoBefore);
+    const afterUndo = useDocumentStore
+      .getState()
+      .getActiveDoc()
+      .layers.find((l) => l.id === targetLayerId)!;
+    expect(afterUndo.terrainStrokes!.length).toBe(beforeStrokes);
+    expect(afterUndo.terrainStrokes!.some((s) => s.id === "trect-clinic-test")).toBe(false);
+
+    // 4) Redo restores the Rect fill cleanly
+    st.redo();
+    expect(
+      useDocumentStore
+        .getState()
+        .getActiveDoc()
+        .layers.find((l) => l.id === targetLayerId)!
+        .terrainStrokes!.some((s) => s.id === "trect-clinic-test"),
+    ).toBe(true);
+
+    // 5) Erase Rect stroke on a fresh layer can be undone via undoLastTerrainStroke, and 0-op undoLastTerrainStroke preserves redoStack
+    st.newDocument("Erase Rect Undo Test", 20, 16);
+    st.addTerrainStroke({
+      id: "terase-rect-1",
+      assetId: "terrain/berlin_wet_cobble.png",
+      points: makeRectPolygon({ x: 2, y: 2 }, { x: 6, y: 6 }),
+      radiusCells: 0,
+      opacity: 1,
+      softness: 0,
+      shape: "polygon",
+      erase: true,
+    });
+    const eraseLayerId = useDocumentStore
+      .getState()
+      .getActiveDoc()
+      .layers.find((l) => l.kind === "terrain")!.id;
+    expect(
+      useDocumentStore
+        .getState()
+        .getActiveDoc()
+        .layers.find((l) => l.id === eraseLayerId)!.terrainStrokes,
+    ).toHaveLength(1);
+
+    expect(st.undoLastTerrainStroke()).toBe(true);
+    expect(
+      useDocumentStore
+        .getState()
+        .getActiveDoc()
+        .layers.find((l) => l.id === eraseLayerId)!.terrainStrokes,
+    ).toHaveLength(0);
+
+    // Undo once to populate redoStack, then confirm 0-op terrain actions preserve both undoStack and redoStack
+    st.undo();
+    st.undo();
+    expect(useDocumentStore.getState().undoStack.length).toBe(0);
+    expect(useDocumentStore.getState().redoStack.length).toBe(2);
+    expect(st.undoLastTerrainStroke()).toBe(false);
+    expect(st.replaceAllTerrainOnScope("terrain/herringbone_parquet.png", "layer")).toBe(0);
+    expect(useDocumentStore.getState().undoStack.length).toBe(0);
+    expect(useDocumentStore.getState().redoStack.length).toBe(2);
+  });
 });

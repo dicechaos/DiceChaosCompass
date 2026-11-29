@@ -168,6 +168,9 @@ export function buildFloorBarrierGrid(
   options: TerrainBarrierOptions = { walls: true, caves: true, water: true },
   subDiv = 6,
 ): WallBarrierGrid {
+  const areaCells = doc.canvas.widthCells * doc.canvas.heightCells;
+  const effectiveSubDiv =
+    areaCells > 9000 ? Math.min(subDiv, 3) : areaCells > 4000 ? Math.min(subDiv, 4) : subDiv;
   const walls: WallSegment[] = [];
   const extra: BarrierPolyline[] = [];
 
@@ -216,7 +219,7 @@ export function buildFloorBarrierGrid(
     walls,
     doc.canvas.widthCells,
     doc.canvas.heightCells,
-    subDiv,
+    effectiveSubDiv,
     extra,
   );
 }

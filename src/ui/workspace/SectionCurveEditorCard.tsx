@@ -1,5 +1,5 @@
 import React from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, PlusCircle, Scissors } from "lucide-react";
 import {
   computeDefaultWallEdgeBulge,
   convertLegacyWallCurveToSegments,
@@ -40,7 +40,15 @@ export const SectionCurveEditorCard: React.FC<SectionCurveEditorCardProps> = ({
   onWholeSmooth,
 }) => {
   const selectedSegIndex = useDocumentStore((s) => s.selectedWallSegmentIndex);
+  const wallBreachWidthCells = useDocumentStore((s) => s.wallBreachWidthCells);
   const st = useDocumentStore.getState();
+
+  const canSplit =
+    selection.kind === "wall" ||
+    selection.kind === "path" ||
+    selection.kind === "world_river" ||
+    selection.kind === "world_trail";
+  const canBreach = selection.kind === "wall";
 
   const segCount = getWallSegmentCount(points, closed);
   if (segCount <= 0) return null;
@@ -227,6 +235,56 @@ export const SectionCurveEditorCard: React.FC<SectionCurveEditorCardProps> = ({
             </div>
           </>
         )}
+
+        {/* Per-Section Node Insertion & Split / Breach Actions */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: canBreach ? "1fr 1fr 1fr" : canSplit ? "1fr 1fr" : "1fr",
+            gap: 4,
+            marginTop: 6,
+            paddingTop: 6,
+            borderTop: "1px solid rgba(34, 211, 238, 0.16)",
+          }}
+        >
+          <button
+            type="button"
+            className="dc-chip"
+            style={{ justifyContent: "center", height: 22, fontSize: 10, padding: "0 5px", gap: 3 }}
+            title={`Insert a middle node on ${sectionNoun.toLowerCase()} #${focusedSegIdx + 1} (preserves curved arcs)`}
+            onClick={() => st.insertEntityVertexAt(selection, focusedSegIdx, undefined, true)}
+          >
+            <PlusCircle size={11} />
+            <span>Add Node</span>
+          </button>
+          {canSplit && (
+            <button
+              type="button"
+              className="dc-chip"
+              style={{ justifyContent: "center", height: 22, fontSize: 10, padding: "0 5px", gap: 3 }}
+              title={
+                closed
+                  ? `Open closed loop seam at midpoint of ${sectionNoun.toLowerCase()} #${focusedSegIdx + 1}`
+                  : `Split into 2 independent pieces at midpoint of ${sectionNoun.toLowerCase()} #${focusedSegIdx + 1}`
+              }
+              onClick={() => st.splitSelectedSectionMidpoint(selection, focusedSegIdx)}
+            >
+              <Scissors size={11} />
+              <span>{closed ? "Open Seam" : "Split"}</span>
+            </button>
+          )}
+          {canBreach && (
+            <button
+              type="button"
+              className="dc-chip"
+              style={{ justifyContent: "center", height: 22, fontSize: 10, padding: "0 5px", gap: 3 }}
+              title={`Carve a ${wallBreachWidthCells.toFixed(1)} sq open breach / archway at midpoint of section #${focusedSegIdx + 1}`}
+              onClick={() => st.breachSelectedSectionMidpoint(selection, focusedSegIdx)}
+            >
+              <span>Breach ({wallBreachWidthCells.toFixed(1)})</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {showWholeToggle && (

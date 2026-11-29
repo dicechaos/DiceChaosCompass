@@ -1,20 +1,720 @@
 import { getCaveThemePreset } from "@/engine/caveEngine";
 import { getRoofPresetByAssetId } from "@/engine/roofEngine";
 import { getWaterPreset } from "@/engine/waterEngine";
-import type { DcMapDocument, LayerKind, MapLayer, MapLevel, ToolId, VaultAsset } from "@/types/map";
+import type {
+  DcMapDocument,
+  LayerKind,
+  MapLayer,
+  MapLevel,
+  ToolId,
+  VaultAsset,
+  WorldLabel,
+  WorldMapData,
+} from "@/types/map";
+
+export type WorldCartographyLayerKind =
+  | "world_biomes"
+  | "world_regions"
+  | "world_rivers"
+  | "world_trails"
+  | "world_fog"
+  | "world_labels";
+
+export function isWorldCartographyLayerKind(
+  kind: LayerKind,
+): kind is WorldCartographyLayerKind {
+  return (
+    kind === "world_biomes" ||
+    kind === "world_regions" ||
+    kind === "world_rivers" ||
+    kind === "world_trails" ||
+    kind === "world_fog" ||
+    kind === "world_labels"
+  );
+}
+
+export type WorldLayerBand =
+  | "world_biomes"
+  | "world_regions"
+  | "world_rivers"
+  | "underlay"
+  | "world_trails"
+  | "main"
+  | "overhead"
+  | "world_fog"
+  | "world_labels"
+  | "dm_notes";
+
+export type GhostTintPreset =
+  | "cyan"
+  | "realm_accent"
+  | "gold"
+  | "emerald"
+  | "magenta"
+  | "white";
+
+export type GhostLabelDensity = "major" | "auto" | "dense";
+
+export interface GhostBlueprintOptions {
+  /** null = Auto (Surface / Adjacent); explicit levelId pins a specific Realm or Floor. */
+  targetLevelId: string | null;
+  /** Overall Ghost intensity (0.20 = Subtle, 0.45 = Balanced default, 0.75 = Strong). */
+  opacity: number;
+  tint: GhostTintPreset;
+  // World Mode overlay toggles
+  showCoastlines: boolean;
+  showLabels: boolean;
+  showTrails: boolean;
+  showRivers: boolean;
+  showRegions: boolean;
+  showBadge: boolean;
+  labelDensity: GhostLabelDensity;
+  // Battlemap Mode overlay toggles
+  showWalls: boolean;
+  showPortals: boolean;
+  showStairs: boolean;
+}
+
+export const DEFAULT_GHOST_OPTIONS: GhostBlueprintOptions = {
+  targetLevelId: null,
+  opacity: 0.45,
+  tint: "cyan",
+  showCoastlines: true,
+  showLabels: true,
+  showTrails: true,
+  showRivers: false,
+  showRegions: false,
+  showBadge: true,
+  labelDensity: "auto",
+  showWalls: true,
+  showPortals: true,
+  showStairs: true,
+};
+
+export const GHOST_TINT_PRESETS: Array<{
+  id: GhostTintPreset;
+  label: string;
+  hex: string;
+  worldOnly?: boolean;
+}> = [
+  { id: "cyan", label: "Blueprint Cyan", hex: "#38BDF8" },
+  { id: "realm_accent", label: "Match Source Realm Color", hex: "#A78BFA", worldOnly: true },
+  { id: "gold", label: "Cartographer Gold", hex: "#FBBF24" },
+  { id: "emerald", label: "Fey Emerald", hex: "#34D399" },
+  { id: "magenta", label: "Astral Magenta", hex: "#F472B6" },
+  { id: "white", label: "Chalk White", hex: "#F8FAFC" },
+];
+
+export function resolveGhostTintHex(
+  tint: GhostTintPreset | undefined,
+  refLevel: MapLevel | null,
+  isWorld: boolean,
+): string {
+  if (tint === "realm_accent") {
+    if (isWorld && refLevel?.accentColorHex) return refLevel.accentColorHex;
+    if (refLevel?.kind === "underground") return "#A78BFA";
+    if (refLevel?.kind === "upper" || refLevel?.kind === "sky") return "#38BDF8";
+    if (refLevel?.kind === "roof") return "#C4B5FD";
+    return "#E5A93C";
+  }
+  const found = GHOST_TINT_PRESETS.find((p) => p.id === tint);
+  return found?.hex ?? "#38BDF8";
+}
+
+export function hexToRgbTriplet(hex: string): [number, number, number] {
+  const clean = hex.replace("#", "").trim();
+  const full =
+    clean.length === 3
+      ? clean
+          .split("")
+          .map((c) => c + c)
+          .join("")
+      : clean;
+  if (full.length !== 6) return [56, 189, 248];
+  const r = parseInt(full.slice(0, 2), 16);
+  const g = parseInt(full.slice(2, 4), 16);
+  const b = parseInt(full.slice(4, 6), 16);
+  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return [56, 189, 248];
+  return [r, g, b];
+}
+
+/**
+ * Resolves the effective compositing band of a World Atlas layer,
+ * reading explicit `layer.worldBand` first with seamless fallback to legacy layer names.
+ */
+export function resolveWorldLayerBand(layer: MapLayer): WorldLayerBand {
+  if (layer.kind === "dm_notes") return "dm_notes";
+  if (layer.kind === "world_labels") return "world_labels";
+  if (layer.kind === "world_fog") return "world_fog";
+  if (layer.kind === "world_trails") return "world_trails";
+  if (layer.kind === "world_rivers") return "world_rivers";
+  if (layer.kind === "world_regions") return "world_regions";
+  if (layer.kind === "world_biomes") return "world_biomes";
+  if (layer.worldBand === "underlay" || layer.worldBand === "main" || layer.worldBand === "overhead") {
+    return layer.worldBand;
+  }
+  const sig = `${layer.id} ${layer.name}`;
+  if (/underlay|sea\s*&|chasm|ocean\s*floor/i.test(sig)) return "underlay";
+  if (/overhead|cloud|sky/i.test(sig)) return "overhead";
+  return "main";
+}
+
+export function getWorldLayerBandMeta(band: WorldLayerBand): {
+  label: string;
+  shortLabel: string;
+  color: string;
+  bg: string;
+} {
+  if (band === "world_biomes") {
+    return {
+      label: "Ground & Ocean Biomes (Base)",
+      shortLabel: "BIOMES",
+      color: "#86EFAC",
+      bg: "rgba(134, 239, 172, 0.14)",
+    };
+  }
+  if (band === "world_regions") {
+    return {
+      label: "Political Regions & Borders",
+      shortLabel: "REGIONS",
+      color: "#34D399",
+      bg: "rgba(52, 211, 153, 0.15)",
+    };
+  }
+  if (band === "world_rivers") {
+    return {
+      label: "Rivers & Waterways",
+      shortLabel: "RIVERS",
+      color: "#38BDF8",
+      bg: "rgba(56, 189, 248, 0.16)",
+    };
+  }
+  if (band === "underlay") {
+    return {
+      label: "Underlay & Sea / Chasm",
+      shortLabel: "UNDERLAY",
+      color: "#2DD4BF",
+      bg: "rgba(45, 212, 191, 0.14)",
+    };
+  }
+  if (band === "world_trails") {
+    return {
+      label: "Roads, Trails & Sea Lanes",
+      shortLabel: "TRAILS",
+      color: "#FBBF24",
+      bg: "rgba(251, 191, 36, 0.15)",
+    };
+  }
+  if (band === "overhead") {
+    return {
+      label: "Overhead, Clouds & Sky",
+      shortLabel: "OVERHEAD",
+      color: "#38BDF8",
+      bg: "rgba(56, 189, 248, 0.16)",
+    };
+  }
+  if (band === "world_fog") {
+    return {
+      label: "Atmosphere, Fog & Mist",
+      shortLabel: "FOG",
+      color: "#67E8F9",
+      bg: "rgba(103, 232, 249, 0.15)",
+    };
+  }
+  if (band === "world_labels") {
+    return {
+      label: "Map Labels & Typography",
+      shortLabel: "LABELS",
+      color: "#60A5FA",
+      bg: "rgba(96, 165, 250, 0.16)",
+    };
+  }
+  if (band === "dm_notes") {
+    return {
+      label: "DM Campaign Notes",
+      shortLabel: "DM",
+      color: "#F87171",
+      bg: "rgba(248, 113, 113, 0.16)",
+    };
+  }
+  return {
+    label: "Main Terrain & Landmarks",
+    shortLabel: "TERRAIN",
+    color: "#C084FC",
+    bg: "rgba(192, 132, 252, 0.14)",
+  };
+}
+
+/**
+ * Resolves the WorldMapData plane associated with a given Realm (`levelId`),
+ * falling back cleanly to `doc.world` when querying the active Realm on single-realm maps.
+ */
+export function getWorldDataForLevel(
+  doc: DcMapDocument,
+  levelId: string,
+): WorldMapData | undefined {
+  if (doc.mode !== "world") return undefined;
+  if (levelId === doc.activeLevelId) {
+    return doc.world ?? doc.worldRealms?.[levelId];
+  }
+  return doc.worldRealms?.[levelId];
+}
+
+/** Returns the primary (first) layer ID of a given World cartography kind on the specified Realm. */
+export function getPrimaryWorldLayerId(
+  doc: DcMapDocument,
+  kind: WorldCartographyLayerKind,
+  levelId?: string,
+): string | null {
+  const targetLevelId = levelId ?? doc.activeLevelId;
+  const fallback = doc.levels[0]?.id ?? targetLevelId;
+  const found = doc.layers.find(
+    (l) => l.kind === kind && (l.levelId || fallback) === targetLevelId,
+  );
+  return found?.id ?? null;
+}
+
+/** Resolves which World cartography layer owns a given entity (legacy items without `layerId` bind to the Realm's primary layer of that kind). */
+export function resolveWorldEntityLayerId(
+  doc: DcMapDocument,
+  kind: WorldCartographyLayerKind,
+  entity: { layerId?: string },
+  levelId?: string,
+): string | null {
+  const targetLevelId = levelId ?? doc.activeLevelId;
+  const fallback = doc.levels[0]?.id ?? targetLevelId;
+  if (
+    entity.layerId &&
+    doc.layers.some(
+      (l) =>
+        l.id === entity.layerId &&
+        l.kind === kind &&
+        (l.levelId || fallback) === targetLevelId,
+    )
+  ) {
+    return entity.layerId;
+  }
+  return getPrimaryWorldLayerId(doc, kind, targetLevelId);
+}
+
+/** Counts how many World entities in the layer's Realm belong to this World cartography layer. */
+export function countWorldEntitiesForLayer(doc: DcMapDocument, layer: MapLayer): number {
+  if (doc.mode !== "world" || !isWorldCartographyLayerKind(layer.kind)) return 0;
+  const realmWorld = getWorldDataForLevel(doc, layer.levelId);
+  if (!realmWorld) return 0;
+  if (layer.kind === "world_biomes") {
+    return realmWorld.biomeStrokes.filter((s) => s.target !== "atmosphere").length;
+  }
+  const items: Array<{ layerId?: string }> =
+    layer.kind === "world_labels"
+      ? realmWorld.labels
+      : layer.kind === "world_fog"
+        ? realmWorld.biomeStrokes.filter((s) => s.target === "atmosphere")
+        : layer.kind === "world_trails"
+          ? realmWorld.trails
+          : layer.kind === "world_rivers"
+            ? realmWorld.rivers
+            : realmWorld.regions;
+  if (items.length === 0) return 0;
+  const primaryId = getPrimaryWorldLayerId(doc, layer.kind, layer.levelId);
+  const validIds = new Set(
+    doc.layers
+      .filter((l) => l.kind === layer.kind && l.levelId === layer.levelId)
+      .map((l) => l.id),
+  );
+  let count = 0;
+  for (let i = 0; i < items.length; i++) {
+    const rawId = items[i].layerId;
+    const ownerId = rawId && validIds.has(rawId) ? rawId : primaryId;
+    if (ownerId === layer.id) count++;
+  }
+  return count;
+}
+
+/** Returns the primary (first) `world_labels` layer ID on the specified Realm, or null if absent. */
+export function getPrimaryWorldLabelsLayerId(
+  doc: DcMapDocument,
+  levelId?: string,
+): string | null {
+  return getPrimaryWorldLayerId(doc, "world_labels", levelId);
+}
+
+/** Resolves which `world_labels` layer owns a given WorldLabel (legacy labels without `layerId` bind to the Realm's primary Labels layer). */
+export function resolveWorldLabelLayerId(
+  doc: DcMapDocument,
+  label: Pick<WorldLabel, "layerId">,
+  levelId?: string,
+): string | null {
+  return resolveWorldEntityLayerId(doc, "world_labels", label, levelId);
+}
+
+/** Counts how many WorldLabels in the layer's Realm are assigned to this `world_labels` layer. */
+export function countWorldLabelsForLayer(doc: DcMapDocument, layer: MapLayer): number {
+  if (layer.kind !== "world_labels") return 0;
+  return countWorldEntitiesForLayer(doc, layer);
+}
+
+const MATERIALIZABLE_WORLD_KINDS: WorldCartographyLayerKind[] = [
+  "world_labels",
+  "world_fog",
+  "world_trails",
+  "world_rivers",
+  "world_regions",
+];
+
+/**
+ * Stamps explicit `layerId` ownership onto any legacy or unowned World cartography
+ * entities (labels, atmosphere/fog washes, trails, rivers, regions) using each Realm's
+ * current primary layer for that kind.
+ *
+ * Calling this before creating, duplicating, reordering, transferring, or deleting World
+ * cartography layers guarantees that moving a newly added sibling layer below the original
+ * layer can never hijack legacy items whose `layerId` was omitted.
+ */
+export function materializeWorldEntityLayerIds(
+  doc: DcMapDocument,
+  kind?: WorldCartographyLayerKind,
+  levelId?: string,
+): boolean {
+  if (doc.mode !== "world") return false;
+  const targetKinds: WorldCartographyLayerKind[] = kind
+    ? kind === "world_biomes"
+      ? []
+      : [kind]
+    : MATERIALIZABLE_WORLD_KINDS;
+  if (targetKinds.length === 0) return false;
+
+  const fallback = doc.levels[0]?.id ?? doc.activeLevelId;
+  const targetLevelIds = levelId
+    ? [levelId]
+    : doc.levels.length > 0
+      ? doc.levels.map((lv) => lv.id)
+      : [doc.activeLevelId];
+
+  let changed = false;
+  for (const lvId of targetLevelIds) {
+    const planes: WorldMapData[] = [];
+    const primaryPlane = getWorldDataForLevel(doc, lvId);
+    if (primaryPlane) planes.push(primaryPlane);
+    if (
+      lvId === doc.activeLevelId &&
+      doc.worldRealms?.[lvId] &&
+      doc.worldRealms[lvId] !== primaryPlane
+    ) {
+      planes.push(doc.worldRealms[lvId]);
+    }
+    if (planes.length === 0) continue;
+
+    for (const k of targetKinds) {
+      const primaryId = getPrimaryWorldLayerId(doc, k, lvId);
+      if (!primaryId) continue;
+      const validIds = new Set(
+        doc.layers
+          .filter((l) => l.kind === k && (l.levelId || fallback) === lvId)
+          .map((l) => l.id),
+      );
+
+      for (const realmWorld of planes) {
+        if (k === "world_fog") {
+          for (let i = 0; i < realmWorld.biomeStrokes.length; i++) {
+            const stroke = realmWorld.biomeStrokes[i];
+            if (stroke.target !== "atmosphere") continue;
+            if (!stroke.layerId || !validIds.has(stroke.layerId)) {
+              stroke.layerId = primaryId;
+              changed = true;
+            }
+          }
+          continue;
+        }
+        const items: Array<{ layerId?: string }> =
+          k === "world_labels"
+            ? realmWorld.labels
+            : k === "world_trails"
+              ? realmWorld.trails
+              : k === "world_rivers"
+                ? realmWorld.rivers
+                : realmWorld.regions;
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          if (!item.layerId || !validIds.has(item.layerId)) {
+            item.layerId = primaryId;
+            changed = true;
+          }
+        }
+      }
+    }
+  }
+  return changed;
+}
+
+/**
+ * Idempotently guarantees that every Realm on a World Atlas document has its full set of
+ * first-class cartography layers in canonical bottom-to-top Z-order:
+ *   Ground Biomes (pinned base) → Political Regions → Rivers → [Underlay] → Roads & Trails →
+ *   [Main Terrain] → [Overhead] → Atmosphere & Fog → Map Labels → [DM Campaign Notes].
+ */
+export function ensureWorldCartographyLayers(doc: DcMapDocument): void {
+  if (doc.mode !== "world") return;
+  for (const lv of doc.levels) {
+    const realmWorld = getWorldDataForLevel(doc, lv.id);
+    const idPrefix = lv.id === "lvl-world" ? "lyr-world" : `layer-${lv.id}`;
+
+    const levelIndices = () => {
+      const idxs: number[] = [];
+      for (let i = 0; i < doc.layers.length; i++) {
+        if (doc.layers[i].levelId === lv.id) idxs.push(i);
+      }
+      return idxs;
+    };
+
+    const insertAtLevelPos = (layer: MapLayer, insertIdx: number) => {
+      doc.layers.splice(insertIdx, 0, layer);
+    };
+
+    // 1. Base Ground Biomes (always pinned at the very bottom of this Realm's slice)
+    if (!doc.layers.some((l) => l.levelId === lv.id && l.kind === "world_biomes")) {
+      const idxs = levelIndices();
+      const pos = idxs.length > 0 ? idxs[0] : doc.layers.length;
+      insertAtLevelPos(
+        {
+          id: `${idPrefix}-biomes`,
+          name: "Ground Biomes",
+          kind: "world_biomes",
+          visible: realmWorld?.groundBiomesVisible !== false,
+          locked: false,
+          dmOnly: false,
+          opacity: realmWorld?.groundBiomesOpacity ?? 1,
+          blendMode: "normal",
+          levelId: lv.id,
+        },
+        pos,
+      );
+    }
+
+    // 2. Political Regions (right above Ground Biomes)
+    if (!doc.layers.some((l) => l.levelId === lv.id && l.kind === "world_regions")) {
+      const bioIdx = doc.layers.findIndex((l) => l.levelId === lv.id && l.kind === "world_biomes");
+      const idxs = levelIndices();
+      const pos = bioIdx >= 0 ? bioIdx + 1 : idxs.length > 0 ? idxs[0] : doc.layers.length;
+      insertAtLevelPos(
+        {
+          id: `${idPrefix}-regions`,
+          name: "Political Regions",
+          kind: "world_regions",
+          visible: realmWorld?.politicalOverlayVisible !== false,
+          locked: false,
+          dmOnly: false,
+          opacity: 1,
+          blendMode: "normal",
+          levelId: lv.id,
+        },
+        pos,
+      );
+    }
+
+    // 3. Rivers & Waterways (right above Political Regions, below Underlay/Trails/Terrain)
+    if (!doc.layers.some((l) => l.levelId === lv.id && l.kind === "world_rivers")) {
+      const regIdx = doc.layers.findIndex((l) => l.levelId === lv.id && l.kind === "world_regions");
+      const bioIdx = doc.layers.findIndex((l) => l.levelId === lv.id && l.kind === "world_biomes");
+      const idxs = levelIndices();
+      const pos =
+        regIdx >= 0
+          ? regIdx + 1
+          : bioIdx >= 0
+            ? bioIdx + 1
+            : idxs.length > 0
+              ? idxs[0]
+              : doc.layers.length;
+      insertAtLevelPos(
+        {
+          id: `${idPrefix}-rivers`,
+          name: "Rivers",
+          kind: "world_rivers",
+          visible: realmWorld?.riversVisible !== false,
+          locked: false,
+          dmOnly: false,
+          opacity: 1,
+          blendMode: "normal",
+          levelId: lv.id,
+        },
+        pos,
+      );
+    }
+
+    // 4. Roads & Trails (above Underlay & Rivers, directly below Main Terrain & Settlements)
+    if (!doc.layers.some((l) => l.levelId === lv.id && l.kind === "world_trails")) {
+      const firstMainIdx = doc.layers.findIndex(
+        (l) =>
+          l.levelId === lv.id &&
+          l.kind === "objects" &&
+          resolveWorldLayerBand(l) === "main",
+      );
+      const lastUnderlayIdx = (() => {
+        let last = -1;
+        for (let i = 0; i < doc.layers.length; i++) {
+          const l = doc.layers[i];
+          if (l.levelId === lv.id && l.kind === "objects" && resolveWorldLayerBand(l) === "underlay") {
+            last = i;
+          }
+        }
+        return last;
+      })();
+      const rivIdx = doc.layers.findIndex((l) => l.levelId === lv.id && l.kind === "world_rivers");
+      const idxs = levelIndices();
+      const pos =
+        firstMainIdx >= 0
+          ? firstMainIdx
+          : lastUnderlayIdx >= 0
+            ? lastUnderlayIdx + 1
+            : rivIdx >= 0
+              ? rivIdx + 1
+              : idxs.length > 0
+                ? idxs[idxs.length - 1] + 1
+                : doc.layers.length;
+      insertAtLevelPos(
+        {
+          id: `${idPrefix}-trails`,
+          name: "Roads & Trails",
+          kind: "world_trails",
+          visible: realmWorld?.trailsVisible !== false,
+          locked: false,
+          dmOnly: false,
+          opacity: 1,
+          blendMode: "normal",
+          levelId: lv.id,
+        },
+        pos,
+      );
+    }
+
+    // 5. Atmosphere & Fog (above Overhead & Clouds, directly below Map Labels / DM Notes)
+    if (!doc.layers.some((l) => l.levelId === lv.id && l.kind === "world_fog")) {
+      const firstLblIdx = doc.layers.findIndex(
+        (l) => l.levelId === lv.id && l.kind === "world_labels",
+      );
+      const firstDmIdx = doc.layers.findIndex(
+        (l) => l.levelId === lv.id && l.kind === "dm_notes",
+      );
+      const idxs = levelIndices();
+      const pos =
+        firstLblIdx >= 0
+          ? firstLblIdx
+          : firstDmIdx >= 0
+            ? firstDmIdx
+            : idxs.length > 0
+              ? idxs[idxs.length - 1] + 1
+              : doc.layers.length;
+      insertAtLevelPos(
+        {
+          id: `${idPrefix}-fog`,
+          name: "Atmosphere & Fog",
+          kind: "world_fog",
+          visible: realmWorld?.atmosphereVisible !== false,
+          locked: false,
+          dmOnly: false,
+          opacity: 1,
+          blendMode: "normal",
+          levelId: lv.id,
+        },
+        pos,
+      );
+    }
+
+    // 6. Map Labels (directly beneath DM Campaign Notes)
+    if (!doc.layers.some((l) => l.levelId === lv.id && l.kind === "world_labels")) {
+      const firstDmIdx = doc.layers.findIndex(
+        (l) => l.levelId === lv.id && l.kind === "dm_notes",
+      );
+      const idxs = levelIndices();
+      const pos =
+        firstDmIdx >= 0
+          ? firstDmIdx
+          : idxs.length > 0
+            ? idxs[idxs.length - 1] + 1
+            : doc.layers.length;
+      insertAtLevelPos(
+        {
+          id: `${idPrefix}-labels`,
+          name: "Map Labels",
+          kind: "world_labels",
+          visible: realmWorld?.labelsVisible !== false,
+          locked: false,
+          dmOnly: false,
+          opacity: 1,
+          blendMode: "normal",
+          levelId: lv.id,
+        },
+        pos,
+      );
+    }
+  }
+  materializeWorldEntityLayerIds(doc);
+}
+
+/** Backwards-compatible alias for `ensureWorldCartographyLayers`. */
+export function ensureWorldLabelsLayers(doc: DcMapDocument): void {
+  ensureWorldCartographyLayers(doc);
+}
+
+/**
+ * Generates a clean, non-colliding World Atlas default name for a new layer band inside a Realm.
+ */
+export function getNextDefaultWorldLayerName(
+  doc: DcMapDocument,
+  band: WorldLayerBand,
+  levelId: string,
+): string {
+  const base =
+    band === "world_biomes"
+      ? "Ground Biomes"
+      : band === "world_regions"
+        ? "Political Regions"
+        : band === "world_rivers"
+          ? "Rivers"
+          : band === "underlay"
+            ? "Underlay & Sea"
+            : band === "world_trails"
+              ? "Roads & Trails"
+              : band === "overhead"
+                ? "Overhead & Clouds"
+                : band === "world_fog"
+                  ? "Atmosphere & Fog"
+                  : band === "world_labels"
+                    ? "Map Labels"
+                    : band === "dm_notes"
+                      ? "DM Campaign Notes"
+                      : "Landmarks & Assets";
+  const sameRealm = doc.layers.filter((l) => l.levelId === levelId);
+  const existingNames = new Set(sameRealm.map((l) => l.name.trim().toLowerCase()));
+  const sameBandCount = sameRealm.filter((l) => resolveWorldLayerBand(l) === band).length;
+  if (sameBandCount === 0 && !existingNames.has(base.toLowerCase())) {
+    return base;
+  }
+  let n = Math.max(2, sameBandCount + 1);
+  while (existingNames.has(`${base} ${n}`.toLowerCase())) {
+    n++;
+  }
+  return `${base} ${n}`;
+}
 
 /** Canonical bottom-to-top rendering order for layer kinds within a single floor band. */
 export const LAYER_KIND_STACK_ORDER: Record<LayerKind, number> = {
   group: 0,
+  world_biomes: 5,
   terrain: 10,
+  world_regions: 15,
   water: 20,
+  world_rivers: 25,
   caves: 30,
   paths: 40,
+  world_trails: 45,
   walls: 50,
   objects: 60,
   scatter_zone: 65,
   roofs: 70,
+  world_fog: 75,
   lights: 80,
+  world_labels: 85,
   dm_notes: 90,
 };
 
@@ -33,6 +733,12 @@ export interface LayerKindMeta {
     | "objects"
     | "scatter_zone"
     | "lights"
+    | "world_biomes"
+    | "world_regions"
+    | "world_rivers"
+    | "world_trails"
+    | "world_fog"
+    | "world_labels"
     | "dm_notes"
     | "group";
 }
@@ -101,6 +807,48 @@ export const LAYER_KIND_META: Record<LayerKind, LayerKindMeta> = {
     color: "#FACC15",
     iconKey: "lights",
   },
+  world_biomes: {
+    kind: "world_biomes",
+    label: "Ground Biomes",
+    shortLabel: "BIOMES",
+    color: "#86EFAC",
+    iconKey: "world_biomes",
+  },
+  world_regions: {
+    kind: "world_regions",
+    label: "Political Regions",
+    shortLabel: "REGIONS",
+    color: "#34D399",
+    iconKey: "world_regions",
+  },
+  world_rivers: {
+    kind: "world_rivers",
+    label: "Rivers & Waterways",
+    shortLabel: "RIVERS",
+    color: "#38BDF8",
+    iconKey: "world_rivers",
+  },
+  world_trails: {
+    kind: "world_trails",
+    label: "Roads & Trails",
+    shortLabel: "TRAILS",
+    color: "#FBBF24",
+    iconKey: "world_trails",
+  },
+  world_fog: {
+    kind: "world_fog",
+    label: "Atmosphere & Fog",
+    shortLabel: "FOG",
+    color: "#67E8F9",
+    iconKey: "world_fog",
+  },
+  world_labels: {
+    kind: "world_labels",
+    label: "Map Labels",
+    shortLabel: "LABELS",
+    color: "#60A5FA",
+    iconKey: "world_labels",
+  },
   dm_notes: {
     kind: "dm_notes",
     label: "DM Secret Notes",
@@ -143,6 +891,14 @@ export function toolToLayerKind(tool: ToolId): LayerKind | null {
       return "scatter_zone";
     case "light":
       return "lights";
+    case "world_river":
+      return "world_rivers";
+    case "world_trail":
+      return "world_trails";
+    case "world_region":
+      return "world_regions";
+    case "world_label":
+      return "world_labels";
     case "dm_note":
       return "dm_notes";
     case "select":
@@ -179,7 +935,10 @@ function plural(count: number, singular: string, pluralWord?: string): string {
   return `${count} ${pluralWord ?? `${singular}s`}`;
 }
 
-export function describeLayerContents(layer: MapLayer): {
+export function describeLayerContents(
+  layer: MapLayer,
+  doc?: DcMapDocument,
+): {
   summary: string;
   tooltip: string;
   totalCount: number;
@@ -187,6 +946,26 @@ export function describeLayerContents(layer: MapLayer): {
   const meta = getLayerKindMeta(layer.kind);
   const parts: string[] = [];
   let totalCount = 0;
+
+  if (isWorldCartographyLayerKind(layer.kind) && doc) {
+    const cnt = countWorldEntitiesForLayer(doc, layer);
+    if (cnt > 0) {
+      totalCount += cnt;
+      const noun =
+        layer.kind === "world_labels"
+          ? ["label", "labels"]
+          : layer.kind === "world_fog"
+            ? ["fog stroke", "fog strokes"]
+            : layer.kind === "world_trails"
+              ? ["road/trail", "roads & trails"]
+              : layer.kind === "world_rivers"
+                ? ["river", "rivers"]
+                : layer.kind === "world_regions"
+                  ? ["region", "regions"]
+                  : ["biome stroke", "biome strokes"];
+      parts.push(plural(cnt, noun[0], noun[1]));
+    }
+  }
 
   const terrainCount = layer.terrainStrokes?.length ?? 0;
   if (terrainCount > 0) {
@@ -274,6 +1053,12 @@ const DEFAULT_LAYER_BASE_NAMES: Record<LayerKind, string> = {
   objects: "Props",
   scatter_zone: "Scatter Foliage",
   lights: "Lights",
+  world_biomes: "Ground Biomes",
+  world_regions: "Political Regions",
+  world_rivers: "Rivers",
+  world_trails: "Roads & Trails",
+  world_fog: "Atmosphere & Fog",
+  world_labels: "Map Labels",
   dm_notes: "DM Notes",
   group: "Group",
 };
@@ -594,9 +1379,33 @@ export function upgradeLegacyLayerName(layerId: string, name: string): string {
  *  - Roof (ROOF): looks DOWN at the highest interior/ground floor below (fixes ROOF ghost!)
  *  - Sky (Sky 1..N): looks DOWN at the deck directly below, or ROOF from Sky 1
  */
-export function getOnionSkinReferenceLevel(doc: DcMapDocument): MapLevel | null {
+export function getOnionSkinReferenceLevel(
+  doc: DcMapDocument,
+  pinnedTargetLevelId?: string | null,
+): MapLevel | null {
   const activeLevel = doc.levels.find((lv) => lv.id === doc.activeLevelId);
   if (!activeLevel) return null;
+
+  // Honor explicit user-pinned Ghost Source if it exists on this document and isn't the active level itself
+  if (pinnedTargetLevelId && pinnedTargetLevelId !== activeLevel.id) {
+    const pinned = doc.levels.find((lv) => lv.id === pinnedTargetLevelId);
+    if (pinned) return pinned;
+  }
+
+  if (doc.mode === "world") {
+    if (doc.levels.length < 2) return null;
+    const primary = doc.levels.find((lv) => lv.kind === "ground") ?? doc.levels[0];
+    if (primary && primary.id !== activeLevel.id) {
+      return primary;
+    }
+    const worldSorted = [...doc.levels].sort((a, b) => b.elevationFt - a.elevationFt);
+    const wIdx = worldSorted.findIndex((lv) => lv.id === activeLevel.id);
+    if (wIdx < 0) return worldSorted[0] ?? null;
+    // On the primary Surface Realm: prefer the Realm directly below (e.g. Underworld), else above (e.g. Heavens)
+    if (wIdx + 1 < worldSorted.length) return worldSorted[wIdx + 1];
+    if (wIdx > 0) return worldSorted[wIdx - 1];
+    return null;
+  }
 
   if (activeLevel.kind === "sky") {
     const skySorted = [...doc.levels]
@@ -650,6 +1459,9 @@ export interface LevelSummary {
   hasDmNotes: boolean;
   allVisible: boolean;
   allLocked: boolean;
+  worldLabels: number;
+  worldTrails: number;
+  worldRivers: number;
 }
 
 export function summarizeLevel(doc: DcMapDocument, levelId: string): LevelSummary {
@@ -664,10 +1476,15 @@ export function summarizeLevel(doc: DcMapDocument, levelId: string): LevelSummar
     layerCount++;
     if (l.visible) visibleLayerCount++;
     if (l.locked) lockedLayerCount++;
-    const info = describeLayerContents(l);
+    const info = describeLayerContents(l, doc);
     totalEntities += info.totalCount;
     if ((l.dmNotes?.length ?? 0) > 0) hasDmNotes = true;
   }
+
+  const realmWorld = getWorldDataForLevel(doc, levelId);
+  const worldLabels = realmWorld?.labels.length ?? 0;
+  const worldTrails = realmWorld?.trails.length ?? 0;
+  const worldRivers = realmWorld?.rivers.length ?? 0;
 
   return {
     layerCount,
@@ -677,5 +1494,34 @@ export function summarizeLevel(doc: DcMapDocument, levelId: string): LevelSummar
     hasDmNotes,
     allVisible: layerCount > 0 && visibleLayerCount === layerCount,
     allLocked: layerCount > 0 && lockedLayerCount === layerCount,
+    worldLabels,
+    worldTrails,
+    worldRivers,
   };
+}
+
+/**
+ * Returns compatible target layers for "Move to Layer" menus & inspector dropdowns
+ * in exact top-to-bottom visual stack order (matching the Layers panel: topmost
+ * rendered layer first, bottom-most layer last).
+ */
+export function getMoveTargetLayers(
+  doc: DcMapDocument,
+  kind: LayerKind,
+  opts: {
+    levelId: string;
+    currentLayerId?: string | null;
+    includeAllLevelsInWorld?: boolean;
+    dmViewMode?: boolean;
+  },
+): MapLayer[] {
+  const { levelId, currentLayerId, includeAllLevelsInWorld = false, dmViewMode } = opts;
+  return [...doc.layers].reverse().filter((l) => {
+    if (l.kind !== kind) return false;
+    if (currentLayerId && l.id === currentLayerId) return true;
+    if (l.locked) return false;
+    if (dmViewMode !== undefined && l.dmOnly && !dmViewMode) return false;
+    if (includeAllLevelsInWorld && doc.mode === "world") return true;
+    return l.levelId === levelId;
+  });
 }

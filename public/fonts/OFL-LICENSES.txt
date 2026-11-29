@@ -1,0 +1,33 @@
+Dice Chaos Compass — Bundled Cartography Font Pack (21 Families)
+================================================================
+All bundled .woff2 fonts in this directory are licensed under the
+SIL Open Font License 1.1 (OFL-1.1), compatible with GPL-3.0
+offline redistribution.
+
+Dice Chaos Compass Originals (Bespoke Hand-Inked Cartography Trio):
+- Compass Quill: compass-quill-400.woff2 (20 KB), compass-quill-700.woff2 (20 KB)
+- Vellum Chancery: vellum-chancery-400.woff2 (19 KB), vellum-chancery-700.woff2 (19 KB)
+- Wayfarer Nib: wayfarer-nib-400.woff2 (19 KB), wayfarer-nib-700.woff2 (19 KB)
+
+Curated Classic & Fantasy Families:
+- Cinzel: cinzel-500.woff2 (25 KB), cinzel-700.woff2 (25 KB)
+- Cinzel Decorative: cinzel-decorative-400.woff2 (14 KB), cinzel-decorative-700.woff2 (15 KB)
+- Uncial Antiqua: uncial-antiqua-400.woff2 (19 KB)
+- IM Fell English: im-fell-english-400.woff2 (58 KB), im-fell-english-400i.woff2 (56 KB)
+- IM Fell DW Pica SC: im-fell-dw-pica-sc-400.woff2 (57 KB)
+- EB Garamond: eb-garamond-500.woff2 (43 KB), eb-garamond-700.woff2 (43 KB), eb-garamond-500i.woff2 (26 KB)
+- Cormorant Garamond: cormorant-garamond-600.woff2 (37 KB), cormorant-garamond-700.woff2 (37 KB), cormorant-garamond-600i.woff2 (23 KB)
+- UnifrakturMaguntia: unifrakturmaguntia-400.woff2 (26 KB)
+- Pirata One: pirata-one-400.woff2 (9 KB)
+- Grenze Gotisch: grenze-gotisch-500.woff2 (41 KB), grenze-gotisch-700.woff2 (41 KB)
+- Almendra: almendra-400.woff2 (12 KB), almendra-700.woff2 (11 KB), almendra-400i.woff2 (11 KB)
+- Tangerine: tangerine-700.woff2 (24 KB)
+- Caveat: caveat-500.woff2 (73 KB), caveat-700.woff2 (73 KB)
+- Satisfy: satisfy-400.woff2 (22 KB)
+- MedievalSharp: medievalsharp-400.woff2 (38 KB)
+- Macondo Swash Caps: macondo-swash-caps-400.woff2 (12 KB)
+- Spectral SC: spectral-sc-500.woff2 (29 KB), spectral-sc-700.woff2 (29 KB)
+- JetBrains Mono: jetbrains-mono-500.woff2 (31 KB), jetbrains-mono-700.woff2 (31 KB)
+
+Total Pack Size: 1,108.5 KB (37 .woff2 files)
+Full SIL OFL 1.1 text: https://openfontlicense.org/open-font-license-official-text/
