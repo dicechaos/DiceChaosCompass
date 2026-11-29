@@ -1,0 +1,5248 @@
+{
+  "schemaVersion": "1.0.0",
+  "id": "map-bramblebrook-farm-3f",
+  "mode": "battlemap",
+  "meta": {
+    "title": "Bramblebrook Mill & Homestead (3F)",
+    "author": "Dice Chaos Compass — Studio Harmony Showcase",
+    "createdAt": "2026-11-27T09:25:00.000Z",
+    "updatedAt": "2026-11-27T09:25:00.000Z",
+    "tags": [
+      "farm",
+      "homestead",
+      "gristmill",
+      "barn",
+      "pastoral",
+      "creek",
+      "livestock",
+      "showcase"
+    ]
+  },
+  "canvas": {
+    "widthCells": 48,
+    "heightCells": 27,
+    "ppi": 256,
+    "baseTerrainAssetId": "modular-suite/terrain/terrain_lush_clover_grass.png",
+    "baseTerrainTransparent": false,
+    "targetProfile": {
+      "kind": "tv",
+      "label": "55\" 4K Tabletop TV (1.0\" grid)",
+      "cellScaleValue": 5,
+      "cellScaleUnit": "ft",
+      "tvDiagonalInches": 55,
+      "tvResWidth": 3840,
+      "tvResHeight": 2160
+    },
+    "grid": {
+      "type": "square",
+      "visible": true,
+      "colorHex": "#E2E8F0",
+      "opacity": 0.14
+    }
+  },
+  "lighting": {
+    "enabled": true,
+    "activePresetId": "golden_harvest_noon",
+    "ambientColorHex": "#FFF3DC",
+    "ambientIntensity": 0.88,
+    "shadowSoftness": 0.55,
+    "presets": [
+      {
+        "id": "golden_harvest_noon",
+        "name": "Golden Harvest Noon",
+        "ambientColorHex": "#FFF3DC",
+        "ambientIntensity": 0.88
+      },
+      {
+        "id": "amber_sunset_chores",
+        "name": "Amber Sunset Chores",
+        "ambientColorHex": "#FFD09B",
+        "ambientIntensity": 0.72
+      },
+      {
+        "id": "harvest_moon_night",
+        "name": "Harvest Moon Night",
+        "ambientColorHex": "#1C2742",
+        "ambientIntensity": 0.36
+      },
+      {
+        "id": "autumn_squall",
+        "name": "Stormy Autumn Squall",
+        "ambientColorHex": "#526278",
+        "ambientIntensity": 0.58
+      }
+    ]
+  },
+  "levels": [
+    {
+      "id": "lv-1f",
+      "name": "1F · Homestead, Barn & Millstream",
+      "shortCode": "1F",
+      "kind": "ground",
+      "elevationFt": 0,
+      "visible": true
+    },
+    {
+      "id": "lv-2f",
+      "name": "2F · Sleeping Loft, Hayloft & Grain Loft",
+      "shortCode": "2F",
+      "kind": "upper",
+      "elevationFt": 12,
+      "visible": false
+    },
+    {
+      "id": "lv-roof",
+      "name": "ROOF · Thatch, Cedar & Cupola Skyline",
+      "shortCode": "ROOF",
+      "kind": "roof",
+      "elevationFt": 24,
+      "visible": false
+    }
+  ],
+  "activeLevelId": "lv-1f",
+  "activeLayerId": "ly-lv-1f-objects",
+  "layers": [
+    {
+      "id": "ly-lv-1f-terrain",
+      "name": "1F Fields, Yards & Floors",
+      "kind": "terrain",
+      "levelId": "lv-1f",
+      "visible": true,
+      "locked": false,
+      "dmOnly": false,
+      "opacity": 1,
+      "blendMode": "normal",
+      "terrainStrokes": [
+        {
+          "id": "bf-ter-3",
+          "assetId": "modular-suite/terrain/farm_sunlit_dirt_yard.png",
+          "points": [
+            {
+              "x": 0,
+              "y": 11.2
+            },
+            {
+              "x": 15.8,
+              "y": 10.6
+            },
+            {
+              "x": 31,
+              "y": 11.2
+            },
+            {
+              "x": 31.6,
+              "y": 17.6
+            },
+            {
+              "x": 15.2,
+              "y": 17.8
+            },
+            {
+              "x": 0,
+              "y": 15.6
+            }
+          ],
+          "radiusCells": 1,
+          "opacity": 0.96,
+          "softness": 0.35,
+          "shape": "polygon",
+          "curved": true,
+          "rotationDeg": 0,
+          "textureScale": 1
+        },
+        {
+          "id": "bf-ter-4",
+          "assetId": "modular-suite/terrain/wildflower_meadow.png",
+          "points": [
+            {
+              "x": 36.2,
+              "y": 0.6
+            },
+            {
+              "x": 47.6,
+              "y": 0.6
+            },
+            {
+              "x": 47.6,
+              "y": 26.4
+            },
+            {
+              "x": 36.6,
+              "y": 26.4
+            }
+          ],
+          "radiusCells": 1,
+          "opacity": 0.88,
+          "softness": 0.4,
+          "shape": "polygon",
+          "curved": false,
+          "rotationDeg": 0,
+          "textureScale": 1
+        },
+        {
+          "id": "bf-ter-5",
+          "assetId": "modular-suite/terrain/farm_golden_wheat_field.png",
+          "points": [
+            {
+              "x": 16.2,
+              "y": 1.8
+            },
+            {
+              "x": 22.6,
+              "y": 1.8
+            },
+            {
+              "x": 22.6,
+              "y": 9.8
+            },
+            {
+              "x": 16.2,
+              "y": 9.8
+            }
+          ],
+          "radiusCells": 1,
+          "opacity": 1,
+          "softness": 0.14,
+          "shape": "polygon",
+          "curved": false,
+          "rotationDeg": 0,
+          "textureScale": 1
+        },
+        {
+          "id": "bf-ter-6",
+          "assetId": "modular-suite/terrain/farm_tilled_crop_furrows.png",
+          "points": [
+            {
+              "x": 23.2,
+              "y": 1.8
+            },
+            {
+              "x": 29.4,
+              "y": 1.8
+            },
+            {
+              "x": 29.4,
+              "y": 9.8
+            },
+            {
+              "x": 23.2,
+              "y": 9.8
+            }
+          ],
+          "radiusCells": 1,
+          "opacity": 1,
+          "softness": 0.14,
+          "shape": "polygon",
+          "curved": false,
+          "rotationDeg": 0,
+          "textureScale": 1
+        },
+        {
+          "id": "bf-ter-9",
+          "assetId": "modular-suite/terrain/bakery_terracotta_tile.png",
+          "points": [
+            {
+              "x": 2.5,
+              "y": 2.5
+            },
+            {
+              "x": 8.4,
+              "y": 2.5
+            },
+            {
+              "x": 8.4,
+              "y": 10.5
+            },
+            {
+              "x": 2.5,
+              "y": 10.5
+            }
+          ],
+          "radiusCells": 1,
+          "opacity": 1,
+          "softness": 0.02,
+          "shape": "polygon",
+          "curved": false,
+          "rotationDeg": 0,
+          "textureScale": 1
+        },
+        {
+          "id": "bf-ter-10",
+          "assetId": "modular-suite/terrain/school_light_pine.png",
+          "points": [
+            {
+              "x": 8.4,
+              "y": 2.5
+            },
+            {
+              "x": 14,
+              "y": 2.5
+            },
+            {
+              "x": 14,
+              "y": 10.5
+            },
+            {
+              "x": 8.4,
+              "y": 10.5
+            }
+          ],
+          "radiusCells": 1,
+          "opacity": 1,
+          "softness": 0.02,
+          "shape": "polygon",
+          "curved": false,
+          "rotationDeg": 0,
+          "textureScale": 1
+        },
+        {
+          "id": "bf-ter-11",
+          "assetId": "modular-suite/terrain/pier_weathered_planks.png",
+          "points": [
+            {
+              "x": 6.2,
+              "y": 10.5
+            },
+            {
+              "x": 13.6,
+              "y": 10.5
+            },
+            {
+              "x": 13.6,
+              "y": 12.1
+            },
+            {
+              "x": 6.2,
+              "y": 12.1
+            }
+          ],
+          "radiusCells": 1,
+          "opacity": 1,
+          "softness": 0.03,
+          "shape": "polygon",
+          "curved": false,
+          "rotationDeg": 0,
+          "textureScale": 1
+        },
+        {
+          "id": "bf-ter-39",
+          "assetId": "modular-suite/terrain/barn_straw_earth.png",
+          "points": [
+            {
+              "x": 2.5,
+              "y": 15
+            },
+            {
+              "x": 14.6,
+              "y": 15
+            },
+            {
+              "x": 14.6,
+              "y": 24.6
+            },
+            {
+              "x": 2.5,
+              "y": 24.6
+            }
+          ],
+          "radiusCells": 1,
+          "opacity": 1,
+          "softness": 0.04,
+          "shape": "polygon",
+          "curved": false,
+          "rotationDeg": 0,
+          "textureScale": 1
+        },
+        {
+          "id": "bf-ter-61",
+          "assetId": "modular-suite/terrain/pier_weathered_planks.png",
+          "points": [
+            {
+              "x": 33,
+              "y": 6.2
+            },
+            {
+              "x": 39.8,
+              "y": 6.2
+            },
+            {
+              "x": 39.8,
+              "y": 13.4
+            },
+            {
+              "x": 33,
+              "y": 13.4
+            }
+          ],
+          "radiusCells": 1,
+          "opacity": 1,
+          "softness": 0.02,
+          "shape": "polygon",
+          "curved": false,
+          "rotationDeg": 0,
+          "textureScale": 1
+        }
+      ]
+    },
+    {
+      "id": "ly-lv-1f-water",
+      "name": "1F Bramblebrook Millstream",
+      "kind": "water",
+      "levelId": "lv-1f",
+      "visible": true,
+      "locked": false,
+      "dmOnly": false,
+      "opacity": 1,
+      "blendMode": "normal",
+      "waterRegions": [
+        {
+          "id": "bf-wat-1",
+          "presetId": "crystal_creek",
+          "name": "Bramblebrook Millstream",
+          "points": [
+            {
+              "x": 31.8,
+              "y": 0
+            },
+            {
+              "x": 35.6,
+              "y": 0
+            },
+            {
+              "x": 34.4,
+              "y": 5.5
+            },
+            {
+              "x": 33.4,
+              "y": 10.5
+            },
+            {
+              "x": 35.2,
+              "y": 16.5
+            },
+            {
+              "x": 36.2,
+              "y": 21.5
+            },
+            {
+              "x": 35.4,
+              "y": 27
+            },
+            {
+              "x": 31.4,
+              "y": 27
+            },
+            {
+              "x": 32,
+              "y": 21.5
+            },
+            {
+              "x": 31.4,
+              "y": 16.5
+            },
+            {
+              "x": 30.2,
+              "y": 10.5
+            },
+            {
+              "x": 30.8,
+              "y": 5.5
+            }
+          ],
+          "curved": true,
+          "shallowColorHex": "#4FA8B8",
+          "deepColorHex": "#1E556B",
+          "foamColorHex": "#E8FAFF",
+          "shoreColorHex": "#7A6A52",
+          "depthCells": 1.5,
+          "shoreWidthCells": 0.55,
+          "opacity": 0.9,
+          "rippleIntensity": 0.65,
+          "causticsIntensity": 0.55,
+          "textureAssetId": "core-fantasy/terrain/shallow_creek_bed.png",
+          "blocksScatter": true
+        }
+      ]
+    },
+    {
+      "id": "ly-lv-1f-paths",
+      "name": "1F Wagon Lanes & Fences",
+      "kind": "paths",
+      "levelId": "lv-1f",
+      "visible": true,
+      "locked": false,
+      "dmOnly": false,
+      "opacity": 1,
+      "blendMode": "normal",
+      "paths": [
+        {
+          "id": "bf-pth-2",
+          "assetId": "modular-suite/paths/water_river_current_rapids.png",
+          "points": [
+            {
+              "x": 33,
+              "y": 1.2
+            },
+            {
+              "x": 32.2,
+              "y": 6.5
+            },
+            {
+              "x": 31.5,
+              "y": 10.2
+            },
+            {
+              "x": 33.1,
+              "y": 16.5
+            },
+            {
+              "x": 33.9,
+              "y": 22
+            },
+            {
+              "x": 33.4,
+              "y": 26.2
+            }
+          ],
+          "widthCells": 1.15,
+          "curved": true,
+          "taperEnds": false,
+          "fadeEnds": true,
+          "opacity": 0.55,
+          "blocksScatter": false
+        },
+        {
+          "id": "bf-pth-7",
+          "assetId": "modular-suite/paths/path_wagon_ruts.png",
+          "points": [
+            {
+              "x": 0.2,
+              "y": 13
+            },
+            {
+              "x": 10,
+              "y": 13.1
+            },
+            {
+              "x": 20.5,
+              "y": 14.2
+            },
+            {
+              "x": 29.5,
+              "y": 16
+            },
+            {
+              "x": 33.4,
+              "y": 16.4
+            },
+            {
+              "x": 40,
+              "y": 16.6
+            },
+            {
+              "x": 47.8,
+              "y": 16.2
+            }
+          ],
+          "widthCells": 2.45,
+          "curved": true,
+          "taperEnds": false,
+          "fadeEnds": false,
+          "opacity": 0.82,
+          "blocksScatter": true
+        },
+        {
+          "id": "bf-pth-8",
+          "assetId": "modular-suite/paths/path_garden_gravel.png",
+          "points": [
+            {
+              "x": 9.8,
+              "y": 10.8
+            },
+            {
+              "x": 14.5,
+              "y": 11.8
+            },
+            {
+              "x": 22.8,
+              "y": 10.6
+            }
+          ],
+          "widthCells": 1.15,
+          "curved": true,
+          "taperEnds": false,
+          "fadeEnds": false,
+          "opacity": 0.78,
+          "blocksScatter": true
+        },
+        {
+          "id": "bf-pth-78",
+          "assetId": "modular-suite/paths/path_rope_post_fence.png",
+          "points": [
+            {
+              "x": 16,
+              "y": 10.2
+            },
+            {
+              "x": 21.8,
+              "y": 10.2
+            }
+          ],
+          "widthCells": 0.34,
+          "curved": false,
+          "taperEnds": false,
+          "fadeEnds": false,
+          "opacity": 0.94,
+          "blocksScatter": true
+        },
+        {
+          "id": "bf-pth-79",
+          "assetId": "modular-suite/paths/path_rope_post_fence.png",
+          "points": [
+            {
+              "x": 24.2,
+              "y": 10.2
+            },
+            {
+              "x": 29.6,
+              "y": 10.2
+            },
+            {
+              "x": 29.6,
+              "y": 1.6
+            },
+            {
+              "x": 16,
+              "y": 1.6
+            },
+            {
+              "x": 16,
+              "y": 10.2
+            }
+          ],
+          "widthCells": 0.34,
+          "curved": false,
+          "taperEnds": false,
+          "fadeEnds": false,
+          "opacity": 0.94,
+          "blocksScatter": true
+        },
+        {
+          "id": "bf-pth-93",
+          "assetId": "modular-suite/paths/path_rope_post_fence.png",
+          "points": [
+            {
+              "x": 17,
+              "y": 18.2
+            },
+            {
+              "x": 21.8,
+              "y": 18.2
+            }
+          ],
+          "widthCells": 0.34,
+          "curved": false,
+          "taperEnds": false,
+          "fadeEnds": false,
+          "opacity": 0.94,
+          "blocksScatter": true
+        },
+        {
+          "id": "bf-pth-94",
+          "assetId": "modular-suite/paths/path_rope_post_fence.png",
+          "points": [
+            {
+              "x": 24.2,
+              "y": 18.2
+            },
+            {
+              "x": 29.6,
+              "y": 18.2
+            },
+            {
+              "x": 29.6,
+              "y": 25.4
+            },
+            {
+              "x": 17,
+              "y": 25.4
+            },
+            {
+              "x": 17,
+              "y": 18.2
+            }
+          ],
+          "widthCells": 0.34,
+          "curved": false,
+          "taperEnds": false,
+          "fadeEnds": false,
+          "opacity": 0.94,
+          "blocksScatter": true
+        }
+      ]
+    },
+    {
+      "id": "ly-lv-1f-walls",
+      "name": "1F Walls, Barn Doors & Windows",
+      "kind": "walls",
+      "levelId": "lv-1f",
+      "visible": true,
+      "locked": false,
+      "dmOnly": false,
+      "opacity": 1,
+      "blendMode": "normal",
+      "walls": [
+        {
+          "id": "bf-wll-12",
+          "assetId": "modular-suite/walls/wall_garden_cobble.png",
+          "points": [
+            {
+              "x": 2.5,
+              "y": 2.5
+            },
+            {
+              "x": 14,
+              "y": 2.5
+            },
+            {
+              "x": 14,
+              "y": 10.5
+            },
+            {
+              "x": 2.5,
+              "y": 10.5
+            }
+          ],
+          "thicknessCells": 0.3,
+          "closed": true,
+          "curved": false,
+          "blocksLight": true,
+          "blocksSight": true
+        },
+        {
+          "id": "bf-wll-13",
+          "assetId": "modular-suite/walls/wall_barn_timber.png",
+          "points": [
+            {
+              "x": 8.4,
+              "y": 2.5
+            },
+            {
+              "x": 8.4,
+              "y": 10.5
+            }
+          ],
+          "thicknessCells": 0.22,
+          "closed": false,
+          "curved": false,
+          "blocksLight": true,
+          "blocksSight": true
+        },
+        {
+          "id": "bf-wll-40",
+          "assetId": "modular-suite/walls/wall_barn_timber.png",
+          "points": [
+            {
+              "x": 2.5,
+              "y": 15
+            },
+            {
+              "x": 14.6,
+              "y": 15
+            },
+            {
+              "x": 14.6,
+              "y": 24.6
+            },
+            {
+              "x": 2.5,
+              "y": 24.6
+            }
+          ],
+          "thicknessCells": 0.3,
+          "closed": true,
+          "curved": false,
+          "blocksLight": true,
+          "blocksSight": true
+        },
+        {
+          "id": "bf-wll-41",
+          "assetId": "modular-suite/walls/wall_barn_timber.png",
+          "points": [
+            {
+              "x": 6,
+              "y": 21.2
+            },
+            {
+              "x": 6,
+              "y": 24.6
+            }
+          ],
+          "thicknessCells": 0.18,
+          "closed": false,
+          "curved": false,
+          "blocksLight": false,
+          "blocksSight": true
+        },
+        {
+          "id": "bf-wll-42",
+          "assetId": "modular-suite/walls/wall_barn_timber.png",
+          "points": [
+            {
+              "x": 9.5,
+              "y": 21.2
+            },
+            {
+              "x": 9.5,
+              "y": 24.6
+            }
+          ],
+          "thicknessCells": 0.18,
+          "closed": false,
+          "curved": false,
+          "blocksLight": false,
+          "blocksSight": true
+        },
+        {
+          "id": "bf-wll-43",
+          "assetId": "modular-suite/walls/wall_barn_timber.png",
+          "points": [
+            {
+              "x": 12.6,
+              "y": 21.2
+            },
+            {
+              "x": 12.6,
+              "y": 24.6
+            }
+          ],
+          "thicknessCells": 0.18,
+          "closed": false,
+          "curved": false,
+          "blocksLight": false,
+          "blocksSight": true
+        },
+        {
+          "id": "bf-wll-62",
+          "assetId": "modular-suite/walls/wall_chapel_stone.png",
+          "points": [
+            {
+              "x": 33,
+              "y": 6.2
+            },
+            {
+              "x": 39.8,
+              "y": 6.2
+            },
+            {
+              "x": 39.8,
+              "y": 13.4
+            },
+            {
+              "x": 33,
+              "y": 13.4
+            }
+          ],
+          "thicknessCells": 0.34,
+          "closed": true,
+          "curved": false,
+          "blocksLight": true,
+          "blocksSight": true
+        }
+      ],
+      "portals": [
+        {
+          "id": "bf-prt-14",
+          "kind": "door",
+          "assetId": "modular-suite/portals/harmony/door_cottage_painted_red.png",
+          "x": 10.2,
+          "y": 10.5,
+          "rotationRad": 0,
+          "widthCells": 1.45,
+          "isOpen": false,
+          "blocksLightWhenClosed": true,
+          "wallId": "bf-wll-12"
+        },
+        {
+          "id": "bf-prt-15",
+          "kind": "door",
+          "assetId": "modular-suite/portals/portal_cottage_door.png",
+          "x": 5.2,
+          "y": 2.5,
+          "rotationRad": 0,
+          "widthCells": 1.3,
+          "isOpen": false,
+          "blocksLightWhenClosed": true,
+          "wallId": "bf-wll-12"
+        },
+        {
+          "id": "bf-prt-16",
+          "kind": "door",
+          "assetId": "modular-suite/portals/portal_cottage_door.png",
+          "x": 8.4,
+          "y": 6.6,
+          "rotationRad": 1.5707963267948966,
+          "widthCells": 1.35,
+          "isOpen": false,
+          "blocksLightWhenClosed": true,
+          "wallId": "bf-wll-13"
+        },
+        {
+          "id": "bf-prt-17",
+          "kind": "window",
+          "assetId": "modular-suite/portals/portal_bakery_window.png",
+          "x": 5.4,
+          "y": 10.5,
+          "rotationRad": 0,
+          "widthCells": 1.5,
+          "isOpen": false,
+          "blocksLightWhenClosed": false,
+          "wallId": "bf-wll-12"
+        },
+        {
+          "id": "bf-prt-18",
+          "kind": "window",
+          "assetId": "modular-suite/portals/portal_bakery_window.png",
+          "x": 12.4,
+          "y": 10.5,
+          "rotationRad": 0,
+          "widthCells": 1.4,
+          "isOpen": false,
+          "blocksLightWhenClosed": false,
+          "wallId": "bf-wll-12"
+        },
+        {
+          "id": "bf-prt-19",
+          "kind": "window",
+          "assetId": "modular-suite/portals/portal_bakery_window.png",
+          "x": 14,
+          "y": 6.4,
+          "rotationRad": 1.5707963267948966,
+          "widthCells": 1.5,
+          "isOpen": false,
+          "blocksLightWhenClosed": false,
+          "wallId": "bf-wll-12"
+        },
+        {
+          "id": "bf-prt-20",
+          "kind": "window",
+          "assetId": "modular-suite/portals/portal_bakery_window.png",
+          "x": 2.5,
+          "y": 6.4,
+          "rotationRad": 1.5707963267948966,
+          "widthCells": 1.5,
+          "isOpen": false,
+          "blocksLightWhenClosed": false,
+          "wallId": "bf-wll-12"
+        },
+        {
+          "id": "bf-prt-21",
+          "kind": "window",
+          "assetId": "modular-suite/portals/portal_bakery_window.png",
+          "x": 11.2,
+          "y": 2.5,
+          "rotationRad": 0,
+          "widthCells": 1.5,
+          "isOpen": false,
+          "blocksLightWhenClosed": false,
+          "wallId": "bf-wll-12"
+        },
+        {
+          "id": "bf-prt-44",
+          "kind": "gate",
+          "assetId": "modular-suite/portals/portal_barn_sliding.png",
+          "x": 14.6,
+          "y": 18.6,
+          "rotationRad": 1.5707963267948966,
+          "widthCells": 2.5,
+          "isOpen": false,
+          "blocksLightWhenClosed": true,
+          "wallId": "bf-wll-40"
+        },
+        {
+          "id": "bf-prt-45",
+          "kind": "door",
+          "assetId": "modular-suite/portals/harmony/door_stable_timber_double.png",
+          "x": 8.5,
+          "y": 15,
+          "rotationRad": 0,
+          "widthCells": 2,
+          "isOpen": false,
+          "blocksLightWhenClosed": true,
+          "wallId": "bf-wll-40"
+        },
+        {
+          "id": "bf-prt-46",
+          "kind": "window",
+          "assetId": "modular-suite/portals/portal_bakery_window.png",
+          "x": 4.5,
+          "y": 15,
+          "rotationRad": 0,
+          "widthCells": 1.3,
+          "isOpen": false,
+          "blocksLightWhenClosed": false,
+          "wallId": "bf-wll-40"
+        },
+        {
+          "id": "bf-prt-47",
+          "kind": "window",
+          "assetId": "modular-suite/portals/portal_bakery_window.png",
+          "x": 12.2,
+          "y": 15,
+          "rotationRad": 0,
+          "widthCells": 1.3,
+          "isOpen": false,
+          "blocksLightWhenClosed": false,
+          "wallId": "bf-wll-40"
+        },
+        {
+          "id": "bf-prt-48",
+          "kind": "window",
+          "assetId": "modular-suite/portals/portal_bakery_window.png",
+          "x": 2.5,
+          "y": 18.6,
+          "rotationRad": 1.5707963267948966,
+          "widthCells": 1.4,
+          "isOpen": false,
+          "blocksLightWhenClosed": false,
+          "wallId": "bf-wll-40"
+        },
+        {
+          "id": "bf-prt-63",
+          "kind": "door",
+          "assetId": "modular-suite/portals/harmony/door_tavern_heavy_plank.png",
+          "x": 36.6,
+          "y": 13.4,
+          "rotationRad": 0,
+          "widthCells": 1.5,
+          "isOpen": false,
+          "blocksLightWhenClosed": true,
+          "wallId": "bf-wll-62"
+        },
+        {
+          "id": "bf-prt-64",
+          "kind": "window",
+          "assetId": "modular-suite/portals/portal_bakery_window.png",
+          "x": 39.8,
+          "y": 9.8,
+          "rotationRad": 1.5707963267948966,
+          "widthCells": 1.4,
+          "isOpen": false,
+          "blocksLightWhenClosed": false,
+          "wallId": "bf-wll-62"
+        },
+        {
+          "id": "bf-prt-65",
+          "kind": "window",
+          "assetId": "modular-suite/portals/portal_bakery_window.png",
+          "x": 36.4,
+          "y": 6.2,
+          "rotationRad": 0,
+          "widthCells": 1.4,
+          "isOpen": false,
+          "blocksLightWhenClosed": false,
+          "wallId": "bf-wll-62"
+        }
+      ]
+    },
+    {
+      "id": "ly-lv-1f-objects",
+      "name": "1F Farmstead Props & Livestock",
+      "kind": "objects",
+      "levelId": "lv-1f",
+      "visible": true,
+      "locked": false,
+      "dmOnly": false,
+      "opacity": 1,
+      "blendMode": "normal",
+      "objects": [
+        {
+          "id": "bf-obj-22",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_brick_bake_oven_hearth.png",
+          "x": 3.8,
+          "y": 3.8,
+          "widthCells": 2.05,
+          "heightCells": 1.957,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-23",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_cast_iron_hearth_stove.png",
+          "x": 6.5,
+          "y": 3.6,
+          "widthCells": 1.503,
+          "heightCells": 1.254,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-24",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_butcher_block_pie_table.png",
+          "x": 5.4,
+          "y": 6.6,
+          "widthCells": 1.754,
+          "heightCells": 1.392,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-25",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_pantry_preserves_shelf.png",
+          "x": 3.5,
+          "y": 8.6,
+          "widthCells": 1.547,
+          "heightCells": 1.149,
+          "rotationRad": 1.5707963267948966,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 13,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-26",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_copper_pot_herb_rack.png",
+          "x": 6.8,
+          "y": 9.2,
+          "widthCells": 1.451,
+          "heightCells": 1.399,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 13,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-27",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_dried_corn_garlic_braids.png",
+          "x": 3.4,
+          "y": 5.8,
+          "widthCells": 0.677,
+          "heightCells": 0.781,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": false,
+          "zOrder": 15,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-28",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_braided_oval_rug_col.png",
+          "x": 11.2,
+          "y": 6.4,
+          "widthCells": 2.609,
+          "heightCells": 1.87,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": false,
+          "zOrder": 6,
+          "recolor": {
+            "enabled": true,
+            "mode": "dd_red",
+            "tintHex": "#B45309",
+            "channelR": "#B45309",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.88,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-29",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_pine_dining_feast_table.png",
+          "x": 11.2,
+          "y": 6.4,
+          "widthCells": 2.449,
+          "heightCells": 1.667,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-30",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_sleeping_barn_cat.png",
+          "x": 9.6,
+          "y": 8.8,
+          "widthCells": 0.681,
+          "heightCells": 0.656,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": false,
+          "zOrder": 13,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-31",
+          "assetId": "modular-suite/props/stairs_architectural/stair_parlor_oak_runner.png",
+          "x": 12.6,
+          "y": 3.8,
+          "widthCells": 0.619,
+          "heightCells": 0.956,
+          "rotationRad": 1.5707963267948966,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 12,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-32",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_honey_oak_rocking_chair.png",
+          "x": 7.6,
+          "y": 11.3,
+          "widthCells": 0.817,
+          "heightCells": 0.979,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-33",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_honey_oak_rocking_chair.png",
+          "x": 12.3,
+          "y": 11.3,
+          "widthCells": 0.817,
+          "heightCells": 0.979,
+          "rotationRad": -0.20943951023931953,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-34",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_sunflower_garden_hedge.png",
+          "x": 4.1,
+          "y": 11.4,
+          "widthCells": 1.986,
+          "heightCells": 1.415,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 12,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-35",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_root_cellar_storm_doors.png",
+          "x": 1.6,
+          "y": 8.4,
+          "widthCells": 1.845,
+          "heightCells": 1.804,
+          "rotationRad": -1.5707963267948966,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 11,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-36",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_rainwater_cistern_barrel.png",
+          "x": 1.7,
+          "y": 3.6,
+          "widthCells": 0.921,
+          "heightCells": 0.921,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 12,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-37",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_firewood_sawhorse_stack.png",
+          "x": 1.6,
+          "y": 5.6,
+          "widthCells": 1.705,
+          "heightCells": 1.631,
+          "rotationRad": 1.5707963267948966,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 12,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-38",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_fieldstone_farm_well.png",
+          "x": 15.1,
+          "y": 11.4,
+          "widthCells": 1.703,
+          "heightCells": 1.637,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-49",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_loaded_hay_cart.png",
+          "x": 9.4,
+          "y": 18.4,
+          "widthCells": 1.593,
+          "heightCells": 2.4,
+          "rotationRad": 1.5707963267948966,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-50",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_chestnut_draft_horse.png",
+          "x": 4.3,
+          "y": 22.8,
+          "widthCells": 0.684,
+          "heightCells": 1.897,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-51",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_chestnut_draft_horse.png",
+          "x": 7.8,
+          "y": 22.8,
+          "widthCells": 0.684,
+          "heightCells": 1.897,
+          "rotationRad": 0.13962634015954636,
+          "flipX": true,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-52",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_dairy_cow_spotted.png",
+          "x": 11.1,
+          "y": 22.8,
+          "widthCells": 1.456,
+          "heightCells": 1.648,
+          "rotationRad": -0.17453292519943295,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-53",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_wooden_feed_trough.png",
+          "x": 4.3,
+          "y": 24,
+          "widthCells": 1.368,
+          "heightCells": 0.57,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 13,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-54",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_wooden_feed_trough.png",
+          "x": 7.8,
+          "y": 24,
+          "widthCells": 1.368,
+          "heightCells": 0.57,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 13,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-55",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_stacked_hay_bale_mound.png",
+          "x": 4.2,
+          "y": 16.8,
+          "widthCells": 1.754,
+          "heightCells": 1.491,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 13,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-56",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_iron_hand_plow.png",
+          "x": 5.8,
+          "y": 19.2,
+          "widthCells": 1.497,
+          "heightCells": 0.594,
+          "rotationRad": -0.3839724354387525,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 13,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-57",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_dairy_cheese_aging_rack.png",
+          "x": 13.4,
+          "y": 22.8,
+          "widthCells": 1.497,
+          "heightCells": 1.235,
+          "rotationRad": 1.5707963267948966,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 13,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-58",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_tin_milk_cans_trio.png",
+          "x": 13.2,
+          "y": 20.6,
+          "widthCells": 0.834,
+          "heightCells": 0.849,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-59",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_hayloft_wooden_ladder.png",
+          "x": 12.8,
+          "y": 16.2,
+          "widthCells": 0.566,
+          "heightCells": 1.6,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 15,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-60",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_timber_outhouse_privy.png",
+          "x": 15.8,
+          "y": 24.1,
+          "widthCells": 1.451,
+          "heightCells": 1.28,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 13,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-66",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_timber_waterwheel.png",
+          "x": 32,
+          "y": 9.8,
+          "widthCells": 2.449,
+          "heightCells": 2.388,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 15,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-67",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_mill_oak_gearworks.png",
+          "x": 34.4,
+          "y": 9.8,
+          "widthCells": 1.844,
+          "heightCells": 1.85,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-68",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_granite_millstone_hopper.png",
+          "x": 36.4,
+          "y": 9.8,
+          "widthCells": 1.947,
+          "heightCells": 1.953,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-69",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_flour_chute_sacks.png",
+          "x": 38.2,
+          "y": 11.4,
+          "widthCells": 1.187,
+          "heightCells": 1.451,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-70",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_hayloft_wooden_ladder.png",
+          "x": 38.6,
+          "y": 7.6,
+          "widthCells": 0.566,
+          "heightCells": 1.6,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 15,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-71",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_oak_creek_footbridge.png",
+          "x": 33.4,
+          "y": 16.4,
+          "widthCells": 4.738,
+          "heightCells": 3.091,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 16,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-72",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_mossy_stepping_stones.png",
+          "x": 33.6,
+          "y": 22,
+          "widthCells": 2.406,
+          "heightCells": 1.639,
+          "rotationRad": -0.24434609527920614,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": false,
+          "zOrder": 9,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-73",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_creek_mallard_ducks.png",
+          "x": 32.8,
+          "y": 4.2,
+          "widthCells": 1.129,
+          "heightCells": 1.148,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": false,
+          "zOrder": 10,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-74",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_creek_mallard_ducks.png",
+          "x": 33.5,
+          "y": 19.3,
+          "widthCells": 1.129,
+          "heightCells": 1.148,
+          "rotationRad": 2.443460952792061,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": false,
+          "zOrder": 10,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-75",
+          "assetId": "modular-suite/props/flora/flora_cattail_reeds.png",
+          "x": 30.8,
+          "y": 7.2,
+          "widthCells": 1.2,
+          "heightCells": 1.154,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": false,
+          "zOrder": 12,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-76",
+          "assetId": "modular-suite/props/flora/flora_cattail_reeds.png",
+          "x": 35.6,
+          "y": 18.8,
+          "widthCells": 1.2,
+          "heightCells": 1.154,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": false,
+          "zOrder": 12,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-77",
+          "assetId": "modular-suite/props/flora/flora_cattail_reeds.png",
+          "x": 31.6,
+          "y": 24.4,
+          "widthCells": 1.2,
+          "heightCells": 1.154,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": false,
+          "zOrder": 12,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-80",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_split_rail_farm_gate.png",
+          "x": 23,
+          "y": 10.2,
+          "widthCells": 2.148,
+          "heightCells": 0.376,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-81",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_field_scarecrow.png",
+          "x": 26.2,
+          "y": 5.6,
+          "widthCells": 1.347,
+          "heightCells": 0.907,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 16,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-82",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_wheat_sheaf_bundle.png",
+          "x": 17.8,
+          "y": 3.2,
+          "widthCells": 0.948,
+          "heightCells": 0.5,
+          "rotationRad": 0.3141592653589793,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 13,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-83",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_wheat_sheaf_bundle.png",
+          "x": 20.6,
+          "y": 7.4,
+          "widthCells": 0.948,
+          "heightCells": 0.5,
+          "rotationRad": -0.4537856055185257,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 13,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-84",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_wheat_sheaf_bundle.png",
+          "x": 18.4,
+          "y": 8.6,
+          "widthCells": 0.948,
+          "heightCells": 0.5,
+          "rotationRad": 1.117010721276371,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 13,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-85",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_cornstalk_row_cluster.png",
+          "x": 24.6,
+          "y": 3.2,
+          "widthCells": 1.647,
+          "heightCells": 1.612,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-86",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_cornstalk_row_cluster.png",
+          "x": 27.6,
+          "y": 3.3,
+          "widthCells": 1.647,
+          "heightCells": 1.612,
+          "rotationRad": 0.20943951023931953,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-87",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_pumpkin_vine_patch.png",
+          "x": 24.8,
+          "y": 7.9,
+          "widthCells": 1.796,
+          "heightCells": 1.701,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": false,
+          "zOrder": 12,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-88",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_pumpkin_vine_patch.png",
+          "x": 27.8,
+          "y": 8.1,
+          "widthCells": 1.796,
+          "heightCells": 1.701,
+          "rotationRad": 1.6580627893946132,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": false,
+          "zOrder": 12,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-89",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_sunflower_garden_hedge.png",
+          "x": 17.8,
+          "y": 10.6,
+          "widthCells": 1.876,
+          "heightCells": 1.337,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 13,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-90",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_sunflower_garden_hedge.png",
+          "x": 27.4,
+          "y": 10.6,
+          "widthCells": 1.876,
+          "heightCells": 1.337,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 13,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-91",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_covered_farm_wagon_col.png",
+          "x": 20.6,
+          "y": 13.5,
+          "widthCells": 1.669,
+          "heightCells": 3.387,
+          "rotationRad": -1.43116998663535,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 15,
+          "recolor": {
+            "enabled": true,
+            "mode": "dd_red",
+            "tintHex": "#1E40AF",
+            "channelR": "#1E40AF",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.85,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-92",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_wooden_crossroads_signpost.png",
+          "x": 29.8,
+          "y": 14.5,
+          "widthCells": 1.048,
+          "heightCells": 0.712,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 15,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-95",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_split_rail_farm_gate.png",
+          "x": 23,
+          "y": 18.2,
+          "widthCells": 2.148,
+          "heightCells": 0.376,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-96",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_wooden_chicken_coop.png",
+          "x": 18.9,
+          "y": 23.4,
+          "widthCells": 2.126,
+          "heightCells": 2.252,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 15,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-97",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_rooster_hen_flock.png",
+          "x": 21.2,
+          "y": 23.6,
+          "widthCells": 0.93,
+          "heightCells": 1.048,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-98",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_muddy_pig_wallow.png",
+          "x": 27.1,
+          "y": 23.2,
+          "widthCells": 2.345,
+          "heightCells": 2.234,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": false,
+          "zOrder": 8,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-99",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_spotted_farm_pig.png",
+          "x": 26.6,
+          "y": 22.9,
+          "widthCells": 0.584,
+          "heightCells": 1.05,
+          "rotationRad": 0.6108652381980153,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-100",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_spotted_farm_pig.png",
+          "x": 27.8,
+          "y": 23.6,
+          "widthCells": 0.584,
+          "heightCells": 1.05,
+          "rotationRad": -2.0943951023931953,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-101",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_dairy_cow_spotted.png",
+          "x": 20,
+          "y": 20.1,
+          "widthCells": 1.456,
+          "heightCells": 1.648,
+          "rotationRad": 0.41887902047863906,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-102",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_wool_sheep.png",
+          "x": 24.6,
+          "y": 20.4,
+          "widthCells": 0.685,
+          "heightCells": 1.05,
+          "rotationRad": -0.3141592653589793,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-103",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_wool_sheep.png",
+          "x": 26,
+          "y": 19.6,
+          "widthCells": 0.685,
+          "heightCells": 1.05,
+          "rotationRad": 0.7330382858376184,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-104",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_wool_sheep.png",
+          "x": 23.6,
+          "y": 21.8,
+          "widthCells": 0.685,
+          "heightCells": 1.05,
+          "rotationRad": 1.9547687622336491,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-105",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_farm_sheepdog.png",
+          "x": 22.2,
+          "y": 19.6,
+          "widthCells": 0.466,
+          "heightCells": 0.85,
+          "rotationRad": 0.9599310885968813,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-106",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_wooden_feed_trough.png",
+          "x": 27.8,
+          "y": 19.8,
+          "widthCells": 1.754,
+          "heightCells": 0.731,
+          "rotationRad": 1.5707963267948966,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 13,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-107",
+          "assetId": "modular-suite/props/trees_deciduous/tree_apple_orchard.png",
+          "x": 41.4,
+          "y": 3.6,
+          "widthCells": 3.63,
+          "heightCells": 3.69,
+          "rotationRad": 2.792526803190927,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 24,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-108",
+          "assetId": "modular-suite/props/trees_deciduous/tree_apple_orchard.png",
+          "x": 45.2,
+          "y": 3.8,
+          "widthCells": 3.314,
+          "heightCells": 3.369,
+          "rotationRad": 5.323254218582705,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 24,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-109",
+          "assetId": "modular-suite/props/trees_deciduous/tree_apple_orchard.png",
+          "x": 42.2,
+          "y": 9.4,
+          "widthCells": 3.472,
+          "heightCells": 3.529,
+          "rotationRad": 5.235987755982989,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 24,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-110",
+          "assetId": "modular-suite/props/trees_deciduous/tree_apple_orchard.png",
+          "x": 45.6,
+          "y": 12.2,
+          "widthCells": 3.409,
+          "heightCells": 3.465,
+          "rotationRad": 2.076941809873252,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 24,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-111",
+          "assetId": "modular-suite/props/trees_deciduous/tree_apple_orchard.png",
+          "x": 39.8,
+          "y": 20.2,
+          "widthCells": 3.535,
+          "heightCells": 3.593,
+          "rotationRad": 0.9773843811168246,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 24,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-112",
+          "assetId": "modular-suite/props/trees_deciduous/tree_apple_orchard.png",
+          "x": 44.6,
+          "y": 20,
+          "widthCells": 3.724,
+          "heightCells": 3.786,
+          "rotationRad": 4.014257279586958,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 24,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-113",
+          "assetId": "modular-suite/props/trees_deciduous/tree_apple_orchard.png",
+          "x": 42,
+          "y": 24.2,
+          "widthCells": 3.346,
+          "heightCells": 3.401,
+          "rotationRad": 3.735004599267865,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 24,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-114",
+          "assetId": "modular-suite/props/trees_deciduous/tree_apple_orchard.png",
+          "x": 45.8,
+          "y": 24.4,
+          "widthCells": 3.219,
+          "heightCells": 3.273,
+          "rotationRad": 6.2482787221397,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 24,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-115",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_apple_cider_press.png",
+          "x": 40.4,
+          "y": 14,
+          "widthCells": 1.54,
+          "heightCells": 1.551,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-116",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_open_apple_cider_barrel.png",
+          "x": 42.1,
+          "y": 13.8,
+          "widthCells": 0.902,
+          "heightCells": 0.902,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-117",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_apple_basket_stepstool.png",
+          "x": 41.2,
+          "y": 10.8,
+          "widthCells": 1.048,
+          "heightCells": 0.847,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-118",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_fallen_apples_cluster.png",
+          "x": 40.5,
+          "y": 4.9,
+          "widthCells": 0.948,
+          "heightCells": 0.845,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": false,
+          "zOrder": 11,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-119",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_fallen_apples_cluster.png",
+          "x": 44,
+          "y": 21.4,
+          "widthCells": 0.948,
+          "heightCells": 0.845,
+          "rotationRad": 1.3089969389957472,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": false,
+          "zOrder": 11,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-120",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_skep_beehive_stand.png",
+          "x": 44.8,
+          "y": 7.2,
+          "widthCells": 0.996,
+          "heightCells": 1,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-121",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_skep_beehive_stand.png",
+          "x": 45.6,
+          "y": 8.6,
+          "widthCells": 0.996,
+          "heightCells": 1,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-122",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_skep_beehive_stand.png",
+          "x": 44.5,
+          "y": 9.8,
+          "widthCells": 0.996,
+          "heightCells": 1,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-123",
+          "assetId": "modular-suite/props/trees_deciduous/tree_oak_broad.png",
+          "x": 1.2,
+          "y": 1.4,
+          "widthCells": 3.678,
+          "heightCells": 3.666,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 24,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-124",
+          "assetId": "modular-suite/props/trees_deciduous/tree_oak_broad.png",
+          "x": 1.2,
+          "y": 25.8,
+          "widthCells": 3.518,
+          "heightCells": 3.506,
+          "rotationRad": 1.4835298641951802,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 24,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-125",
+          "assetId": "modular-suite/props/trees_deciduous/tree_weeping_willow.png",
+          "x": 37.6,
+          "y": 2.8,
+          "widthCells": 3.63,
+          "heightCells": 3.737,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 24,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "ly-lv-1f-scatter",
+      "name": "1F Smart Scatter Interiors",
+      "kind": "scatter_zone",
+      "levelId": "lv-1f",
+      "visible": true,
+      "locked": false,
+      "dmOnly": false,
+      "opacity": 1,
+      "blendMode": "normal",
+      "scatterZones": [
+        {
+          "id": "bf-zone-1f-parlor",
+          "name": "1F Farmhouse Parlor",
+          "polygon": [
+            {
+              "x": 8.7,
+              "y": 2.8
+            },
+            {
+              "x": 13.7,
+              "y": 2.8
+            },
+            {
+              "x": 13.7,
+              "y": 10.2
+            },
+            {
+              "x": 8.7,
+              "y": 10.2
+            }
+          ],
+          "assetIds": [
+            "modular-suite/props/farm_stable/frm_milking_stool.png",
+            "modular-suite/props/bare_furniture/bare_rustic_bench.png",
+            "modular-suite/props/kitchen/kit_vegetable_basket.png",
+            "modular-suite/props/kitchen/kit_egg_basket.png",
+            "modular-suite/props/bramblebrook_farm/bf_dried_corn_garlic_braids.png"
+          ],
+          "seed": 4101,
+          "minSpacingCells": 1.5,
+          "minScale": 0.9,
+          "maxScale": 1.06,
+          "avoidWalls": true,
+          "avoidPaths": true,
+          "avoidWater": true,
+          "avoidObjects": true,
+          "layoutMode": "smart_room",
+          "roomArchetypeId": "room-kitchen",
+          "roomPersonality": "auto",
+          "colorPaletteId": "amber_parchment",
+          "orderliness": 0.78,
+          "clutterDensity": 0.45,
+          "respectDoorsAndWindows": true,
+          "pairSeating": true,
+          "dressSurfaces": true,
+          "placements": [
+            {
+              "assetId": "modular-suite/props/bare_furniture/bare_rustic_bench.png",
+              "x": 9.277,
+              "y": 4.983,
+              "scale": 0.914,
+              "rotationRad": -1.564,
+              "flipX": false,
+              "widthCells": 0.914,
+              "heightCells": 0.914,
+              "zOrder": 14,
+              "castsShadow": true,
+              "role": "wall_hug"
+            },
+            {
+              "assetId": "modular-suite/props/bare_furniture/bare_rustic_bench.png",
+              "x": 13.096,
+              "y": 3.704,
+              "scale": 0.969,
+              "rotationRad": 1.569,
+              "flipX": false,
+              "widthCells": 0.969,
+              "heightCells": 0.969,
+              "zOrder": 14,
+              "castsShadow": true,
+              "role": "wall_hug"
+            },
+            {
+              "assetId": "modular-suite/props/bare_furniture/bare_rustic_bench.png",
+              "x": 13.06,
+              "y": 5.242,
+              "scale": 1.041,
+              "rotationRad": 1.564,
+              "flipX": false,
+              "widthCells": 1.041,
+              "heightCells": 1.041,
+              "zOrder": 14,
+              "castsShadow": true,
+              "role": "wall_hug"
+            },
+            {
+              "assetId": "modular-suite/props/bare_furniture/bare_rustic_bench.png",
+              "x": 13.057,
+              "y": 6.906,
+              "scale": 1.046,
+              "rotationRad": 1.567,
+              "flipX": false,
+              "widthCells": 1.046,
+              "heightCells": 1.046,
+              "zOrder": 14,
+              "castsShadow": true,
+              "role": "wall_hug"
+            },
+            {
+              "assetId": "modular-suite/props/bare_furniture/bare_rustic_bench.png",
+              "x": 13.054,
+              "y": 8.391,
+              "scale": 1.052,
+              "rotationRad": 1.582,
+              "flipX": false,
+              "widthCells": 1.052,
+              "heightCells": 1.052,
+              "zOrder": 14,
+              "castsShadow": true,
+              "role": "wall_hug"
+            },
+            {
+              "assetId": "modular-suite/props/bare_furniture/bare_rustic_bench.png",
+              "x": 9.582,
+              "y": 3.382,
+              "scale": 0.925,
+              "rotationRad": -0.01,
+              "flipX": false,
+              "widthCells": 0.925,
+              "heightCells": 0.925,
+              "zOrder": 14,
+              "castsShadow": true,
+              "role": "wall_hug"
+            },
+            {
+              "assetId": "modular-suite/props/bare_furniture/bare_rustic_bench.png",
+              "x": 11.006,
+              "y": 3.418,
+              "scale": 0.995,
+              "rotationRad": -0.01,
+              "flipX": false,
+              "widthCells": 0.995,
+              "heightCells": 0.995,
+              "zOrder": 14,
+              "castsShadow": true,
+              "role": "wall_hug"
+            },
+            {
+              "assetId": "modular-suite/props/bare_furniture/bare_rustic_bench.png",
+              "x": 12.81,
+              "y": 9.61,
+              "scale": 0.94,
+              "rotationRad": -3.128,
+              "flipX": false,
+              "widthCells": 0.94,
+              "heightCells": 0.94,
+              "zOrder": 14,
+              "castsShadow": true,
+              "role": "wall_hug"
+            }
+          ]
+        },
+        {
+          "id": "bf-zone-1f-barn",
+          "name": "1F Timber Barn Floor",
+          "polygon": [
+            {
+              "x": 2.9,
+              "y": 15.4
+            },
+            {
+              "x": 14.2,
+              "y": 15.4
+            },
+            {
+              "x": 14.2,
+              "y": 20.8
+            },
+            {
+              "x": 2.9,
+              "y": 20.8
+            }
+          ],
+          "assetIds": [
+            "modular-suite/props/farm_stable/frm_rect_hay_bale.png",
+            "modular-suite/props/farm_stable/frm_round_straw_bale.png",
+            "modular-suite/props/farm_stable/frm_wheelbarrow.png",
+            "modular-suite/props/farm_stable/frm_pitchfork.png",
+            "modular-suite/props/farm_stable/frm_milk_churn.png",
+            "modular-suite/props/farm_stable/frm_milking_stool.png",
+            "modular-suite/props/kitchen/kit_grain_sack.png"
+          ],
+          "seed": 4102,
+          "minSpacingCells": 1.6,
+          "minScale": 0.9,
+          "maxScale": 1.06,
+          "avoidWalls": true,
+          "avoidPaths": true,
+          "avoidWater": true,
+          "avoidObjects": true,
+          "layoutMode": "wall_hug",
+          "roomArchetypeId": null,
+          "roomPersonality": "auto",
+          "colorPaletteId": "amber_parchment",
+          "orderliness": 0.78,
+          "clutterDensity": 0.45,
+          "respectDoorsAndWindows": true,
+          "pairSeating": true,
+          "dressSurfaces": true,
+          "placements": []
+        },
+        {
+          "id": "bf-zone-1f-mill",
+          "name": "1F Gristmill Floor",
+          "polygon": [
+            {
+              "x": 33.4,
+              "y": 6.6
+            },
+            {
+              "x": 39.4,
+              "y": 6.6
+            },
+            {
+              "x": 39.4,
+              "y": 13
+            },
+            {
+              "x": 33.4,
+              "y": 13
+            }
+          ],
+          "assetIds": [
+            "modular-suite/props/kitchen/kit_grain_sack.png",
+            "modular-suite/props/market_tailor/mkt_open_grain_barrel.png",
+            "modular-suite/props/market_tailor/mkt_tied_burlap_sack.png"
+          ],
+          "seed": 4103,
+          "minSpacingCells": 1.4,
+          "minScale": 0.9,
+          "maxScale": 1.06,
+          "avoidWalls": true,
+          "avoidPaths": true,
+          "avoidWater": true,
+          "avoidObjects": true,
+          "layoutMode": "wall_hug",
+          "roomArchetypeId": null,
+          "roomPersonality": "auto",
+          "colorPaletteId": "amber_parchment",
+          "orderliness": 0.78,
+          "clutterDensity": 0.5,
+          "respectDoorsAndWindows": true,
+          "pairSeating": true,
+          "dressSurfaces": true,
+          "placements": []
+        }
+      ]
+    },
+    {
+      "id": "ly-lv-1f-lights",
+      "name": "1F Hearth & Lantern Lights",
+      "kind": "lights",
+      "levelId": "lv-1f",
+      "visible": true,
+      "locked": false,
+      "dmOnly": false,
+      "opacity": 1,
+      "blendMode": "add",
+      "lights": [
+        {
+          "id": "lgt-auto-bf-zone-1f-parlor-0",
+          "name": "1F Farmhouse Parlor · Ambient Glow",
+          "x": 11.2,
+          "y": 6.5,
+          "radiusCells": 5,
+          "intensity": 0.72,
+          "colorHex": "#FBBF24",
+          "castShadows": true,
+          "coneAngleDeg": 360,
+          "directionRad": 0,
+          "flicker": false
+        },
+        {
+          "id": "lgt-auto-bf-zone-1f-barn-0",
+          "name": "1F Timber Barn Floor · Ambient Glow",
+          "x": 8.55,
+          "y": 18.1,
+          "radiusCells": 5,
+          "intensity": 0.72,
+          "colorHex": "#FBBF24",
+          "castShadows": true,
+          "coneAngleDeg": 360,
+          "directionRad": 0,
+          "flicker": false
+        },
+        {
+          "id": "lgt-auto-bf-zone-1f-mill-0",
+          "name": "1F Gristmill Floor · Ambient Glow",
+          "x": 36.4,
+          "y": 9.8,
+          "radiusCells": 5,
+          "intensity": 0.72,
+          "colorHex": "#FBBF24",
+          "castShadows": true,
+          "coneAngleDeg": 360,
+          "directionRad": 0,
+          "flicker": false
+        },
+        {
+          "id": "bf-lgt-126",
+          "name": "Farmhouse Bake-Oven Hearth",
+          "x": 4.1,
+          "y": 4.1,
+          "radiusCells": 6.4,
+          "intensity": 0.9,
+          "colorHex": "#FF9B3D",
+          "castShadows": true,
+          "coneAngleDeg": 360,
+          "directionRad": 0,
+          "flicker": true
+        },
+        {
+          "id": "bf-lgt-127",
+          "name": "Farmhouse Porch Lantern",
+          "x": 10.2,
+          "y": 11.4,
+          "radiusCells": 5.2,
+          "intensity": 0.78,
+          "colorHex": "#FBBF24",
+          "castShadows": true,
+          "coneAngleDeg": 360,
+          "directionRad": 0,
+          "flicker": true
+        },
+        {
+          "id": "bf-lgt-128",
+          "name": "Barn Double-Door Lantern",
+          "x": 14.8,
+          "y": 18.6,
+          "radiusCells": 5.8,
+          "intensity": 0.8,
+          "colorHex": "#FBBF24",
+          "castShadows": true,
+          "coneAngleDeg": 360,
+          "directionRad": 0,
+          "flicker": true
+        },
+        {
+          "id": "bf-lgt-129",
+          "name": "Gristmill Door Lantern",
+          "x": 36.6,
+          "y": 13.8,
+          "radiusCells": 5.4,
+          "intensity": 0.78,
+          "colorHex": "#FBBF24",
+          "castShadows": true,
+          "coneAngleDeg": 360,
+          "directionRad": 0,
+          "flicker": true
+        },
+        {
+          "id": "bf-lgt-130",
+          "name": "Creek Cart Bridge Lantern",
+          "x": 31.2,
+          "y": 15.8,
+          "radiusCells": 5.2,
+          "intensity": 0.72,
+          "colorHex": "#FDE68A",
+          "castShadows": true,
+          "coneAngleDeg": 360,
+          "directionRad": 0,
+          "flicker": false
+        }
+      ]
+    },
+    {
+      "id": "ly-lv-1f-dm",
+      "name": "1F DM Encounter Pins",
+      "kind": "dm_notes",
+      "levelId": "lv-1f",
+      "visible": true,
+      "locked": false,
+      "dmOnly": true,
+      "opacity": 1,
+      "blendMode": "normal",
+      "dmNotes": [
+        {
+          "id": "bf-dm-131",
+          "title": "The Scarecrow That Walks at Dusk",
+          "x": 26.2,
+          "y": 5.6,
+          "badge": "encounter",
+          "keyNumber": "#1",
+          "body": "This pumpkin-field scarecrow shifts 10 ft closer to the farmhouse every sunset. A DC 14 Perception check spots fresh mud on its boots and faint crimson embers beneath its straw hat (animated Construct CR 1).",
+          "readAloud": "A tattered straw-hatted scarecrow leans over the corn rows; as a breeze rustles the leaves, its stitched burlap head seems to tilt slightly toward you.",
+          "colorHex": "#EF4444",
+          "dmOnly": false
+        },
+        {
+          "id": "bf-dm-132",
+          "title": "Miller Barnaby's Jammed Waterwheel",
+          "x": 32,
+          "y": 9.8,
+          "badge": "npc",
+          "keyNumber": "#2",
+          "body": "Old Miller Barnaby offers 50 gp and fresh flour loaves to anyone who clears whatever wedged his oak waterwheel last night — a waterlogged bandit strongbox and two territorial giant creek toads lurking beneath the paddles.",
+          "readAloud": "The heavy timber waterwheel groans to a halt, icy creek spray arcing over mossy paddles while muffled croaking echoes from beneath the race.",
+          "colorHex": "#A855F7",
+          "dmOnly": false
+        },
+        {
+          "id": "bf-dm-133",
+          "title": "Root Cellar Smuggler Tunnel",
+          "x": 1.6,
+          "y": 8.4,
+          "badge": "secret",
+          "keyNumber": "#3",
+          "body": "Behind the cider barrels inside the root cellar lies a loose fieldstone grate (DC 15 Investigation) leading to an old creek-bank drainage culvert used during the border wars.",
+          "readAloud": "Heavy iron-strapped cellar doors slant against the mossy stone foundation, cool damp air smelling of apples and turned earth drifting through the seam.",
+          "colorHex": "#38BDF8",
+          "dmOnly": false
+        },
+        {
+          "id": "bf-dm-134",
+          "title": "Creek Cart Bridge Toll Ambush",
+          "x": 33.4,
+          "y": 16.4,
+          "badge": "trap",
+          "keyNumber": "#4",
+          "body": "Three loose center oak planks (DC 13 Perception) hide a tripwire linked to a net drop rigged from the willow overhanging the north bank.",
+          "readAloud": "Weathered oak bridge timbers creak over clear rushing water where speckled trout dart between river cobbles.",
+          "colorHex": "#F97316",
+          "dmOnly": false
+        },
+        {
+          "id": "bf-dm-135",
+          "title": "Orchard Apiary Golden Honeycomb",
+          "x": 44.8,
+          "y": 8.5,
+          "badge": "hazard",
+          "keyNumber": "#5",
+          "body": "Disturbing the three straw-skep beehives without smoke provokes a Swarm of Wasps/Bees (20 ft radius). Harvesting carefully (DC 13 Nature) yields 3 jars of Fey-Blossom Royal Honey (restores 2d4+2 HP).",
+          "readAloud": "A warm golden hum rises from three woven straw beehives nestled among apple blossoms, heavy with the sweet scent of clover honey.",
+          "colorHex": "#F59E0B",
+          "dmOnly": false
+        },
+        {
+          "id": "bf-dm-136",
+          "title": "Farmhouse Hearth & Pies",
+          "x": 5.4,
+          "y": 6.6,
+          "badge": "npc",
+          "keyNumber": "#6",
+          "body": "Matriarch Clara Bramblebrook knows every rumor along the King's Road and feeds polite travelers fresh lattice apple pie and spiced cider for free.",
+          "readAloud": "Warm cinnamon and woodsmoke drift from the brick bake-oven, where a golden lattice apple pie cools atop a scarred oak butcher block.",
+          "colorHex": "#A855F7",
+          "dmOnly": false
+        },
+        {
+          "id": "bf-dm-137",
+          "title": "Barn Stables & Draft Team",
+          "x": 7.8,
+          "y": 22.8,
+          "badge": "loot",
+          "keyNumber": "#7",
+          "body": "Two sturdy chestnut draft horses (Bramble & Clover) and a serviceable covered supply wagon in the yard can be hired for 15 gp/day — plus a silver horseshoe charm hidden in the feed trough.",
+          "readAloud": "Sweet hay and warm leather fill the shadowed timber barn as two broad-shouldered draft horses stamp softly in their stalls.",
+          "colorHex": "#E5A93C",
+          "dmOnly": false
+        },
+        {
+          "id": "bf-dm-138",
+          "title": "Wellspring Coin Offering",
+          "x": 15.1,
+          "y": 11.4,
+          "badge": "lore",
+          "keyNumber": "#8",
+          "body": "Tossing a silver coin into the cold spring well grants 1d4 Inspiration on the next Nature or Survival check within 24 hours; peering down with darkvision reveals an ancient carved dryad emblem at water level.",
+          "readAloud": "Moss-rimmed fieldstones encircle a deep, crystal-cold farm well whose iron windlass creaks gently in the breeze.",
+          "colorHex": "#10B981",
+          "dmOnly": false
+        }
+      ]
+    },
+    {
+      "id": "ly-lv-2f-terrain",
+      "name": "2F Fields, Yards & Floors",
+      "kind": "terrain",
+      "levelId": "lv-2f",
+      "visible": false,
+      "locked": false,
+      "dmOnly": false,
+      "opacity": 1,
+      "blendMode": "normal",
+      "terrainStrokes": [
+        {
+          "id": "bf-ter-139",
+          "assetId": "modular-suite/terrain/school_light_pine.png",
+          "points": [
+            {
+              "x": 2.5,
+              "y": 2.5
+            },
+            {
+              "x": 14,
+              "y": 2.5
+            },
+            {
+              "x": 14,
+              "y": 10.5
+            },
+            {
+              "x": 2.5,
+              "y": 10.5
+            }
+          ],
+          "radiusCells": 1,
+          "opacity": 1,
+          "softness": 0.02,
+          "shape": "polygon",
+          "curved": false,
+          "rotationDeg": 0,
+          "textureScale": 1
+        },
+        {
+          "id": "bf-ter-153",
+          "assetId": "modular-suite/terrain/pier_weathered_planks.png",
+          "points": [
+            {
+              "x": 2.5,
+              "y": 15
+            },
+            {
+              "x": 14.6,
+              "y": 15
+            },
+            {
+              "x": 14.6,
+              "y": 18.8
+            },
+            {
+              "x": 2.5,
+              "y": 18.8
+            }
+          ],
+          "radiusCells": 1,
+          "opacity": 1,
+          "softness": 0.02,
+          "shape": "polygon",
+          "curved": false,
+          "rotationDeg": 0,
+          "textureScale": 1
+        },
+        {
+          "id": "bf-ter-154",
+          "assetId": "modular-suite/terrain/pier_weathered_planks.png",
+          "points": [
+            {
+              "x": 2.5,
+              "y": 18.8
+            },
+            {
+              "x": 7.2,
+              "y": 18.8
+            },
+            {
+              "x": 7.2,
+              "y": 24.6
+            },
+            {
+              "x": 2.5,
+              "y": 24.6
+            }
+          ],
+          "radiusCells": 1,
+          "opacity": 1,
+          "softness": 0.02,
+          "shape": "polygon",
+          "curved": false,
+          "rotationDeg": 0,
+          "textureScale": 1
+        },
+        {
+          "id": "bf-ter-162",
+          "assetId": "modular-suite/terrain/pier_weathered_planks.png",
+          "points": [
+            {
+              "x": 33,
+              "y": 6.2
+            },
+            {
+              "x": 39.8,
+              "y": 6.2
+            },
+            {
+              "x": 39.8,
+              "y": 13.4
+            },
+            {
+              "x": 33,
+              "y": 13.4
+            }
+          ],
+          "radiusCells": 1,
+          "opacity": 1,
+          "softness": 0.02,
+          "shape": "polygon",
+          "curved": false,
+          "rotationDeg": 0,
+          "textureScale": 1
+        }
+      ]
+    },
+    {
+      "id": "ly-lv-2f-paths",
+      "name": "2F Wagon Lanes & Fences",
+      "kind": "paths",
+      "levelId": "lv-2f",
+      "visible": false,
+      "locked": false,
+      "dmOnly": false,
+      "opacity": 1,
+      "blendMode": "normal",
+      "paths": [
+        {
+          "id": "bf-pth-156",
+          "assetId": "modular-suite/paths/path_rope_post_fence.png",
+          "points": [
+            {
+              "x": 7.2,
+              "y": 24.4
+            },
+            {
+              "x": 7.2,
+              "y": 18.8
+            },
+            {
+              "x": 14.4,
+              "y": 18.8
+            }
+          ],
+          "widthCells": 0.28,
+          "curved": false,
+          "taperEnds": false,
+          "fadeEnds": false,
+          "opacity": 0.94,
+          "blocksScatter": true
+        }
+      ]
+    },
+    {
+      "id": "ly-lv-2f-walls",
+      "name": "2F Walls, Barn Doors & Windows",
+      "kind": "walls",
+      "levelId": "lv-2f",
+      "visible": false,
+      "locked": false,
+      "dmOnly": false,
+      "opacity": 1,
+      "blendMode": "normal",
+      "walls": [
+        {
+          "id": "bf-wll-140",
+          "assetId": "modular-suite/walls/wall_barn_timber.png",
+          "points": [
+            {
+              "x": 2.5,
+              "y": 2.5
+            },
+            {
+              "x": 14,
+              "y": 2.5
+            },
+            {
+              "x": 14,
+              "y": 10.5
+            },
+            {
+              "x": 2.5,
+              "y": 10.5
+            }
+          ],
+          "thicknessCells": 0.26,
+          "closed": true,
+          "curved": false,
+          "blocksLight": true,
+          "blocksSight": true
+        },
+        {
+          "id": "bf-wll-141",
+          "assetId": "modular-suite/walls/wall_barn_timber.png",
+          "points": [
+            {
+              "x": 8.4,
+              "y": 2.5
+            },
+            {
+              "x": 8.4,
+              "y": 10.5
+            }
+          ],
+          "thicknessCells": 0.2,
+          "closed": false,
+          "curved": false,
+          "blocksLight": true,
+          "blocksSight": true
+        },
+        {
+          "id": "bf-wll-155",
+          "assetId": "modular-suite/walls/wall_barn_timber.png",
+          "points": [
+            {
+              "x": 2.5,
+              "y": 15
+            },
+            {
+              "x": 14.6,
+              "y": 15
+            },
+            {
+              "x": 14.6,
+              "y": 24.6
+            },
+            {
+              "x": 2.5,
+              "y": 24.6
+            }
+          ],
+          "thicknessCells": 0.28,
+          "closed": true,
+          "curved": false,
+          "blocksLight": true,
+          "blocksSight": true
+        },
+        {
+          "id": "bf-wll-163",
+          "assetId": "modular-suite/walls/wall_chapel_stone.png",
+          "points": [
+            {
+              "x": 33,
+              "y": 6.2
+            },
+            {
+              "x": 39.8,
+              "y": 6.2
+            },
+            {
+              "x": 39.8,
+              "y": 13.4
+            },
+            {
+              "x": 33,
+              "y": 13.4
+            }
+          ],
+          "thicknessCells": 0.3,
+          "closed": true,
+          "curved": false,
+          "blocksLight": true,
+          "blocksSight": true
+        }
+      ],
+      "portals": [
+        {
+          "id": "bf-prt-142",
+          "kind": "door",
+          "assetId": "modular-suite/portals/portal_cottage_door.png",
+          "x": 8.4,
+          "y": 6.8,
+          "rotationRad": 1.5707963267948966,
+          "widthCells": 1.3,
+          "isOpen": false,
+          "blocksLightWhenClosed": true,
+          "wallId": "bf-wll-141"
+        },
+        {
+          "id": "bf-prt-143",
+          "kind": "window",
+          "assetId": "modular-suite/portals/portal_bakery_window.png",
+          "x": 5.4,
+          "y": 10.5,
+          "rotationRad": 0,
+          "widthCells": 1.4,
+          "isOpen": false,
+          "blocksLightWhenClosed": false,
+          "wallId": "bf-wll-140"
+        },
+        {
+          "id": "bf-prt-144",
+          "kind": "window",
+          "assetId": "modular-suite/portals/portal_bakery_window.png",
+          "x": 11.4,
+          "y": 10.5,
+          "rotationRad": 0,
+          "widthCells": 1.4,
+          "isOpen": false,
+          "blocksLightWhenClosed": false,
+          "wallId": "bf-wll-140"
+        }
+      ]
+    },
+    {
+      "id": "ly-lv-2f-objects",
+      "name": "2F Farmstead Props & Livestock",
+      "kind": "objects",
+      "levelId": "lv-2f",
+      "visible": false,
+      "locked": false,
+      "dmOnly": false,
+      "opacity": 1,
+      "blendMode": "normal",
+      "objects": [
+        {
+          "id": "bf-obj-145",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_braided_oval_rug_col.png",
+          "x": 5.6,
+          "y": 6.8,
+          "widthCells": 2.348,
+          "heightCells": 1.683,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": false,
+          "zOrder": 6,
+          "recolor": {
+            "enabled": true,
+            "mode": "dd_red",
+            "tintHex": "#15803D",
+            "channelR": "#15803D",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.85,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-146",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_bare_pine_double_bed.png",
+          "x": 4.4,
+          "y": 4.4,
+          "widthCells": 1.899,
+          "heightCells": 2.152,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 13,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-147",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_patchwork_quilt_col.png",
+          "x": 4.4,
+          "y": 4.85,
+          "widthCells": 1.07,
+          "heightCells": 1.35,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": false,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": true,
+            "mode": "dd_red",
+            "tintHex": "#991B1B",
+            "channelR": "#991B1B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.9,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-148",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_cottage_washstand_basin.png",
+          "x": 7.3,
+          "y": 3.6,
+          "widthCells": 1.152,
+          "heightCells": 0.829,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 13,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-149",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_spinning_wheel_wool.png",
+          "x": 4.1,
+          "y": 8.8,
+          "widthCells": 1.25,
+          "heightCells": 1.096,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-150",
+          "assetId": "modular-suite/props/stairs_architectural/stair_parlor_oak_runner.png",
+          "x": 12.6,
+          "y": 3.8,
+          "widthCells": 0.619,
+          "heightCells": 0.956,
+          "rotationRad": 1.5707963267948966,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 12,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-151",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_bare_pine_double_bed.png",
+          "x": 10.2,
+          "y": 8.4,
+          "widthCells": 1.614,
+          "heightCells": 1.829,
+          "rotationRad": 3.141592653589793,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 13,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-152",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_patchwork_quilt_col.png",
+          "x": 10.2,
+          "y": 8.05,
+          "widthCells": 0.909,
+          "heightCells": 1.147,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": false,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": true,
+            "mode": "dd_red",
+            "tintHex": "#1D4ED8",
+            "channelR": "#1D4ED8",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.88,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-157",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_barn_pulley_hoist_beam.png",
+          "x": 11.2,
+          "y": 18.6,
+          "widthCells": 2,
+          "heightCells": 1.456,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 16,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-158",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_stacked_hay_bale_mound.png",
+          "x": 4.6,
+          "y": 16.8,
+          "widthCells": 1.754,
+          "heightCells": 1.491,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-159",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_stacked_hay_bale_mound.png",
+          "x": 4.7,
+          "y": 22,
+          "widthCells": 1.754,
+          "heightCells": 1.491,
+          "rotationRad": 1.1344640137963142,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-160",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_hayloft_wooden_ladder.png",
+          "x": 12.8,
+          "y": 16.2,
+          "widthCells": 0.566,
+          "heightCells": 1.6,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 15,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-161",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_sleeping_barn_cat.png",
+          "x": 8.8,
+          "y": 16.6,
+          "widthCells": 0.681,
+          "heightCells": 0.656,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": false,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-164",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_mill_oak_gearworks.png",
+          "x": 35.8,
+          "y": 9.6,
+          "widthCells": 1.66,
+          "heightCells": 1.665,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-165",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_flour_chute_sacks.png",
+          "x": 34.8,
+          "y": 11.6,
+          "widthCells": 1.187,
+          "heightCells": 1.451,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 14,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        },
+        {
+          "id": "bf-obj-166",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_hayloft_wooden_ladder.png",
+          "x": 38.6,
+          "y": 7.6,
+          "widthCells": 0.566,
+          "heightCells": 1.6,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 15,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "ly-lv-2f-scatter",
+      "name": "2F Smart Scatter Interiors",
+      "kind": "scatter_zone",
+      "levelId": "lv-2f",
+      "visible": false,
+      "locked": false,
+      "dmOnly": false,
+      "opacity": 1,
+      "blendMode": "normal",
+      "scatterZones": [
+        {
+          "id": "bf-zone-2f-hayloft",
+          "name": "2F Barn Hayloft Storage",
+          "polygon": [
+            {
+              "x": 2.9,
+              "y": 15.4
+            },
+            {
+              "x": 14.2,
+              "y": 15.4
+            },
+            {
+              "x": 14.2,
+              "y": 18.4
+            },
+            {
+              "x": 2.9,
+              "y": 18.4
+            }
+          ],
+          "assetIds": [
+            "modular-suite/props/farm_stable/frm_rect_hay_bale.png",
+            "modular-suite/props/farm_stable/frm_round_straw_bale.png",
+            "modular-suite/props/farm_stable/frm_horse_saddle.png",
+            "modular-suite/props/kitchen/kit_grain_sack.png"
+          ],
+          "seed": 4201,
+          "minSpacingCells": 1.5,
+          "minScale": 0.9,
+          "maxScale": 1.06,
+          "avoidWalls": true,
+          "avoidPaths": true,
+          "avoidWater": true,
+          "avoidObjects": true,
+          "layoutMode": "organic",
+          "roomArchetypeId": null,
+          "roomPersonality": "auto",
+          "colorPaletteId": "amber_parchment",
+          "orderliness": 0.78,
+          "clutterDensity": 0.55,
+          "respectDoorsAndWindows": true,
+          "pairSeating": true,
+          "dressSurfaces": true,
+          "placements": [
+            {
+              "assetId": "modular-suite/props/farm_stable/frm_round_straw_bale.png",
+              "x": 10.223,
+              "y": 17.28,
+              "scale": 1.047,
+              "rotationRad": 1.845,
+              "flipX": true,
+              "widthCells": 1.466,
+              "heightCells": 1.466,
+              "zOrder": 14,
+              "castsShadow": true,
+              "role": "free_organic"
+            },
+            {
+              "assetId": "modular-suite/props/farm_stable/frm_round_straw_bale.png",
+              "x": 6.718,
+              "y": 17.255,
+              "scale": 0.903,
+              "rotationRad": 1.902,
+              "flipX": true,
+              "widthCells": 1.264,
+              "heightCells": 1.264,
+              "zOrder": 14,
+              "castsShadow": true,
+              "role": "free_organic"
+            },
+            {
+              "assetId": "modular-suite/props/farm_stable/frm_round_straw_bale.png",
+              "x": 11.901,
+              "y": 16.78,
+              "scale": 1.004,
+              "rotationRad": 3.149,
+              "flipX": true,
+              "widthCells": 1.406,
+              "heightCells": 1.406,
+              "zOrder": 14,
+              "castsShadow": true,
+              "role": "free_organic"
+            },
+            {
+              "assetId": "modular-suite/props/farm_stable/frm_horse_saddle.png",
+              "x": 4.376,
+              "y": 18.135,
+              "scale": 0.991,
+              "rotationRad": 6.207,
+              "flipX": true,
+              "widthCells": 1.387,
+              "heightCells": 1.387,
+              "zOrder": 14,
+              "castsShadow": true,
+              "role": "free_organic"
+            },
+            {
+              "assetId": "modular-suite/props/farm_stable/frm_round_straw_bale.png",
+              "x": 13.665,
+              "y": 17.113,
+              "scale": 1.009,
+              "rotationRad": 3.018,
+              "flipX": true,
+              "widthCells": 1.413,
+              "heightCells": 1.413,
+              "zOrder": 14,
+              "castsShadow": true,
+              "role": "free_organic"
+            },
+            {
+              "assetId": "modular-suite/props/farm_stable/frm_horse_saddle.png",
+              "x": 8.521,
+              "y": 17.641,
+              "scale": 1.051,
+              "rotationRad": 5.374,
+              "flipX": true,
+              "widthCells": 1.471,
+              "heightCells": 1.471,
+              "zOrder": 14,
+              "castsShadow": true,
+              "role": "free_organic"
+            },
+            {
+              "assetId": "modular-suite/props/farm_stable/frm_rect_hay_bale.png",
+              "x": 7.906,
+              "y": 15.831,
+              "scale": 0.9,
+              "rotationRad": 0.393,
+              "flipX": false,
+              "widthCells": 1.26,
+              "heightCells": 1.26,
+              "zOrder": 14,
+              "castsShadow": true,
+              "role": "free_organic"
+            },
+            {
+              "assetId": "modular-suite/props/kitchen/kit_grain_sack.png",
+              "x": 9.646,
+              "y": 15.838,
+              "scale": 0.991,
+              "rotationRad": 4.147,
+              "flipX": true,
+              "widthCells": 1.387,
+              "heightCells": 1.387,
+              "zOrder": 14,
+              "castsShadow": true,
+              "role": "free_organic"
+            }
+          ]
+        },
+        {
+          "id": "bf-zone-2f-mill-loft",
+          "name": "2F Gristmill Grain Loft",
+          "polygon": [
+            {
+              "x": 33.4,
+              "y": 6.6
+            },
+            {
+              "x": 39.4,
+              "y": 6.6
+            },
+            {
+              "x": 39.4,
+              "y": 13
+            },
+            {
+              "x": 33.4,
+              "y": 13
+            }
+          ],
+          "assetIds": [
+            "modular-suite/props/kitchen/kit_grain_sack.png",
+            "modular-suite/props/market_tailor/mkt_open_grain_barrel.png",
+            "modular-suite/props/market_tailor/mkt_tied_burlap_sack.png"
+          ],
+          "seed": 4202,
+          "minSpacingCells": 1.35,
+          "minScale": 0.9,
+          "maxScale": 1.06,
+          "avoidWalls": true,
+          "avoidPaths": true,
+          "avoidWater": true,
+          "avoidObjects": true,
+          "layoutMode": "wall_hug",
+          "roomArchetypeId": null,
+          "roomPersonality": "auto",
+          "colorPaletteId": "amber_parchment",
+          "orderliness": 0.78,
+          "clutterDensity": 0.55,
+          "respectDoorsAndWindows": true,
+          "pairSeating": true,
+          "dressSurfaces": true,
+          "placements": []
+        }
+      ]
+    },
+    {
+      "id": "ly-lv-2f-lights",
+      "name": "2F Hearth & Lantern Lights",
+      "kind": "lights",
+      "levelId": "lv-2f",
+      "visible": false,
+      "locked": false,
+      "dmOnly": false,
+      "opacity": 1,
+      "blendMode": "add",
+      "lights": [
+        {
+          "id": "lgt-auto-bf-zone-2f-hayloft-0",
+          "name": "2F Barn Hayloft Storage · Ambient Glow",
+          "x": 8.55,
+          "y": 16.9,
+          "radiusCells": 5,
+          "intensity": 0.72,
+          "colorHex": "#FBBF24",
+          "castShadows": true,
+          "coneAngleDeg": 360,
+          "directionRad": 0,
+          "flicker": false
+        },
+        {
+          "id": "lgt-auto-bf-zone-2f-mill-loft-0",
+          "name": "2F Gristmill Grain Loft · Ambient Glow",
+          "x": 36.4,
+          "y": 9.8,
+          "radiusCells": 5,
+          "intensity": 0.72,
+          "colorHex": "#FBBF24",
+          "castShadows": true,
+          "coneAngleDeg": 360,
+          "directionRad": 0,
+          "flicker": false
+        },
+        {
+          "id": "bf-lgt-167",
+          "name": "2F Master Bedroom Lamp",
+          "x": 5.6,
+          "y": 6.2,
+          "radiusCells": 5.5,
+          "intensity": 0.78,
+          "colorHex": "#FBBF24",
+          "castShadows": true,
+          "coneAngleDeg": 360,
+          "directionRad": 0,
+          "flicker": true
+        },
+        {
+          "id": "bf-lgt-168",
+          "name": "2F Bunk Loft Candle",
+          "x": 10.6,
+          "y": 6.8,
+          "radiusCells": 5,
+          "intensity": 0.72,
+          "colorHex": "#FBBF24",
+          "castShadows": true,
+          "coneAngleDeg": 360,
+          "directionRad": 0,
+          "flicker": true
+        },
+        {
+          "id": "bf-lgt-169",
+          "name": "2F Barn Hayloft Lantern",
+          "x": 9,
+          "y": 17.2,
+          "radiusCells": 6.2,
+          "intensity": 0.76,
+          "colorHex": "#F59E0B",
+          "castShadows": true,
+          "coneAngleDeg": 360,
+          "directionRad": 0,
+          "flicker": true
+        },
+        {
+          "id": "bf-lgt-170",
+          "name": "2F Gristmill Loft Lamp",
+          "x": 36.4,
+          "y": 9.8,
+          "radiusCells": 5.2,
+          "intensity": 0.75,
+          "colorHex": "#FBBF24",
+          "castShadows": true,
+          "coneAngleDeg": 360,
+          "directionRad": 0,
+          "flicker": true
+        }
+      ]
+    },
+    {
+      "id": "ly-lv-2f-dm",
+      "name": "2F DM Encounter Pins",
+      "kind": "dm_notes",
+      "levelId": "lv-2f",
+      "visible": false,
+      "locked": false,
+      "dmOnly": true,
+      "opacity": 1,
+      "blendMode": "normal",
+      "dmNotes": [
+        {
+          "id": "bf-dm-171",
+          "title": "Hayloft Loose Floorboard Stash",
+          "x": 4.7,
+          "y": 22,
+          "badge": "loot",
+          "keyNumber": "#9",
+          "body": "Beneath a mound of hay bales sits a pry-able pine board (DC 14 Investigation) hiding a runaway tax-collector's leather satchel (85 gp and an unsigned writ).",
+          "readAloud": "Sunbeams slice through the slatted barn gable onto towering mounds of sweet-smelling golden hay.",
+          "colorHex": "#E5A93C",
+          "dmOnly": false
+        },
+        {
+          "id": "bf-dm-172",
+          "title": "Overhead Pulley Drop",
+          "x": 11.2,
+          "y": 18.6,
+          "badge": "hazard",
+          "keyNumber": "#10",
+          "body": "Cutting the lashed hemp hoist rope drops a 200 lb hay-bale pallet onto the 1F threshing floor (DC 14 Dex save, 2d8 bludgeoning and restrained).",
+          "readAloud": "A heavy oak hoist beam juts over the open hayloft drop, iron pulley taut with coiled hemp rope.",
+          "colorHex": "#F59E0B",
+          "dmOnly": false
+        },
+        {
+          "id": "bf-dm-173",
+          "title": "Grandmother's Spinning Wheel",
+          "x": 4.1,
+          "y": 8.8,
+          "badge": "lore",
+          "keyNumber": "#11",
+          "body": "Spun with silver-fleeced wool from the eastern hills; a fey thread still clings to the spindle and glows faintly blue whenever fey creatures come within 300 ft.",
+          "readAloud": "A polished beechwood spinning wheel rests beside a wicker basket of uncarded cream wool.",
+          "colorHex": "#10B981",
+          "dmOnly": false
+        },
+        {
+          "id": "bf-dm-174",
+          "title": "Gristmill Upper Hopper Sabotage",
+          "x": 35.8,
+          "y": 9.6,
+          "badge": "secret",
+          "keyNumber": "#12",
+          "body": "An iron wedge painted dark grey is poised to drop into the upper wooden cogwheel teeth—proof the mill jam wasn't an accident.",
+          "readAloud": "Flour dust hangs like golden snow in the dim timber loft above the groaning oak gear shaft.",
+          "colorHex": "#38BDF8",
+          "dmOnly": false
+        }
+      ]
+    },
+    {
+      "id": "ly-lv-roof-objects",
+      "name": "ROOF Farmstead Props & Livestock",
+      "kind": "objects",
+      "levelId": "lv-roof",
+      "visible": false,
+      "locked": false,
+      "dmOnly": false,
+      "opacity": 1,
+      "blendMode": "normal",
+      "objects": [
+        {
+          "id": "bf-obj-178",
+          "assetId": "modular-suite/props/bramblebrook_farm/bf_red_barn_cupola_vane.png",
+          "x": 8.5,
+          "y": 19.8,
+          "widthCells": 2.066,
+          "heightCells": 2.066,
+          "rotationRad": 0,
+          "flipX": false,
+          "flipY": false,
+          "opacity": 1,
+          "blendMode": "normal",
+          "castsShadow": true,
+          "zOrder": 30,
+          "recolor": {
+            "enabled": false,
+            "mode": "auto",
+            "tintHex": "#2E86AB",
+            "channelR": "#C0392B",
+            "channelG": "#2E8B57",
+            "channelB": "#D4A438",
+            "strength": 0.72,
+            "hueShift": 0,
+            "saturation": 1,
+            "brightness": 1,
+            "contrast": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "ly-lv-roof-roofs",
+      "name": "ROOF Thatch, Cedar & Tile Roofs",
+      "kind": "roofs",
+      "levelId": "lv-roof",
+      "visible": false,
+      "locked": false,
+      "dmOnly": false,
+      "opacity": 1,
+      "blendMode": "normal",
+      "roofs": [
+        {
+          "id": "bf-rf-175",
+          "name": "Farmhouse Golden Thatch Gable",
+          "style": "gable",
+          "assetId": "modular-suite/terrain/harmony/roof_golden_straw_thatch.png",
+          "points": [
+            {
+              "x": 2.2,
+              "y": 6.5
+            },
+            {
+              "x": 14.3,
+              "y": 6.5
+            }
+          ],
+          "widthCells": 9,
+          "overhangCells": 0.45,
+          "curved": false,
+          "flipSlope": false,
+          "ridgeOffset": 0,
+          "hipInsetRatio": 0.25,
+          "mansardCrownRatio": 0.35,
+          "coneFacets": 12,
+          "sunAngleDeg": 315,
+          "slopeShade": 0.42,
+          "ridgeCapStyle": "timber",
+          "ridgeCapWidthCells": 0.32,
+          "eaveTrim": true,
+          "dropShadow": true,
+          "shadowDistanceCells": 0.85,
+          "textureScale": 1,
+          "weathering": 0.25,
+          "opacity": 1
+        },
+        {
+          "id": "bf-rf-176",
+          "name": "Grand Barn Weathered Cedar Gable",
+          "style": "gable",
+          "assetId": "modular-suite/terrain/harmony/roof_weathered_cedar_shakes.png",
+          "points": [
+            {
+              "x": 2.2,
+              "y": 19.8
+            },
+            {
+              "x": 14.9,
+              "y": 19.8
+            }
+          ],
+          "widthCells": 10.4,
+          "overhangCells": 0.5,
+          "curved": false,
+          "flipSlope": false,
+          "ridgeOffset": 0,
+          "hipInsetRatio": 0.25,
+          "mansardCrownRatio": 0.35,
+          "coneFacets": 12,
+          "sunAngleDeg": 315,
+          "slopeShade": 0.45,
+          "ridgeCapStyle": "timber",
+          "ridgeCapWidthCells": 0.36,
+          "eaveTrim": true,
+          "dropShadow": true,
+          "shadowDistanceCells": 0.95,
+          "textureScale": 1,
+          "weathering": 0.3,
+          "opacity": 1
+        },
+        {
+          "id": "bf-rf-177",
+          "name": "Waterwheel Gristmill Mossy Tile Roof",
+          "style": "hip",
+          "assetId": "modular-suite/terrain/harmony/roof_mossy_medieval_clay.png",
+          "points": [
+            {
+              "x": 32.8,
+              "y": 9.8
+            },
+            {
+              "x": 40,
+              "y": 9.8
+            }
+          ],
+          "widthCells": 7.8,
+          "overhangCells": 0.45,
+          "curved": false,
+          "flipSlope": false,
+          "ridgeOffset": 0,
+          "hipInsetRatio": 0.28,
+          "mansardCrownRatio": 0.35,
+          "coneFacets": 12,
+          "sunAngleDeg": 315,
+          "slopeShade": 0.44,
+          "ridgeCapStyle": "clay",
+          "ridgeCapWidthCells": 0.34,
+          "eaveTrim": true,
+          "dropShadow": true,
+          "shadowDistanceCells": 0.8,
+          "textureScale": 1,
+          "weathering": 0.38,
+          "opacity": 1
+        }
+      ]
+    },
+    {
+      "id": "ly-lv-roof-lights",
+      "name": "ROOF Hearth & Lantern Lights",
+      "kind": "lights",
+      "levelId": "lv-roof",
+      "visible": false,
+      "locked": false,
+      "dmOnly": false,
+      "opacity": 1,
+      "blendMode": "add",
+      "lights": [
+        {
+          "id": "bf-lgt-179",
+          "name": "Golden Noon Roof Sunlight",
+          "x": 18,
+          "y": 13.5,
+          "radiusCells": 24,
+          "intensity": 0.5,
+          "colorHex": "#FFF3DC",
+          "castShadows": true,
+          "coneAngleDeg": 360,
+          "directionRad": 0,
+          "flicker": false
+        }
+      ]
+    }
+  ]
+}

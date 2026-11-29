@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import starterManifest from "../../public/assets/starter-cc0/manifest.json";
+import coreManifest from "../../public/assets/core-fantasy-cc0/manifest.json";
+import modularManifest from "../../public/assets/modular-suite-cc0/manifest.json";
 import { createHiddenSloopMap } from "@/data/hiddenSloopMap";
 import {
   BUILTIN_OBJECT_TEMPLATES,
@@ -8,12 +11,31 @@ import {
 import { DEFAULT_RECOLOR, type ObjectStamp } from "@/types/map";
 
 describe("Object Templates & Hidden Cove Stolen Sloop Map", () => {
-  it("provides curated premade object group templates with multiple items", () => {
-    expect(BUILTIN_OBJECT_TEMPLATES.length).toBeGreaterThanOrEqual(12);
+  it("provides curated premade object group templates with multiple items and 100% valid assets", () => {
+    const validIds = new Set<string>();
+    const addPack = (pack: { assets: Array<{ id?: string; path: string }> }, prefix: string) => {
+      for (const a of pack.assets) {
+        validIds.add(a.id ?? `${prefix}${a.path}`);
+      }
+    };
+    addPack(starterManifest, "");
+    addPack(coreManifest, "core-fantasy/");
+    addPack(modularManifest, "modular-suite/");
+
+    expect(BUILTIN_OBJECT_TEMPLATES.length).toBeGreaterThanOrEqual(24);
     for (const tpl of BUILTIN_OBJECT_TEMPLATES) {
       expect(tpl.items.length).toBeGreaterThanOrEqual(3);
       expect(tpl.isBuiltIn).toBe(true);
+      for (const it of tpl.items) {
+        expect(validIds.has(it.assetId), `Missing template asset ${it.assetId} in ${tpl.id}`).toBe(true);
+      }
     }
+
+    const ids = new Set(BUILTIN_OBJECT_TEMPLATES.map((t) => t.id));
+    expect(ids.has("tpl-harvest-gourd-basket")).toBe(true);
+    expect(ids.has("tpl-harvest-cider-cart")).toBe(true);
+    expect(ids.has("tpl-gargoyle-crow-perch")).toBe(true);
+    expect(ids.has("tpl-feast-carving-trolley")).toBe(true);
   });
 
   it("normalizes saved object groups around their bounding-box midpoint", () => {

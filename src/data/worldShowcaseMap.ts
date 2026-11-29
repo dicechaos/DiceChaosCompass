@@ -2,6 +2,8 @@
  * Showcase World Atlas ("The Shattered Reach") & Blank World Atlas Factory for Dice Chaos Compass v1.5.
  */
 
+import { ensureWorldCartographyLayers } from "@/engine/layerMeta";
+import { computeWorldHeightfieldGrid } from "@/engine/mapPresets";
 import {
   createDefaultWorldData,
   isPointOnLand,
@@ -12,9 +14,9 @@ import { getWorldThemeById } from "@/engine/worldThemes";
 import {
   DEFAULT_RECOLOR,
   type DcMapDocument,
+  type NewWorldAtlasOptions,
   type ObjectStamp,
   type Point2D,
-  type WorldLandmassPreset,
   type WorldMapData,
 } from "@/types/map";
 
@@ -45,38 +47,44 @@ function findNearestSurfacePoint(
   return target;
 }
 
-export function createBlankWorldMap(opts?: {
-  title?: string;
-  themeId?: string;
-  preset?: WorldLandmassPreset;
-  seed?: number;
-  waterLevel?: number;
-  roughness?: number;
-}): DcMapDocument {
+export function createBlankWorldMap(opts?: NewWorldAtlasOptions): DcMapDocument {
   const now = new Date().toISOString();
+  const widthCells = Math.max(16, Math.min(120, Math.round(opts?.widthCells ?? 48)));
+  const heightCells = Math.max(16, Math.min(120, Math.round(opts?.heightCells ?? 27)));
+  const ppi = Math.max(64, Math.min(300, Math.round(opts?.ppi ?? 128)));
+  const { gridW, gridH } = computeWorldHeightfieldGrid(widthCells, heightCells);
   const world = createDefaultWorldData({
     themeId: opts?.themeId ?? "parchment",
     preset: opts?.preset ?? "continents",
     seed: opts?.seed ?? Math.floor(1000 + Math.random() * 8999),
     waterLevel: opts?.waterLevel ?? 0.48,
     roughness: opts?.roughness ?? 0.62,
+    widthCells,
+    heightCells,
+    gridW,
+    gridH,
+    scaleUnit: opts?.scaleUnit ?? "miles",
+    milesPerCell: opts?.milesPerCell ?? 25,
   });
 
-  return {
+  const rawTitle = (opts?.title ?? "Untitled World Atlas").trim() || "Untitled World Atlas";
+  const blankDoc: DcMapDocument = {
     schemaVersion: "1.0.0",
     id: `dcmap-world-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     mode: "world",
     meta: {
-      title: opts?.title ?? "Untitled World Atlas",
+      title: rawTitle,
       author: "Dice Chaos Compass",
       createdAt: now,
       updatedAt: now,
     },
     canvas: {
-      widthCells: 48,
-      heightCells: 27,
-      ppi: 128,
-      baseTerrainAssetId: "world-atlas/textures/world_paper_aged_parchment.png",
+      widthCells,
+      heightCells,
+      ppi,
+      baseTerrainAssetId:
+        world.theme.landTextureAssetId ?? "world-atlas/textures/world_paper_aged_parchment.png",
+      targetProfile: opts?.targetProfile ?? { kind: "custom", label: "World Atlas" },
       grid: {
         type: "none",
         visible: false,
@@ -112,6 +120,7 @@ export function createBlankWorldMap(opts?: {
         id: "lyr-world-maritime",
         name: "Ships & Sea Monsters",
         kind: "objects",
+        worldBand: "underlay",
         visible: true,
         locked: false,
         dmOnly: false,
@@ -119,6 +128,17 @@ export function createBlankWorldMap(opts?: {
         blendMode: "normal",
         levelId: "lvl-world",
         objects: [],
+      },
+      {
+        id: "lyr-world-labels",
+        name: "Map Labels",
+        kind: "world_labels",
+        visible: true,
+        locked: false,
+        dmOnly: false,
+        opacity: 1,
+        blendMode: "normal",
+        levelId: "lvl-world",
       },
       {
         id: "lyr-world-dm",
@@ -151,6 +171,8 @@ export function createBlankWorldMap(opts?: {
     },
     world,
   };
+  ensureWorldCartographyLayers(blankDoc);
+  return blankDoc;
 }
 
 /**
@@ -610,7 +632,8 @@ export function createWorldShowcaseMap(): DcMapDocument {
 
   doc.layers[0].objects = landSymbols;
   doc.layers[1].objects = seaSymbols;
-  doc.layers[2].dmNotes = [
+  const dmLayer = doc.layers.find((l) => l.kind === "dm_notes");
+  if (dmLayer) dmLayer.dmNotes = [
     {
       id: "wdm-1",
       x: volcanoPos.x + 0.5,

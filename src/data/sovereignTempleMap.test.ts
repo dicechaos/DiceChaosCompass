@@ -29,6 +29,10 @@ describe("Cathedral of the Sovereign (5F) — Multi-Floor Map Integrity", () => 
       const lightCount = lvLayers.reduce((n, l) => n + (l.lights?.length ?? 0), 0);
       const dmCount = lvLayers.reduce((n, l) => n + (l.dmNotes?.length ?? 0), 0);
       expect(objCount, `${code} props`).toBeGreaterThanOrEqual(25);
+      for (const obj of lvLayers.flatMap((l) => l.objects ?? [])) {
+        expect(Number.isFinite(obj.zOrder), `${obj.id} zOrder`).toBe(true);
+        expect(typeof obj.castsShadow, `${obj.id} castsShadow`).toBe("boolean");
+      }
       expect(lightCount, `${code} lights`).toBeGreaterThanOrEqual(6);
       for (const lgt of lvLayers.flatMap((l) => l.lights ?? [])) {
         expect(Number.isFinite(lgt.coneAngleDeg), `${lgt.id} coneAngleDeg`).toBe(true);
@@ -89,7 +93,7 @@ describe("Cathedral of the Sovereign (5F) — Multi-Floor Map Integrity", () => 
     const customSovereignUsed = [...usedIds].filter((id) =>
       id.startsWith("modular-suite/props/sovereign_temple/"),
     );
-    expect(customSovereignUsed.length).toBe(12);
+    expect(customSovereignUsed.length).toBeGreaterThanOrEqual(18);
 
     const customIceCreamUsed = [...usedIds].filter(
       (id) =>
@@ -1160,5 +1164,331 @@ describe("Cathedral of the Sovereign (5F) — Multi-Floor Map Integrity", () => 
     expect(chvRoof).toBeDefined();
     expect(chvRoof!.assetId).toBe("modular-suite/terrain/harmony/roof_emerald_fishscale_tile.png");
     expect(chvRoof!.ridgeCapStyle).toBe("copper");
+  });
+
+  it("registers and places all 4 bespoke Zum Goldenen Zahnrad & Eisen & Bolzen hero assets with aligned B1–2F stairs and slice-of-life notes", () => {
+    const doc = createSovereignTempleMap();
+    const kiezAssets = modularManifest.assets.filter((a) =>
+      a.path.startsWith("props/kiez_bierhalle_locksmith/"),
+    );
+    expect(kiezAssets).toHaveLength(4);
+
+    const dims = new Map<string, { w: number; h: number }>();
+    for (const a of kiezAssets) {
+      expect(a.tags).toContain("kiez_venues");
+      expect(a.tags).toContain("harmony");
+      dims.set(`modular-suite/${a.path}`, { w: a.widthPx!, h: a.heightPx! });
+    }
+
+    const placedKiez = doc.layers
+      .filter((l) => l.levelId === "lvl-dd-1")
+      .flatMap((l) => l.objects ?? [])
+      .filter((o) => o.assetId.startsWith("modular-suite/props/kiez_bierhalle_locksmith/"));
+    expect(new Set(placedKiez.map((o) => o.assetId)).size).toBe(4);
+    for (const o of placedKiez) {
+      const d = dims.get(o.assetId)!;
+      const natRatio = d.w / d.h;
+      const placedRatio = o.widthCells / o.heightCells;
+      const stretch = Math.max(natRatio / placedRatio, placedRatio / natRatio);
+      expect(stretch, `Stretched kiez hero prop ${o.id}`).toBeLessThanOrEqual(1.05);
+    }
+
+    // Verify B1, 1F, and 2F are populated for Zum Goldenen Zahnrad
+    for (const lvlId of ["lvl-sov-b1", "lvl-dd-1", "lvl-sov-2f"]) {
+      const zObjs = doc.layers
+        .filter((l) => l.levelId === lvlId)
+        .flatMap((l) => l.objects ?? [])
+        .filter((o) => o.id.startsWith("zahnrad-"));
+      expect(zObjs.length, `zahnrad objects on ${lvlId}`).toBeGreaterThanOrEqual(10);
+    }
+
+    // Verify exact vertical stair alignment for Zum Goldenen Zahnrad (B1↔1F & 1F↔2F)
+    const getObj = (lvlId: string, id: string) =>
+      doc.layers
+        .filter((l) => l.levelId === lvlId)
+        .flatMap((l) => l.objects ?? [])
+        .find((o) => o.id === id);
+
+    const zStairB1 = getObj("lvl-sov-b1", "zahnrad-b1-obj-stair");
+    const zStair1fDown = getObj("lvl-dd-1", "zahnrad-1f-obj-stair-down-b1");
+    expect(zStairB1).toBeDefined();
+    expect(zStair1fDown).toBeDefined();
+    expect(zStairB1!.x).toBeCloseTo(zStair1fDown!.x, 2);
+    expect(zStairB1!.y).toBeCloseTo(zStair1fDown!.y, 2);
+
+    const zStair1fUp = getObj("lvl-dd-1", "zahnrad-1f-obj-stair-up-2f");
+    const zStair2f = getObj("lvl-sov-2f", "zahnrad-2f-obj-stair");
+    expect(zStair1fUp).toBeDefined();
+    expect(zStair2f).toBeDefined();
+    expect(zStair1fUp!.x).toBeCloseTo(zStair2f!.x, 2);
+    expect(zStair1fUp!.y).toBeCloseTo(zStair2f!.y, 2);
+
+    // Verify Eisen & Bolzen preserves existing B1 cellar stairs & aligns 1F↔B1 and 1F↔2F
+    const eStairB1Existing = getObj("lvl-sov-b1", "sub-b1-obj-214");
+    const eStair1fDown = getObj("lvl-dd-1", "eisen-1f-obj-stair-down-b1");
+    expect(eStairB1Existing).toBeDefined();
+    expect(eStair1fDown).toBeDefined();
+    expect(eStair1fDown!.x).toBeCloseTo(eStairB1Existing!.x, 2);
+    expect(eStair1fDown!.y).toBeCloseTo(eStairB1Existing!.y, 2);
+
+    const eStair1fUp = getObj("lvl-dd-1", "eisen-1f-obj-stair-up-2f");
+    const eStair2f = getObj("lvl-sov-2f", "eisen-2f-obj-stair");
+    expect(eStair1fUp).toBeDefined();
+    expect(eStair2f).toBeDefined();
+    expect(eStair1fUp!.x).toBeCloseTo(eStair2f!.x, 2);
+    expect(eStair1fUp!.y).toBeCloseTo(eStair2f!.y, 2);
+
+    // Pure everyday slice-of-life guarantee: all new notes are [NOTE] (zero SECRET/TRAP/AMBUSH)
+    const newNotes = doc.layers
+      .flatMap((l) => l.dmNotes ?? [])
+      .filter((n) => n.id.startsWith("zahnrad-") || n.id.startsWith("eisen-"));
+    expect(newNotes).toHaveLength(6);
+    for (const note of newNotes) {
+      expect(note.badge).toBe("NOTE");
+    }
+  });
+
+  it("builds the interconnected B1 Storm Collectors & B2 Grand Imperial Brick Sewers showcasing all 10 municipal_sewers Harmony props unstretched with aligned 1F↔B1↔B2↔B3 shafts", () => {
+    const doc = createSovereignTempleMap();
+    const sewAssets = modularManifest.assets.filter((a) =>
+      a.path.startsWith("props/municipal_sewers/"),
+    );
+    expect(sewAssets).toHaveLength(10);
+
+    const dims = new Map<string, { w: number; h: number }>();
+    for (const a of sewAssets as Array<{
+      path: string;
+      displayName: string;
+      tags: string[];
+      widthPx?: number;
+      heightPx?: number;
+    }>) {
+      expect(a.displayName.length).toBeGreaterThan(6);
+      expect(a.tags).toContain("municipal_sewers");
+      expect(a.tags).toContain("harmony");
+      dims.set(`modular-suite/${a.path}`, { w: a.widthPx!, h: a.heightPx! });
+    }
+
+    // All 10 bespoke municipal_sewers assets are actively showcased across B1 & B2 and remain unstretched (<= 1.05x)
+    const placedSew = doc.layers
+      .filter((l) => ["lvl-sov-b1", "lvl-sov-b2"].includes(l.levelId))
+      .flatMap((l) => l.objects ?? [])
+      .filter((o) => o.assetId.startsWith("modular-suite/props/municipal_sewers/"));
+    expect(new Set(placedSew.map((o) => o.assetId)).size).toBe(10);
+    for (const o of placedSew) {
+      const d = dims.get(o.assetId)!;
+      const natRatio = d.w / d.h;
+      const placedRatio = o.widthCells / o.heightCells;
+      const stretch = Math.max(natRatio / placedRatio, placedRatio / natRatio);
+      expect(stretch, `Stretched sewer prop ${o.id} (${o.assetId})`).toBeLessThanOrEqual(1.05);
+    }
+
+    // Both B1 and B2 now have native merged Water layers populated with sewer canals/cisterns
+    const b1Water = doc.layers
+      .filter((l) => l.levelId === "lvl-sov-b1" && l.kind === "water")
+      .flatMap((l) => l.waterRegions ?? []);
+    const b2Water = doc.layers
+      .filter((l) => l.levelId === "lvl-sov-b2" && l.kind === "water")
+      .flatMap((l) => l.waterRegions ?? []);
+    expect(b1Water.length).toBeGreaterThanOrEqual(10);
+    expect(b2Water.length).toBeGreaterThanOrEqual(12);
+    expect(b2Water.some((w) => w.id === "sub-b2-sewer-canal-ns")).toBe(true);
+
+    // Every 1F granite-collared street manhole (11 total) has a vertically aligned B1 brick manhole chimney directly below it!
+    const f1Manholes = doc.layers
+      .filter((l) => l.levelId === "lvl-dd-1")
+      .flatMap((l) => l.objects ?? [])
+      .filter((o) => o.assetId.endsWith("st_street_manhole_granite_collar.png"));
+    const b1Shafts = doc.layers
+      .filter((l) => l.levelId === "lvl-sov-b1")
+      .flatMap((l) => l.objects ?? [])
+      .filter((o) => o.assetId.endsWith("sew_manhole_shaft_ring_ladder.png"));
+    expect(f1Manholes).toHaveLength(11);
+    expect(b1Shafts).toHaveLength(11);
+    for (const mh of f1Manholes) {
+      const match = b1Shafts.find(
+        (s) => Math.abs(s.x - mh.x) <= 0.05 && Math.abs(s.y - mh.y) <= 0.05,
+      );
+      expect(match, `Missing aligned B1 manhole shaft below 1F (${mh.x}, ${mh.y})`).toBeDefined();
+    }
+
+    // Verify all 5 B1↔B2 vertical drop-shaft ladders align pixel-for-pixel!
+    const getObj = (lvlId: string, id: string) =>
+      doc.layers
+        .filter((l) => l.levelId === lvlId)
+        .flatMap((l) => l.objects ?? [])
+        .find((o) => o.id === id);
+
+    for (const suffix of ["wblvd", "nblvd", "east", "prom", "se"]) {
+      const top = getObj("lvl-sov-b1", `msw-b1-obj-drop-${suffix}`);
+      const bot = getObj("lvl-sov-b2", `msw-b2-obj-drop-${suffix}`);
+      expect(top, `Missing B1 drop ${suffix}`).toBeDefined();
+      expect(bot, `Missing B2 drop ${suffix}`).toBeDefined();
+      expect(top!.x).toBeCloseTo(bot!.x, 2);
+      expect(top!.y).toBeCloseTo(bot!.y, 2);
+    }
+
+    // Verify B2↔B3 Deep Overflow Drop-Well aligns pixel-for-pixel at (29.6, 41.2)!
+    const b2Well = getObj("lvl-sov-b2", "msw-b2-obj-b3-well");
+    const b3Ladder = getObj("lvl-sov-b3", "msw-b3-obj-overflow-ladder");
+    expect(b2Well).toBeDefined();
+    expect(b3Ladder).toBeDefined();
+    expect(b2Well!.x).toBeCloseTo(29.6, 2);
+    expect(b2Well!.y).toBeCloseTo(41.2, 2);
+    expect(b3Ladder!.x).toBeCloseTo(b2Well!.x, 2);
+    expect(b3Ladder!.y).toBeCloseTo(b2Well!.y, 2);
+
+    // Verify all B1 sewer notes remain pure everyday municipal [NOTE] entries
+    const b1SewNotes = doc.layers
+      .filter((l) => l.levelId === "lvl-sov-b1")
+      .flatMap((l) => l.dmNotes ?? [])
+      .filter((n) => n.id.startsWith("msw-b1-"));
+    expect(b1SewNotes).toHaveLength(3);
+    for (const n of b1SewNotes) {
+      expect(n.badge).toBe("NOTE");
+    }
+  });
+
+  it("integrates newly added Vault suites across B3–5F unstretched (<= 1.05x) with flat decal shadow hygiene and rigid prop aspect polish", () => {
+    const doc = createSovereignTempleMap();
+    const manifestById = new Map<string, { widthPx: number; heightPx: number; castsShadow: boolean; drawMode: string }>();
+    for (const [pack, prefix] of [
+      [starterManifest, ""],
+      [coreManifest, "core-fantasy/"],
+      [modularManifest, "modular-suite/"],
+    ] as const) {
+      for (const a of pack.assets as Array<{
+        id?: string;
+        path: string;
+        widthPx: number;
+        heightPx: number;
+        castsShadow: boolean;
+        drawMode: string;
+      }>) {
+        manifestById.set(a.id ?? `${prefix}${a.path}`, {
+          widthPx: a.widthPx,
+          heightPx: a.heightPx,
+          castsShadow: a.castsShadow,
+          drawMode: a.drawMode,
+        });
+      }
+    }
+
+    const enhObjs = doc.layers.flatMap((l) =>
+      (l.objects ?? [])
+        .filter((o) => o.id.startsWith("cath-enh-"))
+        .map((o) => ({ levelId: l.levelId, o })),
+    );
+    expect(enhObjs.length).toBeGreaterThanOrEqual(150);
+
+    // Every single one of the 8 interior levels (B3..5F) received curated enhancements
+    const enhancedLevels = new Set(enhObjs.map((e) => e.levelId));
+    for (const lvlId of [
+      "lvl-sov-b3",
+      "lvl-sov-b2",
+      "lvl-sov-b1",
+      "lvl-dd-1",
+      "lvl-sov-2f",
+      "lvl-sov-3f",
+      "lvl-sov-4f",
+      "lvl-sov-5f",
+    ]) {
+      expect(enhancedLevels.has(lvlId), `Missing cath-enh-* placements on ${lvlId}`).toBe(true);
+    }
+
+    // All new placements stay in-bounds, match natural aspect ratios (<= 1.05x), and respect flat manifest shadow flags
+    for (const { o } of enhObjs) {
+      const m = manifestById.get(o.assetId);
+      expect(m, `Unknown manifest asset ${o.assetId}`).toBeDefined();
+      expect(o.x).toBeGreaterThan(0);
+      expect(o.x).toBeLessThan(doc.canvas.widthCells);
+      expect(o.y).toBeGreaterThan(0);
+      expect(o.y).toBeLessThan(doc.canvas.heightCells);
+
+      const natRatio = m!.widthPx / m!.heightPx;
+      const placedRatio = o.widthCells / o.heightCells;
+      const stretch = Math.max(natRatio / placedRatio, placedRatio / natRatio);
+      expect(stretch, `Stretched enhancement prop ${o.id} (${o.assetId})`).toBeLessThanOrEqual(1.05);
+
+      if (
+        m!.castsShadow === false ||
+        o.assetId.includes("props/tactical_fx/") ||
+        o.assetId.includes("props/water_ripples_foam/")
+      ) {
+        expect(o.castsShadow, `Flat overlay ${o.id} (${o.assetId}) must not cast shadow`).toBe(false);
+      }
+    }
+
+    // All newly integrated high-fit Vault suites are actively showcased on the Cathedral map
+    const usedIds = new Set<string>([doc.canvas.baseTerrainAssetId]);
+    for (const l of doc.layers) {
+      for (const s of l.terrainStrokes ?? []) usedIds.add(s.assetId);
+      for (const p of l.paths ?? []) usedIds.add(p.assetId);
+      for (const w of l.walls ?? []) usedIds.add(w.assetId);
+      for (const po of l.portals ?? []) usedIds.add(po.assetId);
+      for (const r of l.roofs ?? []) usedIds.add(r.assetId);
+      for (const o of l.objects ?? []) usedIds.add(o.assetId);
+      for (const wa of l.waterRegions ?? []) {
+        if (wa.textureAssetId) usedIds.add(wa.textureAssetId);
+      }
+    }
+    expect(usedIds.size).toBeGreaterThanOrEqual(1040);
+
+    const requiredSuites = [
+      "modular-suite/props/gothic_castle/",
+      "modular-suite/props/sovereign_college/",
+      "modular-suite/props/astral_planar/",
+      "modular-suite/props/clockwork_alchemy/",
+      "modular-suite/props/underdark_realms/",
+      "modular-suite/props/lairs_ruins/",
+      "modular-suite/props/dwarven_hold/",
+      "modular-suite/props/siege_warfare/",
+      "modular-suite/props/tavern_guild/",
+      "modular-suite/props/tactical_fx/",
+      "modular-suite/props/water_ripples_foam/",
+      "modular-suite/props/feywild_glade/",
+      "modular-suite/colorable/ttrpg_gaps/",
+      "modular-suite/colorable/ttrpg_wave2/",
+    ];
+    for (const prefix of requiredSuites) {
+      expect(
+        [...usedIds].some((id) => id.startsWith(prefix)),
+        `Expected Cathedral map to showcase suite ${prefix}`,
+      ).toBe(true);
+    }
+
+    // Flat sewer puddles, moss patches, floating flotsam rafts, and recessed shaft ladders never cast 3D shadows
+    const flatNoShadow = new Set([
+      "modular-suite/props/sewers_alleys/sew_mossy_puddle.png",
+      "modular-suite/props/sewers_alleys/sew_oil_slick_puddle.png",
+      "modular-suite/props/subterranean_caves/sub_cave_moss_lichen_patch.png",
+      "modular-suite/props/municipal_sewers/sew_floating_flotsam_debris_raft.png",
+      "modular-suite/props/subterranean_caves/sub_iron_shaft_ladder_down.png",
+    ]);
+    const rigidPolished = new Set([
+      "modular-suite/props/sewers_alleys/sew_scaffold_planks.png",
+      "modular-suite/props/sewers_alleys/sew_wooden_handbarrow.png",
+      "core-fantasy/hero/hero_supply_handcart.png",
+      "modular-suite/props/tavern_clutter/tav_straw_broom.png",
+      "modular-suite/props/music_theater_tea/mus_violin_bow.png",
+      "modular-suite/props/post_office/po_mail_pigeonholes.png",
+      "modular-suite/props/funeral/fun_mossy_tombstone.png",
+      "modular-suite/props/ice_cream_train/ic_parlor_bistro_sundae_table.png",
+      "modular-suite/props/bakery/bak_jam_honey_jars.png",
+    ]);
+    for (const l of doc.layers) {
+      for (const o of l.objects ?? []) {
+        if (flatNoShadow.has(o.assetId)) {
+          expect(o.castsShadow, `Flat asset ${o.id} (${o.assetId}) should have castsShadow=false`).toBe(false);
+        }
+        if (rigidPolished.has(o.assetId)) {
+          const m = manifestById.get(o.assetId)!;
+          const nat = m.widthPx / m.heightPx;
+          const pl = o.widthCells / o.heightCells;
+          const stretch = Math.max(nat / pl, pl / nat);
+          expect(stretch, `Rigid prop ${o.id} (${o.assetId}) should remain unstretched`).toBeLessThanOrEqual(1.05);
+        }
+      }
+    }
   });
 });

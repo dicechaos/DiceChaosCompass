@@ -626,6 +626,386 @@ export const BUILTIN_OBJECT_TEMPLATES: ObjectTemplate[] = [
       item("modular-suite/props/ice_cream_train/ic_wooden_toy_train_oval.png", 0.55, 1.15, 0.74, 1.00, { z: 14 }),
     ],
   },
+  {
+    id: "tpl-harvest-gourd-basket",
+    name: "Modular Heirloom Gourd Basket",
+    category: "interiors",
+    description:
+      "Editable braided wicker basket filled with 6 independently selectable heirloom gourds, carnival squash, pumpkins & autumn maple leaves.",
+    accentHex: "#D97706",
+    isBuiltIn: true,
+    createdAt: BUILTIN_TIMESTAMP,
+    items: [
+      item("modular-suite/props/harvest_nightmare/hn_bare_wicker_harvest_basket.png", 0, 0, 1.35, 1.35, { z: 14 }),
+      item("modular-suite/props/harvest_nightmare/hn_part_autumn_leaf_trio.png", 0.0, 0.02, 0.85, 0.80, { shadow: false, z: 15 }),
+      item("modular-suite/props/harvest_nightmare/hn_part_gourd_warty_green.png", -0.02, -0.32, 0.46, 0.46, { rot: 0.2, z: 16 }),
+      item("modular-suite/props/harvest_nightmare/hn_part_gourd_striped_round.png", -0.34, -0.02, 0.44, 0.44, { rot: -0.35, z: 16 }),
+      item("modular-suite/props/harvest_nightmare/hn_part_gourd_striped_cushaw.png", 0.30, -0.05, 0.44, 0.50, { rot: 1.15, z: 16 }),
+      item("modular-suite/props/harvest_nightmare/hn_part_gourd_golden_pear.png", 0.0, 0.04, 0.38, 0.44, { rot: 0.15, z: 17 }),
+      item("modular-suite/props/harvest_nightmare/hn_part_pumpkin_ghost_white.png", -0.22, 0.28, 0.44, 0.43, { rot: -0.5, z: 17 }),
+      item("modular-suite/props/harvest_nightmare/hn_part_pumpkin_mini_orange.png", 0.24, 0.28, 0.42, 0.42, { rot: 0.4, z: 17 }),
+    ],
+  },
+  {
+    id: "tpl-harvest-cider-cart",
+    name: "Modular Harvest Cider & Pumpkin Cart",
+    category: "camp_wilds",
+    description:
+      "Bare empty two-wheeled timber harvest cart loaded with separate cider keg, tied wheat sheaf, ruby apples, warty gourd & glowing jack-o'-lantern.",
+    accentHex: "#EA580C",
+    isBuiltIn: true,
+    createdAt: BUILTIN_TIMESTAMP,
+    items: [
+      item("modular-suite/props/harvest_nightmare/hn_bare_timber_harvest_cart.png", 0, 0, 2.18, 2.50, { z: 14 }),
+      item("modular-suite/props/harvest_nightmare/hn_part_cider_keg_small.png", -0.02, 0.48, 0.82, 0.65, { rot: 0.12, z: 16 }),
+      item("modular-suite/props/harvest_nightmare/hn_part_wheat_sheaf_tied.png", -0.18, -0.10, 0.94, 0.56, { rot: 1.48, z: 16 }),
+      item("modular-suite/props/harvest_nightmare/hn_part_ruby_apples_pile.png", 0.32, 0.02, 0.68, 0.68, { rot: -0.3, z: 16 }),
+      item("modular-suite/props/harvest_nightmare/hn_part_jackolantern_grin_a.png", 0.26, -0.44, 0.56, 0.56, { rot: 0.35, z: 17 }),
+      item("modular-suite/props/harvest_nightmare/hn_part_pumpkin_mini_orange.png", -0.32, 0.36, 0.46, 0.46, { rot: -0.2, z: 17 }),
+      item("modular-suite/props/harvest_nightmare/hn_part_gourd_warty_green.png", -0.26, -0.48, 0.48, 0.48, { rot: 0.5, z: 17 }),
+    ],
+  },
+  {
+    id: "tpl-gargoyle-crow-perch",
+    name: "Modular Gothic Gargoyle & Crows",
+    category: "camp_wilds",
+    description:
+      "Bare carved gothic stone plinth, empty-clawed crouched gargoyle, lit jack-o'-lantern & two standalone black crows (perched and wing-spread).",
+    accentHex: "#A855F7",
+    isBuiltIn: true,
+    createdAt: BUILTIN_TIMESTAMP,
+    items: [
+      item("modular-suite/props/harvest_nightmare/hn_bare_gothic_stone_plinth.png", 0, 0, 1.42, 1.42, { z: 14 }),
+      item("modular-suite/props/harvest_nightmare/hn_part_gothic_gargoyle_bare.png", 0, 0.06, 1.04, 1.15, { z: 16 }),
+      item("modular-suite/props/harvest_nightmare/hn_part_jackolantern_wide_c.png", 0, -0.34, 0.44, 0.44, { rot: -0.12, z: 18 }),
+      item("modular-suite/props/harvest_nightmare/hn_part_black_crow_perched.png", -0.62, 0.14, 0.24, 0.66, { rot: 0.18, z: 18 }),
+      item("modular-suite/props/harvest_nightmare/hn_part_black_crow_wings.png", 0.62, -0.10, 0.78, 0.49, { rot: -0.32, z: 19 }),
+    ],
+  },
+  {
+    id: "tpl-feast-carving-trolley",
+    name: "Modular Victorian Carving Trolley",
+    category: "interiors",
+    description:
+      "Bare brass-and-mahogany serving trolley outfitted with loose silver gravy boat, cranberry relish bowl, bare oak chopping board, chef carving knife & fork/napkin.",
+    accentHex: "#E11D48",
+    isBuiltIn: true,
+    createdAt: BUILTIN_TIMESTAMP,
+    items: [
+      item("modular-suite/props/harvest_nightmare/hn_bare_victorian_serving_trolley.png", 0, 0, 1.95, 1.24, { z: 14 }),
+      item("modular-suite/props/harvest_nightmare/hn_part_silver_gravy_boat.png", -0.46, -0.22, 0.66, 0.31, { rot: -0.18, z: 17 }),
+      item("modular-suite/props/harvest_nightmare/hn_part_cranberry_sauce_bowl.png", -0.46, 0.24, 0.48, 0.48, { rot: 0.25, z: 17 }),
+      item("modular-suite/props/kitchen/kit_bare_chopping_board.png", 0.14, 0.02, 0.50, 0.78, { rot: 0.08, z: 16 }),
+      item("modular-suite/props/kitchen/kit_part_chef_carving_knife.png", 0.12, -0.12, 0.68, 0.12, { rot: -0.62, shadow: false, z: 18 }),
+      item("modular-suite/props/harvest_nightmare/hn_part_carving_fork_napkin.png", 0.58, 0.04, 0.42, 0.56, { rot: 0.06, shadow: false, z: 17 }),
+    ],
+  },
+  // ── 500-Asset TTRPG Vault Expansion Curated Prefab Templates (8 New Sets) ──
+  {
+    id: "tpl-underdark-myconid-camp",
+    name: "Underdark Myconid Camp",
+    category: "camp_wilds",
+    description:
+      "Bioluminescent spore pool, stitched myconid fungal hut, giant cyan mushroom canopy, mycelium spore nests, lantern shrine & crystal clusters.",
+    accentHex: "#2DD4BF",
+    isBuiltIn: true,
+    createdAt: BUILTIN_TIMESTAMP,
+    items: [
+      item("modular-suite/props/underdark_realms/ud_glowing_spore_pool.png", 0, 0, 2.2, 2.2, { shadow: false, z: 12 }),
+      item("modular-suite/props/underdark_realms/ud_myconid_hut_dome.png", -2.1, -1.1, 2.5, 2.5, { rot: 0.2, z: 16 }),
+      item("modular-suite/props/underdark_realms/ud_giant_cyan_mushroom_cap.png", 2.0, -1.25, 2.1, 2.1, { rot: -0.35, z: 16 }),
+      item("modular-suite/props/underdark_realms/ud_myconid_spore_nest.png", -1.45, 1.45, 1.55, 1.55, { rot: 0.5, z: 14 }),
+      item("modular-suite/props/underdark_realms/ud_purple_mushroom_cluster.png", 1.8, 1.25, 1.55, 1.4, { rot: -0.2, z: 15 }),
+      item("modular-suite/props/underdark_realms/ud_fungal_lantern_shrine.png", 0.25, -1.85, 1.1, 1.25, { z: 15 }),
+      item("modular-suite/props/underdark_realms/ud_amethyst_crystal_cluster.png", 2.65, 0.1, 1.45, 1.45, { rot: 0.45, z: 15 }),
+    ],
+  },
+  {
+    id: "tpl-siege-catapult-battery",
+    name: "Siege Catapult Battery",
+    category: "camp_wilds",
+    description:
+      "Wheeled mangonel catapult & heavy ballista behind sandbag gabion barricades with boulder pallet, bolt rack, tripod fire brazier & crimson war pavilion.",
+    accentHex: "#DC2626",
+    isBuiltIn: true,
+    createdAt: BUILTIN_TIMESTAMP,
+    items: [
+      item("modular-suite/props/siege_warfare/sg_wheeled_stone_catapult.png", -0.85, 0.15, 2.6, 2.6, { z: 15 }),
+      item("modular-suite/props/siege_warfare/sg_heavy_wheeled_ballista.png", 1.85, 0.05, 2.2, 2.2, { rot: -0.15, z: 15 }),
+      item("modular-suite/props/siege_warfare/sg_sandbag_gabion_barricade.png", -0.9, -2.15, 2.35, 2.1, { rot: -1.57, z: 14 }),
+      item("modular-suite/props/siege_warfare/sg_spiked_chevaux_de_frise.png", 1.9, -2.1, 2.3, 1.5, { z: 14 }),
+      item("modular-suite/props/siege_warfare/sg_catapult_boulder_pallet.png", -2.55, 0.85, 1.65, 1.65, { rot: 0.1, z: 14 }),
+      item("modular-suite/props/siege_warfare/sg_ballista_bolt_ammo_rack.png", 3.15, 1.05, 1.5, 1.4, { rot: 0.3, z: 14 }),
+      item("modular-suite/props/siege_warfare/sg_iron_camp_signal_brazier.png", 0.5, 1.9, 1.25, 1.25, { z: 16 }),
+    ],
+  },
+  {
+    id: "tpl-astral-rift-sanctum",
+    name: "Astral Rift Sanctum",
+    category: "magipunk",
+    description:
+      "Swirling astral rift portal ringed by a gilded pentagram dais, brass celestial orrery, observatory telescope, prismatic focus & twin silver-fire braziers.",
+    accentHex: "#6366F1",
+    isBuiltIn: true,
+    createdAt: BUILTIN_TIMESTAMP,
+    items: [
+      item("modular-suite/props/astral_planar/as_pentagram_summoning_dais.png", 0, 0, 2.8, 2.8, { shadow: false, z: 12 }),
+      item("modular-suite/props/astral_planar/as_swirling_planar_portal.png", 0, 0, 1.95, 1.95, { shadow: false, z: 13 }),
+      item("modular-suite/props/astral_planar/as_brass_celestial_orrery.png", -2.25, -1.2, 1.85, 1.85, { z: 16 }),
+      item("modular-suite/props/astral_planar/as_brass_observatory_telescope.png", 2.25, -1.25, 1.8, 1.8, { rot: 0.4, z: 16 }),
+      item("modular-suite/props/astral_planar/as_star_chart_navigation_table.png", 0, 2.35, 2.1, 1.45, { z: 15 }),
+      item("modular-suite/props/astral_planar/as_silver_void_flame_brazier.png", -1.95, 1.55, 1.2, 1.2, { z: 16 }),
+      item("modular-suite/props/astral_planar/as_silver_void_flame_brazier.png", 1.95, 1.55, 1.2, 1.2, { z: 16 }),
+    ],
+  },
+  {
+    id: "tpl-dragon-treasure-hoard",
+    name: "Dragon Treasure Hoard",
+    category: "interiors",
+    description:
+      "Colossal dragon gold & gem hoard surrounded by scattered chalices, crimson dragon egg nest, open gilded chest, fossilized skull & dragonfire scorch.",
+    accentHex: "#EAB308",
+    isBuiltIn: true,
+    createdAt: BUILTIN_TIMESTAMP,
+    items: [
+      item("modular-suite/props/lairs_ruins/lr_dragonfire_scorch_mark.png", 1.7, 1.35, 2.5, 2.3, { shadow: false, z: 11 }),
+      item("modular-suite/props/lairs_ruins/lr_colossal_dragon_gold_hoard.png", 0, 0, 3.3, 3.0, { z: 14 }),
+      item("modular-suite/props/lairs_ruins/lr_scattered_treasure_chalices.png", -2.2, 1.1, 2.2, 1.9, { rot: 0.35, shadow: false, z: 13 }),
+      item("modular-suite/props/lairs_ruins/lr_crimson_dragon_egg_nest.png", 2.05, -1.15, 2.0, 2.0, { rot: -0.25, z: 15 }),
+      item("modular-suite/props/lairs_ruins/lr_open_gilded_treasure_chest.png", -1.85, -1.35, 1.45, 1.45, { rot: 0.45, z: 15 }),
+      item("modular-suite/props/lairs_ruins/lr_fossilized_dragon_skull.png", 0.3, 2.35, 2.2, 2.2, { rot: -0.5, z: 15 }),
+      item("modular-suite/props/lairs_ruins/lr_jeweled_reliquary_dais.png", 0.05, -2.15, 1.6, 1.6, { z: 15 }),
+    ],
+  },
+  {
+    id: "tpl-hag-bog-shrine",
+    name: "Hag's Bog Cauldron Shrine",
+    category: "water_ships",
+    description:
+      "Bubbling green hag cauldron, skull fetish totem, willow lantern post, hanging herbs & potions rack, mossy hollow log & sunken toad idol.",
+    accentHex: "#84CC16",
+    isBuiltIn: true,
+    createdAt: BUILTIN_TIMESTAMP,
+    items: [
+      item("modular-suite/props/swamp_bog/sw_bubbling_quicksand_bog.png", 1.75, 1.45, 2.2, 2.2, { shadow: false, z: 11 }),
+      item("modular-suite/props/swamp_bog/sw_bubbling_hag_cauldron.png", 0, 0, 1.75, 1.75, { z: 15 }),
+      item("modular-suite/props/swamp_bog/sw_bone_skull_fetish_totem.png", 0, -1.75, 1.65, 1.65, { z: 16 }),
+      item("modular-suite/props/swamp_bog/sw_witch_herb_drying_rack.png", -1.85, -0.75, 1.85, 1.3, { rot: -0.35, z: 15 }),
+      item("modular-suite/props/swamp_bog/sw_wisp_jar_lantern_post.png", 1.75, -0.95, 1.4, 1.5, { z: 16 }),
+      item("modular-suite/props/swamp_bog/sw_mossy_hollow_cypress_log.png", -1.7, 1.45, 2.3, 1.8, { rot: 0.2, z: 14 }),
+      item("modular-suite/props/swamp_bog/sw_blooming_waterlily_cattails.png", 0.45, 2.05, 1.6, 1.6, { shadow: false, z: 12 }),
+    ],
+  },
+  {
+    id: "tpl-dwarven-runic-foundry",
+    name: "Dwarven Runic Foundry",
+    category: "interiors",
+    description:
+      "Molten crucible vat, gilded runic forging anvil, twin forge bellows, angular coal hearth, stacked gold ingots, weapon rack & runic stone pillars.",
+    accentHex: "#D97706",
+    isBuiltIn: true,
+    createdAt: BUILTIN_TIMESTAMP,
+    items: [
+      item("modular-suite/props/dwarven_hold/dw_glowing_mithril_rune_pad.png", 0, 0, 2.1, 2.1, { shadow: false, z: 12 }),
+      item("modular-suite/props/dwarven_hold/dw_runic_forging_anvil.png", 0, 0, 1.55, 1.55, { z: 15 }),
+      item("modular-suite/props/dwarven_hold/dw_molten_crucible_vat.png", -2.15, -0.35, 2.05, 2.05, { z: 15 }),
+      item("modular-suite/props/dwarven_hold/dw_leather_forge_bellows.png", -2.05, 1.6, 1.6, 1.45, { rot: -0.65, z: 14 }),
+      item("modular-suite/props/dwarven_hold/dw_angular_coal_forge_hearth.png", 2.1, -0.3, 1.65, 1.65, { z: 15 }),
+      item("modular-suite/props/dwarven_hold/dw_stacked_gold_ingot_pallet.png", 2.0, 1.55, 1.55, 1.55, { z: 14 }),
+      item("modular-suite/props/dwarven_hold/dw_battleaxe_hammer_rack.png", 0, -2.05, 1.9, 1.6, { z: 15 }),
+    ],
+  },
+  {
+    id: "tpl-volcanic-obsidian-altar",
+    name: "Volcanic Obsidian Altar",
+    category: "interiors",
+    description:
+      "Glowing infernal runic altar slab flanked by twin spiked hellfire braziers, spiked obsidian throne, bubbling magma pit, basalt pillars & charred skulls.",
+    accentHex: "#EA580C",
+    isBuiltIn: true,
+    createdAt: BUILTIN_TIMESTAMP,
+    items: [
+      item("modular-suite/props/volcanic_infernal/vl_infernal_rune_altar_slab.png", 0, 0.35, 2.2, 1.55, { z: 15 }),
+      item("modular-suite/props/volcanic_infernal/vl_spiked_obsidian_throne.png", 0, -1.7, 1.75, 1.75, { z: 16 }),
+      item("modular-suite/props/volcanic_infernal/vl_spiked_hellfire_brazier.png", -2.15, -0.65, 1.55, 1.55, { z: 16 }),
+      item("modular-suite/props/volcanic_infernal/vl_spiked_hellfire_brazier.png", 2.15, -0.65, 1.55, 1.55, { z: 16 }),
+      item("modular-suite/props/volcanic_infernal/vl_hexagonal_basalt_columns.png", -2.55, 1.45, 1.75, 1.75, { z: 15 }),
+      item("modular-suite/props/volcanic_infernal/vl_charred_skull_cairn.png", 2.45, 1.55, 1.6, 1.6, { z: 14 }),
+      item("modular-suite/props/volcanic_infernal/vl_bubbling_magma_caldera_pit.png", 0, 2.3, 2.1, 2.1, { shadow: false, z: 12 }),
+    ],
+  },
+  {
+    id: "tpl-gothic-vampire-crypt",
+    name: "Gothic Vampire Crypt",
+    category: "interiors",
+    description:
+      "Open crimson-lined vampire coffin atop a cracked heraldic slab, flanked by twin perched gargoyles, gilded 7-branch candelabras, blood font & skull ossuary.",
+    accentHex: "#9F1239",
+    isBuiltIn: true,
+    createdAt: BUILTIN_TIMESTAMP,
+    items: [
+      item("modular-suite/props/gothic_castle/gt_cracked_heraldic_floor_slab.png", 0, 0, 2.2, 2.8, { shadow: false, z: 12 }),
+      item("modular-suite/props/gothic_castle/gt_open_velvet_vampire_coffin.png", 0, 0, 1.95, 2.2, { z: 15 }),
+      item("modular-suite/props/gothic_castle/gt_winged_stone_gargoyle.png", -2.05, -1.3, 1.65, 1.55, { rot: 0.3, z: 16 }),
+      item("modular-suite/props/gothic_castle/gt_winged_stone_gargoyle.png", 2.05, -1.3, 1.65, 1.55, { rot: -0.3, flipX: true, z: 16 }),
+      item("modular-suite/props/gothic_castle/gt_seven_branch_candelabra.png", -1.9, 1.15, 1.35, 1.35, { z: 16 }),
+      item("modular-suite/props/gothic_castle/gt_seven_branch_candelabra.png", 1.9, 1.15, 1.35, 1.35, { z: 16 }),
+      item("modular-suite/props/gothic_castle/gt_gargoyle_blood_font_basin.png", 0, 2.45, 1.85, 1.85, { z: 15 }),
+    ],
+  },
+  // ── Wave 2 500-Asset Expansion Curated Prefab Templates (8 New Sets) ──────
+  {
+    id: "tpl-nordic-mead-hall-feast",
+    name: "Nordic Mead Hall Feast",
+    category: "interiors",
+    description:
+      "Carved oak mead-hall table, central stone hearth firepit, Jarl's bear-fur throne, red knotwork runner, iron-banded mead barrels & Viking shield rack.",
+    accentHex: "#38BDF8",
+    isBuiltIn: true,
+    createdAt: BUILTIN_TIMESTAMP,
+    items: [
+      item("modular-suite/props/arctic_nordic/nr_nordic_knotwork_runner.png", 0, -1.65, 2.4, 1.45, { shadow: false, z: 12 }),
+      item("modular-suite/props/arctic_nordic/nr_longhall_stone_firepit.png", 0, 0.35, 1.75, 2.6, { shadow: false, z: 13 }),
+      item("modular-suite/props/arctic_nordic/nr_carved_oak_feast_table.png", -2.25, 0.35, 1.9, 2.8, { z: 15 }),
+      item("modular-suite/props/arctic_nordic/nr_carved_oak_feast_table.png", 2.25, 0.35, 1.9, 2.8, { flipX: true, z: 15 }),
+      item("modular-suite/props/arctic_nordic/nr_jarl_bearfur_throne.png", 0, -2.05, 1.75, 1.75, { z: 16 }),
+      item("modular-suite/props/arctic_nordic/nr_ironbound_mead_barrels.png", -2.25, -2.0, 1.6, 1.6, { z: 15 }),
+      item("modular-suite/props/arctic_nordic/nr_viking_shield_axe_rack.png", 2.25, -2.0, 1.85, 1.55, { z: 15 }),
+    ],
+  },
+  {
+    id: "tpl-jungle-idol-treasure-trap",
+    name: "Jungle Idol Treasure Trap",
+    category: "camp_wilds",
+    description:
+      "Aztec gilded sun medallion flanked by dart & spike trap slabs, golden monkey idol plinth, jade-fire braziers, emerald offering chest & vine-choked ruin.",
+    accentHex: "#10B981",
+    isBuiltIn: true,
+    createdAt: BUILTIN_TIMESTAMP,
+    items: [
+      item("modular-suite/props/pirate_jungle/jg_aztec_sun_calendar_disc.png", 0, 0, 2.6, 2.6, { shadow: false, z: 12 }),
+      item("modular-suite/props/pirate_jungle/jg_golden_monkey_idol_plinth.png", 0, 0, 1.55, 1.55, { z: 16 }),
+      item("modular-suite/props/pirate_jungle/jg_temple_dart_spike_trap.png", 0, 2.35, 2.1, 2.1, { shadow: false, z: 12 }),
+      item("modular-suite/props/pirate_jungle/jg_jade_fire_temple_brazier.png", -2.15, -1.55, 1.55, 1.55, { z: 15 }),
+      item("modular-suite/props/pirate_jungle/jg_jade_fire_temple_brazier.png", 2.15, -1.55, 1.55, 1.55, { z: 15 }),
+      item("modular-suite/props/pirate_jungle/jg_emerald_offering_chest.png", -2.2, 1.35, 1.6, 1.5, { rot: 0.35, z: 15 }),
+      item("modular-suite/props/pirate_jungle/jg_monstera_hibiscus_clump.png", 2.35, 1.4, 1.9, 1.9, { shadow: false, z: 14 }),
+    ],
+  },
+  {
+    id: "tpl-zen-koi-garden-courtyard",
+    name: "Zen Koi Garden Courtyard",
+    category: "camp_wilds",
+    description:
+      "Raked zen gravel bonsai island, red-lacquer garden bridge, blooming cherry-blossom canopy, mossy toro lantern, bamboo tsukubai basin & fallen petals.",
+    accentHex: "#F43F5E",
+    isBuiltIn: true,
+    createdAt: BUILTIN_TIMESTAMP,
+    items: [
+      item("modular-suite/props/eastern_monastery/ea_zen_raked_gravel_island.png", -1.45, -0.35, 2.7, 2.7, { shadow: false, z: 12 }),
+      item("modular-suite/props/eastern_monastery/ea_sakura_petal_leaf_scatter.png", 1.35, 1.25, 2.2, 2.2, { shadow: false, z: 12 }),
+      item("modular-suite/props/eastern_monastery/ea_red_koi_garden_bridge.png", 1.45, -0.85, 1.85, 2.75, { rot: 0.25, z: 15 }),
+      item("modular-suite/props/eastern_monastery/ea_mossy_toro_stone_lantern.png", -2.35, 1.6, 1.25, 1.25, { z: 16 }),
+      item("modular-suite/props/eastern_monastery/ea_bamboo_tsukubai_basin.png", -0.65, 1.75, 1.5, 1.5, { z: 15 }),
+      item("modular-suite/props/eastern_monastery/ea_blooming_sakura_canopy.png", 2.45, 1.65, 2.9, 2.9, { z: 18 }),
+      item("modular-suite/props/eastern_monastery/ea_lacquer_tea_table_cushions.png", -1.65, -2.55, 2.0, 2.0, { z: 15 }),
+    ],
+  },
+  {
+    id: "tpl-feywild-moonwell-glade",
+    name: "Feywild Moonwell Glade",
+    category: "camp_wilds",
+    description:
+      "Ivory crescent moonwell pool ringed by a crimson fairy-ring, enchanted stump tea-party table, braided vine bridge, ivory elven harp & pastel crystals.",
+    accentHex: "#C084FC",
+    isBuiltIn: true,
+    createdAt: BUILTIN_TIMESTAMP,
+    items: [
+      item("modular-suite/props/feywild_glade/fy_crimson_fairy_ring.png", 0, 0, 3.0, 3.0, { shadow: false, z: 12 }),
+      item("modular-suite/props/feywild_glade/fy_silver_crescent_moonwell.png", 0, 0, 2.2, 2.2, { shadow: false, z: 13 }),
+      item("modular-suite/props/feywild_glade/fy_stump_tea_party_table.png", -2.35, 0.9, 1.9, 1.9, { z: 15 }),
+      item("modular-suite/props/feywild_glade/fy_ivory_elven_harp_pedestal.png", 2.3, -0.75, 1.65, 1.65, { z: 16 }),
+      item("modular-suite/props/feywild_glade/fy_rose_quartz_crystal_spires.png", -2.15, -1.65, 1.65, 1.65, { z: 15 }),
+      item("modular-suite/props/feywild_glade/fy_luminescent_lotus_lilypads.png", 2.1, 1.55, 2.0, 2.0, { shadow: false, z: 13 }),
+      item("modular-suite/props/feywild_glade/fy_gilded_oak_acorn_medallion.png", 0, -2.5, 1.95, 1.95, { shadow: false, z: 12 }),
+    ],
+  },
+  {
+    id: "tpl-tavern-taproom-quest-board",
+    name: "Tavern Taproom & Quest Board",
+    category: "interiors",
+    description:
+      "L-shaped oak ale bar with brass taps, felt dice gambling table, spit-roast stone hearth, bard lute stage, quest bounty board & wagon-wheel chandelier.",
+    accentHex: "#F59E0B",
+    isBuiltIn: true,
+    createdAt: BUILTIN_TIMESTAMP,
+    items: [
+      item("modular-suite/props/tavern_guild/tv_curved_oak_ale_bar.png", -1.9, -1.45, 2.7, 2.7, { z: 15 }),
+      item("modular-suite/props/tavern_guild/tv_spit_roast_stone_hearth.png", 1.8, -2.05, 2.4, 2.0, { z: 15 }),
+      item("modular-suite/props/tavern_guild/tv_felt_dice_gambling_table.png", -1.35, 1.75, 2.1, 2.1, { z: 15 }),
+      item("modular-suite/props/tavern_guild/tv_bard_lute_harp_stage.png", 2.0, 1.45, 2.4, 2.2, { z: 14 }),
+      item("modular-suite/props/tavern_guild/tv_guild_quest_noticeboard.png", 0.2, -2.65, 1.65, 1.15, { z: 16 }),
+      item("modular-suite/props/tavern_guild/tv_wagon_wheel_chandelier.png", 0.15, 0.1, 2.0, 2.0, { z: 19 }),
+      item("modular-suite/props/tavern_guild/tv_smashed_stool_spilled_ale.png", 0.2, 2.45, 1.6, 1.6, { shadow: false, z: 13 }),
+    ],
+  },
+  {
+    id: "tpl-pharaoh-sarcophagus-chamber",
+    name: "Pharaoh Sarcophagus Chamber",
+    category: "interiors",
+    description:
+      "Open gilded pharaoh mummy sarcophagus flanked by black-basalt jackal guardians, four golden canopic jars, sunburst braziers, scarab floor trap & urns.",
+    accentHex: "#EAB308",
+    isBuiltIn: true,
+    createdAt: BUILTIN_TIMESTAMP,
+    items: [
+      item("modular-suite/props/desert_tomb/ds_scarab_floor_pressure_trap.png", 0, 2.15, 1.95, 1.95, { shadow: false, z: 12 }),
+      item("modular-suite/props/desert_tomb/ds_open_mummy_sarcophagus.png", 0, -0.35, 2.1, 2.3, { z: 15 }),
+      item("modular-suite/props/desert_tomb/ds_basalt_jackal_statues.png", 0, -2.4, 2.2, 1.85, { z: 16 }),
+      item("modular-suite/props/desert_tomb/ds_canopic_jar_burial_altar.png", -2.25, -0.35, 1.85, 1.45, { rot: 1.57, z: 15 }),
+      item("modular-suite/props/desert_tomb/ds_scales_of_judgment_altar.png", 2.25, -0.35, 1.85, 1.35, { rot: -1.57, z: 15 }),
+      item("modular-suite/props/desert_tomb/ds_sunburst_bronze_brazier.png", -2.1, 1.85, 1.55, 1.55, { z: 16 }),
+      item("modular-suite/props/desert_tomb/ds_sunburst_bronze_brazier.png", 2.1, 1.85, 1.55, 1.55, { z: 16 }),
+    ],
+  },
+  {
+    id: "tpl-clockwork-aether-laboratory",
+    name: "Clockwork Aether Laboratory",
+    category: "magipunk",
+    description:
+      "Brass automaton assembly table surrounded by recessed clockwork gear pit, twin copper tesla coils, glowing teal specimen vats, alembic bench & blueprints.",
+    accentHex: "#06B6D4",
+    isBuiltIn: true,
+    createdAt: BUILTIN_TIMESTAMP,
+    items: [
+      item("modular-suite/props/clockwork_alchemy/ck_recessed_brass_gear_pit.png", 0, 0, 2.5, 2.5, { shadow: false, z: 12 }),
+      item("modular-suite/props/clockwork_alchemy/ck_automaton_assembly_table.png", 0, 0, 1.65, 2.25, { z: 15 }),
+      item("modular-suite/props/clockwork_alchemy/ck_quad_alchemical_vats.png", -2.35, -1.2, 2.1, 2.1, { z: 15 }),
+      item("modular-suite/props/clockwork_alchemy/ck_twin_tesla_coil_bank.png", 2.35, -1.25, 2.0, 1.4, { z: 15 }),
+      item("modular-suite/props/clockwork_alchemy/ck_alchemist_alembic_bench.png", -2.15, 1.65, 2.1, 1.6, { z: 15 }),
+      item("modular-suite/props/clockwork_alchemy/ck_inventor_blueprint_desk.png", 2.15, 1.65, 2.1, 1.5, { z: 15 }),
+      item("modular-suite/props/clockwork_alchemy/ck_cyan_aether_cell_rack.png", 0, -2.25, 1.9, 1.25, { z: 15 }),
+    ],
+  },
+  {
+    id: "tpl-arcane-battlefield-aftermath",
+    name: "Arcane Battlefield Aftermath",
+    category: "camp_wilds",
+    description:
+      "Smoking meteor impact crater, charred fireball scorch ring, overturned handcart cover, flaming oil patch, scattered arrows & battle blood splatters.",
+    accentHex: "#EF4444",
+    isBuiltIn: true,
+    createdAt: BUILTIN_TIMESTAMP,
+    items: [
+      item("modular-suite/props/tactical_fx/fx_meteor_impact_crater.png", 0, 0, 2.8, 2.8, { shadow: false, z: 12 }),
+      item("modular-suite/props/tactical_fx/fx_fireball_scorch_ring.png", -2.05, 1.35, 2.5, 2.5, { shadow: false, z: 13 }),
+      item("modular-suite/props/tactical_fx/fx_overturned_cart_cover.png", 2.25, -1.2, 2.6, 2.1, { rot: 0.3, z: 15 }),
+      item("modular-suite/props/tactical_fx/fx_flaming_oil_flask_fire.png", -1.9, -1.55, 2.1, 2.1, { shadow: false, z: 14 }),
+      item("modular-suite/props/tactical_fx/fx_broken_arrows_spears.png", 1.9, 1.5, 2.0, 2.0, { shadow: false, z: 13 }),
+      item("modular-suite/props/tactical_fx/fx_crimson_blood_splatter.png", 0.35, 2.1, 1.75, 1.75, { shadow: false, z: 12 }),
+      item("modular-suite/props/tactical_fx/fx_curling_smoke_fog_cloud.png", -0.65, -2.15, 2.4, 2.2, { opacity: 0.85, shadow: false, z: 18 }),
+    ],
+  },
 ];
 
 /**
@@ -674,6 +1054,7 @@ export function buildTemplateFromObjects(
       opacity: o.opacity,
       castsShadow: o.castsShadow,
       recolor: { ...DEFAULT_RECOLOR, ...(o.recolor ?? {}) },
+      ...(o.morph ? { morph: { ...o.morph } } : {}),
       zOrder: o.zOrder,
     })),
   };
@@ -690,13 +1071,18 @@ export function expandTemplateAtPoint(
   rotationRad = 0,
   scale = 1,
   idPrefix = `tpl-${Date.now()}`,
+  flipX = false,
+  flipY = false,
 ): ObjectStamp[] {
   const cos = Math.cos(rotationRad);
   const sin = Math.sin(rotationRad);
   const safeScale = Math.max(0.25, Math.min(4, scale));
+  const mx = flipX ? -1 : 1;
+  const my = flipY ? -1 : 1;
+  const mirrorParity = flipX !== flipY ? -1 : 1;
   return template.items.map((it, idx) => {
-    const sx = it.dx * safeScale;
-    const sy = it.dy * safeScale;
+    const sx = it.dx * mx * safeScale;
+    const sy = it.dy * my * safeScale;
     const rx = sx * cos - sy * sin;
     const ry = sx * sin + sy * cos;
     return {
@@ -706,13 +1092,14 @@ export function expandTemplateAtPoint(
       y: y + ry,
       widthCells: it.widthCells * safeScale,
       heightCells: it.heightCells * safeScale,
-      rotationRad: (it.rotationRad ?? 0) + rotationRad,
-      flipX: Boolean(it.flipX),
-      flipY: Boolean(it.flipY),
+      rotationRad: (it.rotationRad ?? 0) * mirrorParity + rotationRad,
+      flipX: Boolean(it.flipX) !== flipX,
+      flipY: Boolean(it.flipY) !== flipY,
       opacity: it.opacity ?? 1,
       castsShadow: it.castsShadow ?? true,
       locked: false,
       recolor: { ...DEFAULT_RECOLOR, ...(it.recolor ?? {}) },
+      ...(it.morph ? { morph: { ...it.morph } } : {}),
       zOrder: it.zOrder ?? 14 + idx,
     };
   });

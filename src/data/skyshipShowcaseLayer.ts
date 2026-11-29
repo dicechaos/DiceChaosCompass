@@ -799,6 +799,12 @@ export function createSkyshipLayers(): MapLayer[] {
     mkSkyProp("s2-repair-patch", "modular-suite/props/ship_ornaments_damage/ship_plank_repair_patch.png", 15.1, 20.9, 1.25, 1.18, { rot: 0.14, shadow: false, z: 36 }),
     mkSkyProp("s2-blast-crater", "modular-suite/props/ship_ornaments_damage/ship_cannon_blast_crater.png", 22.05, 19.1, 1.15, 1.25, { rot: -0.3, shadow: false, z: 36 }),
     mkSkyProp("s2-oil-slick", "modular-suite/props/ship_ornaments_damage/ship_pitch_oil_slick.png", 15.55, 22.4, 1.15, 0.92, { rot: 0.2, shadow: false, z: 36 }),
+
+    // --- Curated Sky 2 Main Deck Enhancements (clockwork_alchemy, astral_planar) ---
+    mkSkyProp("s1-enh-starchart", "modular-suite/props/astral_planar/as_star_chart_navigation_table.png", 37.65, 3.85, 1.16, 0.8, { rot: 0.14, z: 40 }),
+    mkSkyProp("s1-enh-manifold", "modular-suite/props/clockwork_alchemy/ck_brass_steam_valve_manifold.png", 27.65, 4.72, 0.86, 0.76, { z: 41 }),
+    mkSkyProp("s1-enh-bollard", "modular-suite/props/clockwork_alchemy/ck_airship_mooring_bollard.png", 24.25, 7.05, 0.82, 0.82, { z: 42 }),
+    mkSkyProp("s2-enh-bollard", "modular-suite/props/clockwork_alchemy/ck_airship_mooring_bollard.png", 22.7, 18.85, 0.82, 0.82, { z: 42 }),
   ];
 
   // =========================================================================
@@ -1440,6 +1446,16 @@ export function createSkyshipLayers(): MapLayer[] {
     mkSkyProp("s2h-false-crate", "modular-suite/props/ship_cargo_hold/cargo_smuggler_false_crate.png", 22.2, 20.65, 1.12, 1.06, { rot: -0.18, z: 41 }),
     mkSkyProp("s2h-crystal-cage", "modular-suite/props/ship_cargo_hold/cargo_aether_crystal_cage.png", 20.65, 19.95, 1.25, 1.25, { z: 41 }),
     mkSkyProp("s2h-wine-cradle", "modular-suite/props/ship_cargo_hold/cargo_lashed_wine_cradle.png", 19.35, 21.85, 1.45, 1.12, { z: 40 }),
+
+    // --- Curated Sky 1 Lower Hold Enhancements (clockwork_alchemy, astral_planar, tavern_guild, tactical_fx) ---
+    mkSkyProp("s1h-enh-cellrack", "modular-suite/props/clockwork_alchemy/ck_cyan_aether_cell_rack.png", 29.12, 5.08, 1.04, 0.67, { z: 41 }),
+    mkSkyProp("s1h-enh-enginepod", "modular-suite/props/astral_planar/as_aether_engine_core_pod.png", 32.55, 6.1, 1.02, 1.02, { z: 41 }),
+    mkSkyProp("s1h-enh-automaton", "modular-suite/props/clockwork_alchemy/ck_automaton_assembly_table.png", 26.85, 6.45, 0.78, 1.18, { z: 40 }),
+    mkSkyProp("s1h-enh-soulcrystal", "modular-suite/props/astral_planar/as_brass_bound_soul_crystal.png", 35.35, 6.55, 0.84, 0.85, { z: 41 }),
+    mkSkyProp("s2h-enh-strongbox", "modular-suite/props/tavern_guild/th_chained_guild_strongbox.png", 9.82, 20.02, 0.86, 0.77, { z: 41 }),
+    mkSkyProp("s2h-enh-boiler", "modular-suite/props/clockwork_alchemy/ck_copper_steam_boiler.png", 17.18, 20.05, 1.04, 1.02, { z: 41 }),
+    mkSkyProp("s2h-enh-grease", "modular-suite/props/tactical_fx/fx_magical_grease_slick.png", 16.15, 19.05, 1.12, 1.06, { shadow: false, z: 36, opacity: 0.65 }),
+    mkSkyProp("s2h-enh-maskcrate", "modular-suite/props/tavern_guild/th_smuggler_potion_mask_crate.png", 18.35, 20.12, 0.9, 0.87, { rot: -0.18, z: 41 }),
   ];
 
   const holdLights: LightNode[] = [
@@ -1725,6 +1741,10 @@ export function createSkyshipLayers(): MapLayer[] {
     mkSkyProp("s2u-pirate-sail", "modular-suite/props/ship_masts_sails/ship_pirate_patched_sail.png", 17.35, 20.0, 2.55, 2.95, { rot: Math.PI / 2, z: 47 }),
     mkSkyProp("s2u-crows-nest", "modular-suite/props/ship_masts_sails/ship_crows_nest_basket.png", 16.0, 20.0, 1.72, 1.72, { z: 50 }),
     mkSkyProp("s2u-nest-lantern", "modular-suite/props/ship_crew_galley/ship_brass_storm_lantern.png", 16.25, 19.8, 0.5, 0.55, { shadow: false, z: 51 }),
+
+    // --- Curated Sky 3 Poop-Deck Enhancements (astral_planar, clockwork_alchemy) ---
+    mkSkyProp("s1u-enh-astrolabe", "modular-suite/props/astral_planar/as_brass_astrolabe_turret.png", 39.05, 6.0, 1.04, 1.04, { z: 48 }),
+    mkSkyProp("s1u-enh-tesla", "modular-suite/props/clockwork_alchemy/ck_twin_tesla_coil_bank.png", 37.72, 7.05, 1.12, 0.73, { z: 48 }),
   ];
 
   const upperLights: LightNode[] = [

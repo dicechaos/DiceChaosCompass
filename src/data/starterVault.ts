@@ -1,5 +1,11 @@
 import { resolveBundledAssetUrl } from "@/engine/bundledAssetBase";
-import type { BiomeKit, VaultAsset, VaultSource, WorldAssetGroup } from "@/types/map";
+import type {
+  AssetPlacementProfile,
+  BiomeKit,
+  VaultAsset,
+  VaultSource,
+  WorldAssetGroup,
+} from "@/types/map";
 
 interface RawManifestAsset {
   path: string;
@@ -15,6 +21,7 @@ interface RawManifestAsset {
   worldGroup?: WorldAssetGroup;
   anchorOffsetX?: number;
   anchorOffsetY?: number;
+  placement?: Partial<AssetPlacementProfile>;
 }
 
 interface RawManifest {
@@ -56,6 +63,7 @@ export async function loadStarterVaultData(): Promise<{
     drawMode: item.drawMode,
     dominantHex: item.dominantHex,
     castsShadow: item.castsShadow,
+    placement: item.placement,
     isFavorite:
       item.path.includes("magipunk_funicular") ||
       item.path.includes("magirail_funicular") ||
@@ -98,6 +106,7 @@ export async function loadStarterVaultData(): Promise<{
         drawMode: item.drawMode,
         dominantHex: item.dominantHex,
         castsShadow: item.castsShadow,
+        placement: item.placement,
         isFavorite:
           item.path.includes("hero_tavern_bar") ||
           item.path.includes("hero_oak_tree") ||
@@ -142,6 +151,7 @@ export async function loadStarterVaultData(): Promise<{
         drawMode: item.drawMode,
         dominantHex: item.dominantHex,
         castsShadow: item.castsShadow,
+        placement: item.placement,
         isFavorite:
           item.path.includes("ship_wheel_brass_oak") ||
           item.path.includes("sky_aether_turbine_pod") ||
@@ -274,215 +284,9 @@ export async function loadStarterVaultData(): Promise<{
     // Extra user packs are optional in clean open-source checkouts
   }
 
-  const isCc0BuiltIn = (a: VaultAsset) => a.sourceKind === "dcpack";
-  const cc0ByTags = (tags: string[]) =>
-    assets
-      .filter((a) => isCc0BuiltIn(a) && a.tags.some((t) => tags.includes(t)))
-      .map((a) => a.id);
-
-  const biomeKits: BiomeKit[] = [
-    ...(assets.some((a) => a.sourceId === WORLD_ATLAS_SOURCE_ID)
-      ? [
-          {
-            id: "kit-cc0-world-atlas",
-            name: "World Atlas Cartography (CC0)",
-            accentHex: "#D97706",
-            assetIds: assets
-              .filter((a) => a.sourceId === WORLD_ATLAS_SOURCE_ID && a.category === "symbol")
-              .map((a) => a.id),
-          },
-        ]
-      : []),
-    {
-      id: "kit-cc0-water-scenes",
-      name: "Water, Shorelines & Yachts",
-      accentHex: "#0EA5E9",
-      assetIds: cc0ByTags([
-        "water_suite",
-        "water",
-        "lake",
-        "river",
-        "shore",
-        "ripple",
-        "foam",
-        "lily",
-        "lotus",
-        "reeds",
-        "pier",
-        "dock",
-        "buoy",
-        "fishing",
-        "kayak",
-        "canoe",
-        "raft",
-        "yacht",
-      ]),
-    },
-    {
-      id: "kit-cc0-ships-airships",
-      name: "Ships, Airships & Shipyard",
-      accentHex: "#38BDF8",
-      assetIds: cc0ByTags([
-        "shipbuilding",
-        "ship",
-        "airship",
-        "skyship",
-        "boat",
-        "shipyard",
-        "nautical",
-        "hull",
-        "deck",
-        "rigging",
-      ]),
-    },
-    {
-      id: "kit-cc0-nature",
-      name: "Trees, Bushes & Nature",
-      accentHex: "#34D399",
-      assetIds: cc0ByTags([
-        "tree",
-        "bush",
-        "fern",
-        "flower",
-        "rock",
-        "boulder",
-        "stump",
-        "log",
-        "nature",
-        "flora",
-        "mushroom",
-        "wilderness",
-        "outdoor",
-        "grass",
-        "moss",
-        "dirt",
-      ]),
-    },
-    {
-      id: "kit-cc0-outdoor-terrains",
-      name: "Outdoor Terrains (Grass, Dirt & Rock)",
-      accentHex: "#22C55E",
-      assetIds: assets
-        .filter(
-          (a) =>
-            a.category === "terrain" &&
-            a.tags.some((t) =>
-              [
-                "outdoor",
-                "grass",
-                "meadow",
-                "moss",
-                "forest",
-                "dirt",
-                "clay",
-                "gravel",
-                "shingle",
-                "rock",
-                "granite",
-                "limestone",
-                "scree",
-                "sand",
-                "cliff",
-              ].includes(t.toLowerCase()),
-            ),
-        )
-        .map((a) => a.id),
-    },
-    {
-      id: "kit-cc0-bare-furniture",
-      name: "Bare Modular Furniture",
-      accentHex: "#D97706",
-      assetIds: cc0ByTags(["bare", "table", "desk", "counter", "bench", "stool", "shelf", "pedestal"]),
-    },
-    {
-      id: "kit-cc0-doctor",
-      name: "Doctor's Office & Apothecary",
-      accentHex: "#38BDF8",
-      assetIds: cc0ByTags(["doctor", "clinic", "medical", "apothecary", "herb", "potion"]),
-    },
-    {
-      id: "kit-cc0-bakery-kitchen",
-      name: "Bakery, Kitchen & Pantry",
-      accentHex: "#F59E0B",
-      assetIds: cc0ByTags(["bakery", "kitchen", "pantry", "bread", "pastry", "cookware", "food"]),
-    },
-    {
-      id: "kit-cc0-post-study",
-      name: "Post Office, Bank & Study",
-      accentHex: "#60A5FA",
-      assetIds: cc0ByTags(["post_office", "bank", "study", "school", "courtroom", "office", "book", "paper"]),
-    },
-    {
-      id: "kit-cc0-funeral",
-      name: "Funeral & Graveyard",
-      accentHex: "#94A3B8",
-      assetIds: cc0ByTags(["funeral", "graveyard", "coffin", "tombstone", "crypt", "urn", "wreath"]),
-    },
-    {
-      id: "kit-cc0-forge-market",
-      name: "Blacksmith, Market & Tailor",
-      accentHex: "#FB923C",
-      assetIds: cc0ByTags(["blacksmith", "forge", "workshop", "market", "tailor", "shop", "fabric"]),
-    },
-    {
-      id: "kit-cc0-tavern-home",
-      name: "Tavern, Home & Noble Tea",
-      accentHex: "#F472B6",
-      assetIds: cc0ByTags(["tavern", "inn", "bedroom", "bath", "home", "tea", "music", "theater", "festival"]),
-    },
-    {
-      id: "kit-cc0-temple-arcane",
-      name: "Temple, Library & Alchemy",
-      accentHex: "#A78BFA",
-      assetIds: cc0ByTags(["temple", "chapel", "ritual", "library", "alchemy", "arcane", "magic", "scroll"]),
-    },
-    {
-      id: "kit-cc0-dungeon-mining",
-      name: "Armory, Dungeon & Mining",
-      accentHex: "#C084FC",
-      assetIds: cc0ByTags(["armory", "dungeon", "prison", "mining", "cavern", "underdark", "crystal", "weapon"]),
-    },
-    {
-      id: "kit-cc0-farm-docks-camp",
-      name: "Farm, Camp, Docks & Streets",
-      accentHex: "#2DD4BF",
-      assetIds: cc0ByTags(["farm", "stable", "barn", "camp", "docks", "ship", "street", "alley", "sewer"]),
-    },
-    {
-      id: "kit-berlin-magipunk",
-      name: "Berlin Magi-Punk Funicular",
-      accentHex: "#22D3EE",
-      assetIds: assets
-        .filter((a) =>
-          a.tags.some((t) => ["magipunk", "berlin", "aether", "funicular"].includes(t)),
-        )
-        .map((a) => a.id),
-    },
-    ...(assets.some((a) => a.sourceKind === "dungeondraft_pack")
-      ? [
-          {
-            id: "kit-dd-2mt",
-            name: "Dungeondraft 2MT Library",
-            accentHex: "#38BDF8",
-            assetIds: assets
-              .filter((a) => a.sourceKind === "dungeondraft_pack")
-              .map((a) => a.id),
-          },
-        ]
-      : []),
-    ...(assets.some((a) => a.sourceKind === "wonderdraft")
-      ? [
-          {
-            id: "kit-wd-worlds",
-            name: "Wonderdraft World Symbols",
-            accentHex: "#F472B6",
-            assetIds: assets
-              .filter((a) => a.sourceKind === "wonderdraft")
-              .map((a) => a.id),
-          },
-        ]
-      : []),
-  ];
+  // Built-in Scene Themes & World Region Biomes now live deterministically in src/engine/vaultTaxonomy.ts;
+  // biomeKits is reserved for user-owned persistent "My Collections" hydrated in vaultStore.
+  const biomeKits: BiomeKit[] = [];
 
   return { sources, assets, biomeKits };
 }
