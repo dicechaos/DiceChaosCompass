@@ -127,7 +127,9 @@ function main() {
     throw new Error(`No updater metadata JSON files found under ${metaDir}`);
   }
 
-  const entries = metaFiles.map((file) => JSON.parse(fs.readFileSync(file, "utf8")));
+  const entries = metaFiles.map((file) =>
+    JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "")),
+  );
   const notes = notesPath && fs.existsSync(notesPath) ? fs.readFileSync(notesPath, "utf8") : "";
 
   const manifest = buildUpdaterManifest({

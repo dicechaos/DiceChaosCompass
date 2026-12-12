@@ -1,6 +1,7 @@
 use crate::AppState;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
@@ -300,28 +301,28 @@ pub async fn updater_download(
             .ok_or_else(|| "No pending update found. Please check for updates first.".to_string())?
     };
 
-    let mut started = false;
-    let mut downloaded_total: u64 = 0;
+    let started = AtomicBool::new(false);
+    let downloaded_total = AtomicU64::new(0);
 
     let download_result = update
         .download(
             |chunk_length, content_length| {
-                if !started {
-                    started = true;
+                if !started.swap(true, Ordering::Relaxed) {
                     let _ = on_event.send(UpdaterProgressEvent::Started {
                         total_bytes: content_length,
                     });
                 }
-                downloaded_total = downloaded_total.saturating_add(chunk_length as u64);
+                let prev = downloaded_total.fetch_add(chunk_length as u64, Ordering::Relaxed);
+                let total = prev.saturating_add(chunk_length as u64);
                 let _ = on_event.send(UpdaterProgressEvent::Progress {
                     chunk_bytes: chunk_length,
-                    downloaded_bytes: downloaded_total,
+                    downloaded_bytes: total,
                     total_bytes: content_length,
                 });
             },
             || {
                 let _ = on_event.send(UpdaterProgressEvent::Finished {
-                    downloaded_bytes: downloaded_total,
+                    downloaded_bytes: downloaded_total.load(Ordering::Relaxed),
                 });
             },
         )
@@ -364,7 +365,8 @@ pub fn updater_install_and_restart(
     };
 
     update.install(bytes).map_err(|e| e.to_string())?;
-    app.restart()
+    app.request_restart();
+    Ok(())
 }
 
 #[cfg(test)]

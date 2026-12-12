@@ -60,27 +60,33 @@ jobs:
       - name: Run Rust unit tests
         shell: bash
         run: |
-          set -o pipefail
-          cargo test --manifest-path src-tauri/Cargo.toml -- --nocapture 2>&1 | tee /tmp/rust_test.log || {
+          set +e
+          cargo test --manifest-path src-tauri/Cargo.toml -- --nocapture > /tmp/rust_test.log 2>&1
+          STATUS=$?
+          cat /tmp/rust_test.log
+          if [ "$STATUS" -ne 0 ]; then
             grep -E '(^error|FAILED|panicked at|assertion|failures:|note:)' /tmp/rust_test.log | head -n 40 | while IFS= read -r line; do
               echo "::error::${line}"
             done
             tail -n 25 /tmp/rust_test.log | while IFS= read -r line; do
               echo "::error::${line}"
             done
-            exit 1
-          }
+            exit "$STATUS"
+          fi
 
       - name: Run Rust Clippy check
         shell: bash
         run: |
-          set -o pipefail
-          cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings -A clippy::collapsible_if 2>&1 | tee /tmp/rust_clippy.log || {
+          set +e
+          cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings -A clippy::collapsible_if > /tmp/rust_clippy.log 2>&1
+          STATUS=$?
+          cat /tmp/rust_clippy.log
+          if [ "$STATUS" -ne 0 ]; then
             grep -E '(^error|^warning|-->)' /tmp/rust_clippy.log | head -n 40 | while IFS= read -r line; do
               echo "::error::${line}"
             done
-            exit 1
-          }
+            exit "$STATUS"
+          fi
 
   prepare-release:
     name: Create GitHub Release
@@ -331,15 +337,17 @@ jobs:
 
       - name: Update dual-channel manifests on updater-manifests orphan branch
         shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           WORK=$(mktemp -d)
-          REMOTE_URL=$(git remote get-url origin)
-          if git ls-remote --exit-code --heads origin updater-manifests >/dev/null 2>&1; then
-            git clone --depth 1 --branch updater-manifests "$REMOTE_URL" "$WORK"
+          AUTH_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git ls-remote --exit-code --heads "$AUTH_URL" updater-manifests >/dev/null 2>&1; then
+            git clone --depth 1 --branch updater-manifests "$AUTH_URL" "$WORK"
           else
             git init "$WORK"
             git -C "$WORK" checkout -b updater-manifests
-            git -C "$WORK" remote add origin "$REMOTE_URL"
+            git -C "$WORK" remote add origin "$AUTH_URL"
           fi
 
           git -C "$WORK" config user.name "github-actions[bot]"
