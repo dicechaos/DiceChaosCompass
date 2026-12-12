@@ -173,6 +173,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
+            Write-Host "::error::TAURI_SIGNING_PRIVATE_KEY secret is required to sign Tauri v2 updater artifacts."
             throw "TAURI_SIGNING_PRIVATE_KEY secret is required to sign Tauri v2 updater artifacts."
           }
           $ver = "${{ github.ref_name }}".TrimStart('v')
@@ -219,7 +220,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            echo "TAURI_SIGNING_PRIVATE_KEY secret is required to sign Tauri v2 updater artifacts."
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY secret is required to sign Tauri v2 updater artifacts."
             exit 1
           fi
           VER="${GITHUB_REF_NAME#v}"
@@ -255,7 +256,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            echo "TAURI_SIGNING_PRIVATE_KEY secret is required to sign Tauri v2 updater artifacts."
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY secret is required to sign Tauri v2 updater artifacts."
             exit 1
           fi
           VER="${GITHUB_REF_NAME#v}"
