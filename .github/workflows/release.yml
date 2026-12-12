@@ -98,12 +98,29 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Create or update GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          name: ${{ contains(github.ref_name, '-beta') && format('Dice Chaos Compass {0} (Public Beta)', github.ref_name) || format('Dice Chaos Compass {0}', github.ref_name) }}
-          body_path: RELEASE_NOTES.md
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          make_latest: ${{ !contains(github.ref_name, '-') }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "$TAG" == *-beta* ]]; then
+            TITLE="Dice Chaos Compass ${TAG} (Public Beta)"
+          else
+            TITLE="Dice Chaos Compass ${TAG}"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            if [[ "$TAG" == *-* ]]; then
+              gh release edit "$TAG" --title "$TITLE" --notes-file RELEASE_NOTES.md --prerelease --latest=false
+            else
+              gh release edit "$TAG" --title "$TITLE" --notes-file RELEASE_NOTES.md --prerelease=false --latest
+            fi
+          else
+            if [[ "$TAG" == *-* ]]; then
+              gh release create "$TAG" --title "$TITLE" --notes-file RELEASE_NOTES.md --prerelease --latest=false
+            else
+              gh release create "$TAG" --title "$TITLE" --notes-file RELEASE_NOTES.md --latest
+            fi
+          fi
 
   release:
     name: Build & Package (${{ matrix.label }})
@@ -290,12 +307,17 @@ jobs:
           if-no-files-found: error
 
       - name: Upload release artifacts
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            release/dice-chaos-compass-*
-            release/dice-chaos-compass_*
-            release/SHA256SUMS-*.txt
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          shopt -s nullglob
+          FILES=(release/dice-chaos-compass-* release/dice-chaos-compass_* release/SHA256SUMS-*.txt)
+          if [ "${#FILES[@]}" -eq 0 ]; then
+            echo "::error::No release files found to upload!"
+            exit 1
+          fi
+          gh release upload "$GITHUB_REF_NAME" --clobber "${FILES[@]}"
 
   publish-updater-manifest:
     name: Publish Tauri v2 Updater Manifest (latest.json)
@@ -332,9 +354,11 @@ jobs:
             --require-all
 
       - name: Attach latest.json to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: release/latest.json
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" --clobber release/latest.json
 
       - name: Update dual-channel manifests on updater-manifests orphan branch
         shell: bash
