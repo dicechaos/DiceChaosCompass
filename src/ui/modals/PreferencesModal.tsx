@@ -1,14 +1,30 @@
 import React from "react";
-import { Settings } from "lucide-react";
+import { ArrowUpCircle, RefreshCw, Settings } from "lucide-react";
+import { APP_VERSION, formatReleaseTag } from "@/engine/appVersion";
+import { getInstallKindLabel } from "@/engine/updaterEngine";
 import { requestConfirm } from "@/store/confirmStore";
 import { useDocumentStore } from "@/store/documentStore";
+import { useUpdaterStore } from "@/store/updaterStore";
 import { ModalDialog } from "@/ui/common/ModalDialog";
-import { DEFAULT_PREFERENCES, type MapCellScaleUnit, type MapTargetKind } from "@/types/map";
+import {
+  DEFAULT_PREFERENCES,
+  type MapCellScaleUnit,
+  type MapTargetKind,
+  type UpdateChannel,
+} from "@/types/map";
 
 export const PreferencesModal: React.FC = () => {
   const open = useDocumentStore((s) => s.preferencesModalOpen);
   const prefs = useDocumentStore((s) => s.preferences);
   const st = useDocumentStore.getState();
+  const updaterEnv = useUpdaterStore((s) => s.env);
+  const updaterStatus = useUpdaterStore((s) => s.status);
+  const availableUpdate = useUpdaterStore((s) => s.availableUpdate);
+  const lastCheckedAt = useUpdaterStore((s) => s.lastCheckedAt);
+  const updaterStore = useUpdaterStore.getState();
+
+  const effectiveChannel: UpdateChannel =
+    prefs.updateChannel ?? updaterEnv.defaultChannel;
 
   return (
     <ModalDialog
@@ -16,7 +32,7 @@ export const PreferencesModal: React.FC = () => {
       onClose={() => st.setPreferencesModalOpen(false)}
       title="Studio Preferences & Performance Options"
       icon={<Settings size={17} style={{ color: "var(--accent-gold)" }} />}
-      maxWidthPx={680}
+      maxWidthPx={720}
       footer={
         <>
           <button
@@ -242,6 +258,121 @@ export const PreferencesModal: React.FC = () => {
               <option value={5}>Every 5 mins</option>
               <option value={0}>Off</option>
             </select>
+          </div>
+        </div>
+      </div>
+
+      {/* Software Updates & GitHub Releases */}
+      <div
+        style={{
+          marginTop: 14,
+          padding: 12,
+          borderRadius: 8,
+          background: "var(--bg-panel)",
+          border: availableUpdate
+            ? "1px solid rgba(229, 169, 60, 0.45)"
+            : "1px solid var(--border-subtle)",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            marginBottom: 10,
+          }}
+        >
+          <div style={{ fontSize: 11, fontWeight: 700, color: "var(--accent-emerald)" }}>
+            SOFTWARE UPDATES &amp; GITHUB RELEASES
+          </div>
+          <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
+            {formatReleaseTag(APP_VERSION)} · {getInstallKindLabel(updaterEnv.installKind)}
+          </span>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, alignItems: "center" }}>
+          <div className="dc-field-row" style={{ marginBottom: 0 }}>
+            <span className="dc-field-label">Check on Launch</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={prefs.autoCheckUpdates !== false}
+              className="dc-switch"
+              onClick={() =>
+                st.updatePreferences({
+                  autoCheckUpdates: prefs.autoCheckUpdates === false,
+                })
+              }
+            />
+          </div>
+
+          <div className="dc-field-row" style={{ marginBottom: 0 }}>
+            <span className="dc-field-label">Update Channel</span>
+            <select
+              className="dc-select"
+              value={effectiveChannel}
+              onChange={(e) => {
+                const nextChannel = e.target.value as UpdateChannel;
+                st.updatePreferences({
+                  updateChannel: nextChannel,
+                  skippedUpdateVersion: undefined,
+                });
+              }}
+            >
+              <option value="beta">Public Beta (Pre-releases + Stable)</option>
+              <option value="stable">Stable Releases Only</option>
+            </select>
+          </div>
+        </div>
+
+        <div
+          style={{
+            marginTop: 10,
+            paddingTop: 10,
+            borderTop: "1px solid var(--border-subtle)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            flexWrap: "wrap",
+          }}
+        >
+          <span style={{ fontSize: 11.5, color: "var(--text-secondary)" }}>
+            {availableUpdate
+              ? `New version ${formatReleaseTag(availableUpdate.version)} available on GitHub`
+              : updaterStatus === "checking"
+                ? "Checking GitHub Releases…"
+                : updaterStatus === "up_to_date" && lastCheckedAt
+                  ? `Up to date · Checked ${new Date(lastCheckedAt).toLocaleTimeString()}`
+                  : "Offline-first — disable 'Check on Launch' for zero background network requests."}
+          </span>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            {availableUpdate && (
+              <button
+                type="button"
+                className="dc-btn dc-btn-gold"
+                onClick={() => {
+                  st.setPreferencesModalOpen(false);
+                  updaterStore.setModalOpen(true);
+                }}
+              >
+                <ArrowUpCircle size={13} aria-hidden="true" />
+                <span>Review {formatReleaseTag(availableUpdate.version)}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="dc-btn"
+              disabled={updaterStatus === "checking" || updaterStatus === "downloading"}
+              onClick={() => {
+                void updaterStore.checkNow({ silent: false, channelOverride: effectiveChannel });
+              }}
+            >
+              <RefreshCw size={13} aria-hidden="true" />
+              <span>{updaterStatus === "checking" ? "Checking…" : "Check for Updates"}</span>
+            </button>
           </div>
         </div>
       </div>

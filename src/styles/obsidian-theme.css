@@ -4928,6 +4928,173 @@ dialog.dc-confirm-dialog.danger {
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
 }
 
+/* Inline Export-Local Grid Settings Card */
+.dc-export-grid-panel {
+  margin-block: 4px 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: rgba(15, 22, 34, 0.88);
+  border: 1px solid rgba(245, 197, 81, 0.36);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  accent-color: var(--accent-gold);
+  color-scheme: dark;
+}
+
+.dc-export-grid-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+
+.dc-export-grid-chip:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.dc-export-grid-chip[aria-pressed="true"] {
+  border-color: rgba(245, 197, 81, 0.78);
+  background: rgba(245, 197, 81, 0.14);
+  color: #fef3c7;
+}
+
+.dc-export-grid-chip:focus-visible {
+  outline: 2px solid var(--accent-gold);
+  outline-offset: 1px;
+}
+
+.dc-export-grid-save-btn {
+  border-color: rgba(245, 197, 81, 0.55);
+  background: rgba(245, 197, 81, 0.12);
+  color: var(--accent-gold);
+}
+
+.dc-export-grid-save-btn:hover {
+  border-color: var(--accent-gold);
+  background: rgba(245, 197, 81, 0.22);
+  color: #fef3c7;
+}
+
+.dc-export-grid-color-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.dc-export-grid-color-input {
+  width: 24px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.dc-export-grid-color-input:focus-visible {
+  outline: 2px solid var(--accent-gold);
+  outline-offset: 1px;
+}
+
+.dc-export-grid-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.dc-export-grid-swatch-btn {
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  cursor: pointer;
+  transition: transform 110ms ease, box-shadow 110ms ease;
+}
+
+.dc-export-grid-swatch-btn:hover {
+  transform: scale(1.12);
+}
+
+.dc-export-grid-swatch-btn[aria-pressed="true"] {
+  border-color: #0b0d12;
+  box-shadow: 0 0 0 2px var(--accent-gold);
+}
+
+.dc-export-grid-swatch-btn:focus-visible {
+  outline: 2px solid var(--accent-gold);
+  outline-offset: 2px;
+}
+
+.dc-export-grid-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  margin-top: 1px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* Inline Export-Local DiceChaos Multi-Floor (.dcvtt) Bundle Card */
+.dc-export-dcvtt-panel {
+  margin-block: 4px 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: rgba(15, 22, 34, 0.88);
+  border: 1px solid rgba(16, 185, 129, 0.36);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  accent-color: #10b981;
+  color-scheme: dark;
+}
+
+.dc-export-dcvtt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+
+.dc-export-dcvtt-chip:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.dc-export-dcvtt-chip[aria-pressed="true"] {
+  border-color: rgba(16, 185, 129, 0.78);
+  background: rgba(16, 185, 129, 0.15);
+  color: #d1fae5;
+}
+
+.dc-export-dcvtt-chip:focus-visible {
+  outline: 2px solid var(--accent-gold);
+  outline-offset: 1px;
+}
+
 /* Open & Import Studio Hub (MapImportModal Landing & Image Intent Chooser) */
 .dc-import-hub {
   display: flex;

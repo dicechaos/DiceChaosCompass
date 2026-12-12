@@ -1,5 +1,7 @@
 import { hasWallSegmentCurves } from "@/engine/geometry";
+import { resolveWorldOverlayLayerId } from "@/engine/layerMeta";
 import { getWaterPreset } from "@/engine/waterEngine";
+import { computeScaleBarTotalUnits } from "@/engine/worldRenderer";
 import type { SelectionRef } from "@/store/documentStore";
 import type { DcMapDocument, VaultAsset } from "@/types/map";
 
@@ -141,6 +143,49 @@ export function describeSelection(
         floorCode: activeRealmCode,
         accentHex: pin.colorHex || "#E5A93C",
       };
+    }
+    if (selection.kind === "world_overlay") {
+      const resolveOvLayerName = (ov: { layerId?: string } | undefined) => {
+        const lid = resolveWorldOverlayLayerId(doc, ov, doc.activeLevelId);
+        return (lid && doc.layers.find((l) => l.id === lid)?.name) || "Map Labels";
+      };
+      if (selection.id === "scaleBar" && doc.world.overlays.scaleBar.visible) {
+        const sb = doc.world.overlays.scaleBar;
+        const { totalUnits, unitLabel } = computeScaleBarTotalUnits(sb);
+        const spanText = sb.hideUnit ? `0 – ${totalUnits}` : `0 – ${totalUnits} ${unitLabel}`;
+        return {
+          typeLabel: "Scale Bar",
+          name: `Map Scale Bar (${spanText})`,
+          subtitle: `${sb.segments} segs · ${sb.milesPerCell} ${sb.unit}/cell · ${(sb.scale ?? 1).toFixed(2)}× · Drag to move`,
+          layerName: resolveOvLayerName(sb),
+          floorCode: activeRealmCode,
+          accentHex: "#34D399",
+        };
+      }
+      if (selection.id === "legend" && doc.world.overlays.legend?.visible) {
+        const leg = doc.world.overlays.legend;
+        const n = leg.entries.length;
+        return {
+          typeLabel: "Travel Legend",
+          name: leg.title?.trim() || "Travel Legend Box",
+          subtitle: `${n} travel row${n === 1 ? "" : "s"} · ${(leg.scale ?? 1).toFixed(2)}× · Drag to move`,
+          layerName: resolveOvLayerName(leg),
+          floorCode: activeRealmCode,
+          accentHex: "#A78BFA",
+        };
+      }
+      if (selection.id === "compass" && doc.world.overlays.compass.visible) {
+        const cmp = doc.world.overlays.compass;
+        return {
+          typeLabel: "Compass Rose",
+          name: "Compass Rose",
+          subtitle: `${cmp.scale.toFixed(2)}× · ${cmp.rotationDeg}°${cmp.showRhumbLines ? " · Rhumb Lines" : ""} · Drag to move`,
+          layerName: resolveOvLayerName(cmp),
+          floorCode: activeRealmCode,
+          accentHex: "#E5A93C",
+        };
+      }
+      return null;
     }
   }
 

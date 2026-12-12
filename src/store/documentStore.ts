@@ -10,6 +10,7 @@ import { createBlankMap, createFunicularShowcaseMap } from "@/data/funicularShow
 import { createHarvestHollowMap } from "@/data/harvestHollowMap";
 import { createHiddenSloopMap } from "@/data/hiddenSloopMap";
 import { createLakeYachtMap } from "@/data/lakeYachtMap";
+import { createSovereignCityCollegeMap } from "@/data/sovereignCityCollegeMap";
 import { createSovereignCollegeMap } from "@/data/sovereignCollegeMap";
 import { createSovereignTempleMap } from "@/data/sovereignTempleMap";
 import { createSunspireOasisMap } from "@/data/sunspireOasisMap";
@@ -116,6 +117,7 @@ import {
   ensureWorldCartographyLayers,
   findPreferredLayerForKind,
   getNextDefaultLayerName,
+  getNextDefaultWorldLayerName,
   getOnionSkinReferenceLevel,
   getPrimaryWorldLayerId,
   isWorldCartographyLayerKind,
@@ -123,6 +125,7 @@ import {
   materializeWorldEntityLayerIds,
   resolveWorldEntityLayerId,
   resolveWorldLayerBand,
+  resolveWorldOverlayLayerId,
   toolToLayerKind,
   upgradeLegacyLayerName,
   type GhostBlueprintOptions,
@@ -149,7 +152,9 @@ import {
   carveWallBreachAtArcLength,
   computeArcLengthAtPoint,
   findAttachedWallPortals,
+  getWallBoundsAndPivot,
   rebindPortalsAfterWallCut,
+  rotateWallPointsAroundPivot,
   splitPathAtArcLength,
   splitWallAtArcLength,
   splitWorldRiverAtArcLength,
@@ -221,6 +226,7 @@ import {
   type WallSplitSubMode,
   type WaterBodyKind,
   type WaterDrawMode,
+  type WorldOverlayKind,
   type WaterRegion,
   type WorldBiomeBlendMode,
   type WorldBiomeBrushPattern,
@@ -591,7 +597,8 @@ export interface SelectionRef {
     | "world_trail"
     | "world_region"
     | "world_label"
-    | "world_pin";
+    | "world_pin"
+    | "world_overlay";
   layerId: string;
   id: string;
 }
@@ -800,6 +807,12 @@ interface DocumentStoreState {
 
   // World Atlas Studio v1.5+ parameters (Waves 1-4 full cartography suite)
   worldSelectFilter: WorldSelectionFilter;
+  /** When true, dragging Scale Bar or Travel Legend moves both together when stacked as a pair */
+  worldOverlayLinkPair: boolean;
+  setWorldOverlayLinkPair: (linked: boolean) => void;
+  /** Active sub-tab inside Atlas Themes & Cartography (H): Theme & Paper | Coast & Sea | Ornaments */
+  worldThemeTab: "theme" | "coast" | "ornaments";
+  setWorldThemeTab: (tab: "theme" | "coast" | "ornaments") => void;
   multiSelectedObjects: Array<{ layerId: string; id: string }>;
   multiSelectedWorldEntities: MultiWorldEntityRef[];
   worldLandMode: WorldLandBrushMode;
@@ -956,6 +969,7 @@ interface DocumentStoreState {
     recordHistory?: boolean,
   ) => void;
   checkpointHistory: () => void;
+  pushHistorySnapshot: (snapshot: DcMapDocument) => void;
   undo: (opts?: { notifyIfEmpty?: boolean }) => void;
   redo: () => void;
   newDocument: (
@@ -973,6 +987,7 @@ interface DocumentStoreState {
   openShowcaseBramblebrookFarm: () => void;
   openShowcaseDryadForest: () => void;
   openShowcaseSunspireOasis: () => void;
+  openShowcaseSovereignCityCollege: () => void;
   openShowcaseSovereignCollege: () => void;
   openShowcaseSovereignTemple: () => void;
   openShowcaseHarvestHollow: () => void;
@@ -1181,6 +1196,7 @@ interface DocumentStoreState {
   addWall: (wall: WallSegment) => void;
   addWallsBatch: (walls: WallSegment[], autoFloorPolygon?: Point2D[]) => void;
   updateWall: (layerId: string, wallId: string, partial: Partial<WallSegment>, recordHistory?: boolean) => void;
+  rotateWall: (layerId: string, wallId: string, deltaRad: number, recordHistory?: boolean) => void;
   applyWallStyleToMatchingOnFloor: (layerId: string, wallId: string, allOnFloor?: boolean) => number;
   setWallSegmentCurve: (
     layerId: string,
@@ -1324,8 +1340,8 @@ interface DocumentStoreState {
     radiusCells: number,
     target?: WorldBiomePaintTarget,
     recordHistory?: boolean,
-  ) => void;
-  undoLastWorldBiomeStroke: () => void;
+  ) => boolean;
+  undoLastWorldBiomeStroke: (scope?: "all" | "ground" | "atmosphere") => boolean;
   clearWorldBiomes: (scope?: "all" | "ground" | "atmosphere") => void;
   addWorldRiver: (river: WorldRiver) => void;
   updateWorldRiver: (riverId: string, partial: Partial<WorldRiver>, recordHistory?: boolean) => void;
@@ -1395,6 +1411,11 @@ interface DocumentStoreState {
     },
     recordHistory?: boolean,
   ) => void;
+  moveWorldOverlayToLayer: (
+    kind: WorldOverlayKind,
+    targetLayerId: string | "__new__",
+  ) => string | null;
+  moveWorldLabelToNewLayer: (labelId: string) => string | null;
   createDetailWorldMap: (
     bounds: { x0: number; y0: number; x1: number; y1: number },
     title?: string,
@@ -2145,6 +2166,10 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
   uiScrubbing: false,
 
   worldSelectFilter: "all",
+  worldOverlayLinkPair: true,
+  setWorldOverlayLinkPair: (linked) => set({ worldOverlayLinkPair: linked }),
+  worldThemeTab: "theme",
+  setWorldThemeTab: (tab) => set({ worldThemeTab: tab }),
   multiSelectedObjects: [],
   multiSelectedWorldEntities: [],
   worldLandMode: "raise",
@@ -2386,6 +2411,21 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
     });
   },
 
+  pushHistorySnapshot: (snapshot) => {
+    const state = get();
+    const targetId = snapshot.id;
+    const bucket = state.historyByDocId[targetId] ?? { undo: [], redo: [] };
+    const nextUndo = [...bucket.undo.slice(-(MAX_HISTORY - 1)), snapshot];
+    const isActive = state.getActiveDoc().id === targetId;
+    set({
+      historyByDocId: {
+        ...state.historyByDocId,
+        [targetId]: { undo: nextUndo, redo: [] },
+      },
+      ...(isActive ? { undoStack: nextUndo, redoStack: [] } : {}),
+    });
+  },
+
   undo: (opts) => {
     const state = get();
     const current = state.getActiveDoc();
@@ -2427,6 +2467,8 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
         ...state.historyByDocId,
         [current.id]: { undo: nextUndo, redo: nextRedo },
       },
+      dirtyDocIds: { ...state.dirtyDocIds, [current.id]: true },
+      dirty: true,
       undoStack: nextUndo,
       redoStack: nextRedo,
       selection: keepDmSel ? state.selection : null,
@@ -2473,6 +2515,8 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
         ...state.historyByDocId,
         [current.id]: { undo: nextUndo, redo: nextRedo },
       },
+      dirtyDocIds: { ...state.dirtyDocIds, [current.id]: true },
+      dirty: true,
       undoStack: nextUndo,
       redoStack: nextRedo,
       selection: keepDmSel ? state.selection : null,
@@ -2607,6 +2651,32 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
     }));
     get().pushToast(
       "Loaded Sunspire Oasis Bazaar & Sunken Djinn Vault (48×27 · B1 / 1F / 2F)",
+      "success",
+    );
+  },
+
+  openShowcaseSovereignCityCollege: () => {
+    const existing = get().documents.find(
+      (d) => d.id === "map-sovereign-city-ley-college-4f",
+    );
+    if (existing) {
+      get().switchDocument(existing.id);
+      return;
+    }
+    const cityCollegeDoc = createSovereignCityCollegeMap();
+    set((s) => ({
+      documents: [...s.documents, cityCollegeDoc],
+      activeDocId: cityCollegeDoc.id,
+      historyByDocId: { ...s.historyByDocId, [cityCollegeDoc.id]: { undo: [], redo: [] } },
+      undoStack: [],
+      redoStack: [],
+      dirty: false,
+      selection: null,
+      activeTool: "select",
+      canvasEdgeResizeMode: false,
+    }));
+    get().pushToast(
+      "Loaded Sovereign's Ley College — City Quarter (48×54 · B1–2F + ROOF)",
       "success",
     );
   },
@@ -4582,6 +4652,25 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
             realmWorld.labels = realmWorld.labels.filter(
               (lbl) => resolveWorldEntityLayerId(d, "world_labels", lbl, victim.levelId) !== layerId,
             );
+            const fallbackLabelLayer = d.layers.find(
+              (l) => l.id !== layerId && l.kind === "world_labels" && l.levelId === victim.levelId,
+            );
+            const ovTargets: Array<{ visible: boolean; layerId?: string } | undefined> = [
+              realmWorld.overlays.scaleBar,
+              realmWorld.overlays.legend,
+              realmWorld.overlays.compass,
+            ];
+            for (const ov of ovTargets) {
+              if (!ov) continue;
+              if (resolveWorldOverlayLayerId(d, ov, victim.levelId) === layerId) {
+                if (fallbackLabelLayer) {
+                  ov.layerId = fallbackLabelLayer.id;
+                } else {
+                  ov.visible = false;
+                  ov.layerId = undefined;
+                }
+              }
+            }
           } else if (victim.kind === "world_fog") {
             realmWorld.biomeStrokes = realmWorld.biomeStrokes.filter(
               (s) =>
@@ -4634,6 +4723,23 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
         syncWorldMetaFlagOnLayerShow(d, l);
       }
     });
+    const stNow = get();
+    if (stNow.selection?.kind === "world_overlay") {
+      const curDoc = stNow.getActiveDoc();
+      const toggled = curDoc.layers.find((x) => x.id === layerId);
+      if (toggled && !toggled.visible && curDoc.world) {
+        const ovId = stNow.selection.id;
+        const ovTarget =
+          ovId === "scaleBar"
+            ? curDoc.world.overlays.scaleBar
+            : ovId === "legend"
+              ? curDoc.world.overlays.legend
+              : curDoc.world.overlays.compass;
+        if (resolveWorldOverlayLayerId(curDoc, ovTarget, curDoc.activeLevelId) === layerId) {
+          set({ selection: null });
+        }
+      }
+    }
     if (get().soloLayerId) {
       set({ soloLayerId: null, soloVisibilityBackup: null });
     }
@@ -4697,6 +4803,22 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
       d.activeLayerId = layerId;
     }, false);
     set({ soloLayerId: layerId, soloVisibilityBackup: nextBackup });
+    const stAfterSolo = get();
+    if (stAfterSolo.selection?.kind === "world_overlay") {
+      const dAfter = stAfterSolo.getActiveDoc();
+      const ovId = stAfterSolo.selection.id;
+      const ovTarget =
+        ovId === "scaleBar"
+          ? dAfter.world?.overlays.scaleBar
+          : ovId === "legend"
+            ? dAfter.world?.overlays.legend
+            : dAfter.world?.overlays.compass;
+      const ownerId = resolveWorldOverlayLayerId(dAfter, ovTarget, dAfter.activeLevelId);
+      const ownerLayer = ownerId ? dAfter.layers.find((l) => l.id === ownerId) : null;
+      if (ownerLayer && !ownerLayer.visible) {
+        set({ selection: null });
+      }
+    }
     state.pushToast(`Soloed "${target.name}" (Alt+Click Eye to restore)`);
   },
 
@@ -4718,11 +4840,29 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
     }
   },
 
-  toggleLayerLocked: (layerId) =>
+  toggleLayerLocked: (layerId) => {
     get().commitDocMutation((d) => {
       const l = d.layers.find((x) => x.id === layerId);
       if (l) l.locked = !l.locked;
-    }),
+    });
+    const stNow = get();
+    if (stNow.selection?.kind === "world_overlay") {
+      const curDoc = stNow.getActiveDoc();
+      const toggled = curDoc.layers.find((x) => x.id === layerId);
+      if (toggled?.locked && curDoc.world) {
+        const ovId = stNow.selection.id;
+        const ovTarget =
+          ovId === "scaleBar"
+            ? curDoc.world.overlays.scaleBar
+            : ovId === "legend"
+              ? curDoc.world.overlays.legend
+              : curDoc.world.overlays.compass;
+        if (resolveWorldOverlayLayerId(curDoc, ovTarget, curDoc.activeLevelId) === layerId) {
+          set({ selection: null });
+        }
+      }
+    }
+  },
 
   toggleLayerDmOnly: (layerId) =>
     get().commitDocMutation((d) => {
@@ -6010,6 +6150,23 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
       }
       return nextDoc;
     }, recordHistory),
+
+  rotateWall: (layerId, wallId, deltaRad, recordHistory = true) => {
+    if (!Number.isFinite(deltaRad) || Math.abs(deltaRad) < 1e-6) return;
+    const doc = get().getActiveDoc();
+    const layer = doc.layers.find((l) => l.id === layerId);
+    if (!layer || layer.locked) return;
+    const wall = layer.walls?.find((w) => w.id === wallId);
+    if (!wall || wall.points.length < 2) return;
+    const bounds = getWallBoundsAndPivot(wall);
+    if (!bounds) return;
+    const rotatedPts = rotateWallPointsAroundPivot(
+      wall.points,
+      { x: bounds.cx, y: bounds.cy },
+      deltaRad,
+    );
+    get().updateWall(layerId, wallId, { points: rotatedPts }, recordHistory);
+  },
 
   applyWallStyleToMatchingOnFloor: (layerId, wallId, allOnFloor = false) => {
     const doc = get().getActiveDoc();
@@ -7810,7 +7967,8 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
       };
     }, false),
 
-  eraseWorldBiomesInRadius: (pt, radiusCells, target, recordHistory = false) =>
+  eraseWorldBiomesInRadius: (pt, radiusCells, target, recordHistory = false) => {
+    let didChange = false;
     get().patchActiveDoc((d) => {
       if (!d.world || d.world.biomeStrokes.length === 0) return null;
       const effR = Math.max(0.25, radiusCells);
@@ -7869,26 +8027,55 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
         }
       }
       if (!changed) return null;
+      didChange = true;
       return {
         ...d,
         world: { ...d.world, biomeStrokes: nextStrokes },
       };
-    }, recordHistory),
+    }, recordHistory);
+    return didChange;
+  },
 
-  undoLastWorldBiomeStroke: () => {
+  undoLastWorldBiomeStroke: (scope = "all") => {
     const doc = get().getActiveDoc();
-    if (!doc.world || doc.world.biomeStrokes.length === 0) return;
+    if (!doc.world || doc.world.biomeStrokes.length === 0) return false;
+    let removedStroke: WorldBiomeStroke | null = null;
     get().patchActiveDoc((d) => {
       if (!d.world || d.world.biomeStrokes.length === 0) return null;
+      let removeIdx = -1;
+      for (let i = d.world.biomeStrokes.length - 1; i >= 0; i--) {
+        const s = d.world.biomeStrokes[i];
+        const isAtmoStroke = s.target === "atmosphere";
+        if (
+          scope === "all" ||
+          (scope === "atmosphere" && isAtmoStroke) ||
+          (scope === "ground" && !isAtmoStroke)
+        ) {
+          removeIdx = i;
+          removedStroke = s;
+          break;
+        }
+      }
+      if (removeIdx < 0) return null;
+      const nextStrokes = d.world.biomeStrokes.slice();
+      nextStrokes.splice(removeIdx, 1);
       return {
         ...d,
         world: {
           ...d.world,
-          biomeStrokes: d.world.biomeStrokes.slice(0, -1),
+          biomeStrokes: nextStrokes,
         },
       };
     }, true);
-    get().pushToast("Removed last biome stroke");
+    if (!removedStroke) return false;
+    get().pushToast(
+      scope === "atmosphere"
+        ? "Removed last Fog / Mist stroke"
+        : scope === "ground"
+          ? "Removed last ground/ocean biome stroke"
+          : "Removed last biome stroke",
+    );
+    return true;
   },
 
   selectWorldBiomeTarget: (target) => {
@@ -9106,7 +9293,129 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
         };
         d.world.overlays.traceOverlay = { ...curTr, ...partial.traceOverlay };
       }
+      // If an ornament is explicitly turned ON, ensure its owning `world_labels` layer is visible
+      // so the user immediately sees the ornament appear on the canvas.
+      const ensureOwnerVisible = (ov: { layerId?: string } | undefined) => {
+        if (!ov) return;
+        const ownerId = resolveWorldOverlayLayerId(d, ov, d.activeLevelId);
+        if (!ownerId) return;
+        const ownerLayer = d.layers.find((l) => l.id === ownerId);
+        if (ownerLayer && !ownerLayer.visible) {
+          ownerLayer.visible = true;
+          syncWorldMetaFlagOnLayerShow(d, ownerLayer);
+        }
+      };
+      if (partial.compass?.visible === true) ensureOwnerVisible(d.world.overlays.compass);
+      if (partial.scaleBar?.visible === true) ensureOwnerVisible(d.world.overlays.scaleBar);
+      if (partial.legend?.visible === true) ensureOwnerVisible(d.world.overlays.legend);
     }, recordHistory),
+
+  moveWorldOverlayToLayer: (kind, targetLayerId) => {
+    const docBefore = get().getActiveDoc();
+    if (docBefore.mode !== "world" || !docBefore.world) return null;
+    let resolvedId: string | null = null;
+    let resolvedName = "";
+    get().commitDocMutation((d) => {
+      if (!d.world) return;
+      materializeWorldEntityLayerIds(d, "world_labels", d.activeLevelId);
+      if (targetLayerId === "__new__") {
+        const newId = `layer-wlbl-${Date.now()}`;
+        const existingNames = new Set(
+          d.layers.filter((l) => l.levelId === d.activeLevelId).map((l) => l.name.trim().toLowerCase()),
+        );
+        const preferredName = !existingNames.has("cartography & legend")
+          ? "Cartography & Legend"
+          : getNextDefaultWorldLayerName(d, "world_labels", d.activeLevelId);
+        let insertIdx = d.layers.length;
+        for (let i = d.layers.length - 1; i >= 0; i--) {
+          if (d.layers[i].levelId === d.activeLevelId && d.layers[i].kind === "world_labels") {
+            insertIdx = i + 1;
+            break;
+          }
+        }
+        d.layers.splice(insertIdx, 0, {
+          id: newId,
+          name: preferredName,
+          kind: "world_labels",
+          visible: true,
+          locked: false,
+          dmOnly: false,
+          opacity: 1,
+          blendMode: "normal",
+          levelId: d.activeLevelId,
+        });
+        resolvedId = newId;
+        resolvedName = preferredName;
+      } else {
+        const dst = d.layers.find(
+          (l) => l.id === targetLayerId && l.kind === "world_labels" && l.levelId === d.activeLevelId,
+        );
+        if (!dst) return;
+        resolvedId = dst.id;
+        resolvedName = dst.name;
+      }
+      if (!resolvedId) return;
+      if (kind === "compass") {
+        d.world.overlays.compass = { ...d.world.overlays.compass, layerId: resolvedId };
+      } else if (kind === "scaleBar") {
+        d.world.overlays.scaleBar = { ...d.world.overlays.scaleBar, layerId: resolvedId };
+      } else if (kind === "legend" && d.world.overlays.legend) {
+        d.world.overlays.legend = { ...d.world.overlays.legend, layerId: resolvedId };
+      }
+    }, true);
+    if (resolvedId) {
+      const ovLabel =
+        kind === "scaleBar" ? "Scale Bar" : kind === "legend" ? "Travel Legend" : "Compass Rose";
+      const curSel = get().selection;
+      if (curSel?.kind === "world_overlay" && curSel.id === kind) {
+        set({ selection: { kind: "world_overlay", layerId: resolvedId, id: kind } });
+      }
+      get().pushToast(`Moved ${ovLabel} to "${resolvedName}"`, "success");
+    }
+    return resolvedId;
+  },
+
+  moveWorldLabelToNewLayer: (labelId) => {
+    const docBefore = get().getActiveDoc();
+    if (docBefore.mode !== "world" || !docBefore.world) return null;
+    const lblBefore = docBefore.world.labels.find((l) => l.id === labelId);
+    if (!lblBefore) return null;
+    let resolvedId: string | null = null;
+    let resolvedName = "";
+    get().commitDocMutation((d) => {
+      if (!d.world) return;
+      materializeWorldEntityLayerIds(d, "world_labels", d.activeLevelId);
+      const newId = `layer-wlbl-${Date.now()}`;
+      const newName = getNextDefaultWorldLayerName(d, "world_labels", d.activeLevelId);
+      let insertIdx = d.layers.length;
+      for (let i = d.layers.length - 1; i >= 0; i--) {
+        if (d.layers[i].levelId === d.activeLevelId && d.layers[i].kind === "world_labels") {
+          insertIdx = i + 1;
+          break;
+        }
+      }
+      d.layers.splice(insertIdx, 0, {
+        id: newId,
+        name: newName,
+        kind: "world_labels",
+        visible: true,
+        locked: false,
+        dmOnly: false,
+        opacity: 1,
+        blendMode: "normal",
+        levelId: d.activeLevelId,
+      });
+      const lbl = d.world.labels.find((l) => l.id === labelId);
+      if (lbl) lbl.layerId = newId;
+      resolvedId = newId;
+      resolvedName = newName;
+    }, true);
+    if (resolvedId) {
+      set({ selection: { kind: "world_label", layerId: resolvedId, id: labelId } });
+      get().pushToast(`Moved "${lblBefore.text}" to new layer "${resolvedName}"`, "success");
+    }
+    return resolvedId;
+  },
 
   createDetailWorldMap: (bounds, title, copyOpts) => {
     const parent = get().getActiveDoc();
@@ -9449,6 +9758,16 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
           d.world.subMapPins = d.world.subMapPins.filter((x) => x.id !== sel.id);
           return;
         }
+        if (sel.kind === "world_overlay") {
+          if (sel.id === "scaleBar") {
+            d.world.overlays.scaleBar.visible = false;
+          } else if (sel.id === "legend" && d.world.overlays.legend) {
+            d.world.overlays.legend.visible = false;
+          } else if (sel.id === "compass") {
+            d.world.overlays.compass.visible = false;
+          }
+          return;
+        }
       }
       const layer = d.layers.find((l) => l.id === sel.layerId);
       if (!layer || layer.locked) return;
@@ -9488,10 +9807,20 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
       }
     });
     set({ selection: null, dmNoteEditorTarget: null });
+    const overlayLabel =
+      sel.kind === "world_overlay"
+        ? sel.id === "scaleBar"
+          ? "Map Scale Bar"
+          : sel.id === "legend"
+            ? "Travel Legend Box"
+            : "Compass Rose"
+        : null;
     get().pushToast(
-      deletedWallPortalCount > 0
-        ? `Deleted wall and ${deletedWallPortalCount} attached door${deletedWallPortalCount === 1 ? "" : "s"} / window${deletedWallPortalCount === 1 ? "" : "s"}`
-        : "Deleted selected item",
+      overlayLabel
+        ? `Hid ${overlayLabel} — press Ctrl+Z to undo or re-enable in Ornaments (H)`
+        : deletedWallPortalCount > 0
+          ? `Deleted wall and ${deletedWallPortalCount} attached door${deletedWallPortalCount === 1 ? "" : "s"} / window${deletedWallPortalCount === 1 ? "" : "s"}`
+          : "Deleted selected item",
     );
   },
 

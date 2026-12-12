@@ -25,6 +25,7 @@ import {
   hexToRgbTriplet,
   resolveGhostTintHex,
   resolveWorldLayerBand,
+  resolveWorldOverlayLayerId,
   type GhostBlueprintOptions,
   type GhostLabelDensity,
 } from "@/engine/layerMeta";
@@ -58,6 +59,7 @@ import type {
   WorldBiomeStroke,
   WorldLabel,
   WorldMapData,
+  WorldOverlayKind,
   WorldRegion,
   WorldRiver,
   WorldTrail,
@@ -1234,9 +1236,21 @@ function hashBiomeStrokesSubset(strokes: WorldBiomeStroke[]): string {
   let h = strokes.length * 31;
   for (let i = 0; i < strokes.length; i++) {
     const s = strokes[i];
+    const n = s.points.length;
+    const p0 = n > 0 ? s.points[0] : null;
+    const pMid = n > 2 ? s.points[n >> 1] : null;
+    const pLast = n > 0 ? s.points[n - 1] : null;
+    let idHash = 0;
+    for (let ci = 0; ci < s.id.length; ci++) {
+      idHash = (Math.imul(idHash, 31) + s.id.charCodeAt(ci)) | 0;
+    }
     h =
       (Math.imul(h, 31) +
-        s.points.length +
+        n +
+        idHash +
+        (p0 ? Math.round(p0.x * 20) * 13 + Math.round(p0.y * 20) * 29 : 0) +
+        (pMid ? Math.round(pMid.x * 20) * 17 + Math.round(pMid.y * 20) * 37 : 0) +
+        (pLast ? Math.round(pLast.x * 20) * 23 + Math.round(pLast.y * 20) * 41 : 0) +
         Math.round(s.radiusCells * 10) +
         Math.round(s.opacity * 100) +
         Math.round(s.softness * 100) +
@@ -1287,7 +1301,7 @@ function hashBiomeStrokesSubset(strokes: WorldBiomeStroke[]): string {
 }
 
 /** Ground-only biome signature (strictly excludes overhead target="atmosphere" Fog/Mist strokes so fog edits pay 0ms base-plate cost!) */
-function computeBiomeSignature(world: WorldMapData): string {
+export function computeBiomeSignature(world: WorldMapData): string {
   if (world.groundBiomesVisible === false) return "ground:off";
   const gOp = Math.max(0, Math.min(1, world.groundBiomesOpacity ?? 1));
   if (gOp <= 0.005) return "ground:off";
@@ -3582,6 +3596,8 @@ function getOrBuildWorldBasePlate(
         return recordActive(cachedInteractivePlate);
       }
     }
+  } else if (cachedInteractivePlate && cachedInteractivePlate.docSig !== docSig) {
+    cachedInteractivePlate = null;
   }
 
   // 1. When zoomed in inside the live viewport, update/build ONLY the 1:1 Hi-DPI Detail Plate
@@ -6433,6 +6449,7 @@ function drawCompassRoseOverlay(
   const img = texturePool.get(url);
 
   ctx.save();
+  const baseAlpha = ctx.globalAlpha;
   ctx.translate(cx, cy);
   const rotRad = (compass.rotationDeg * Math.PI) / 180;
   ctx.rotate(rotRad);
@@ -6442,7 +6459,7 @@ function drawCompassRoseOverlay(
 
   if (img) {
     const compassPrint = resolveWorldPrintProfile(world.theme);
-    ctx.globalAlpha = 0.90;
+    ctx.globalAlpha = baseAlpha * 0.90;
     if (!interactive && compassPrint.grounding <= 0.12) {
       ctx.shadowColor = "rgba(20, 14, 8, 0.28)";
       ctx.shadowBlur = Math.min(8, Math.max(2, ppc * 0.1));
@@ -6495,7 +6512,7 @@ function drawCompassRoseOverlay(
       { ch: "W", x: -halfW - gap, y: 0 },
     ];
     ctx.save();
-    ctx.globalAlpha = 0.96;
+    ctx.globalAlpha = baseAlpha * 0.96;
     ctx.font = `italic 700 ${cFontPx.toFixed(1)}px ${world.theme.fontFamilyDisplay}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -6522,6 +6539,206 @@ function drawCompassRoseOverlay(
   ctx.restore();
 }
 
+export type { WorldOverlayKind };
+
+export interface WorldOverlayRectCells {
+  x0: number;
+  y0: number;
+  w: number;
+  h: number;
+  cx: number;
+  cy: number;
+}
+
+/**
+ * Pure cell-space bounding box of the Compass Rose overlay, shared by rendering,
+ * canvas hit-testing, and selection chrome.
+ */
+export function getWorldCompassBoundsCells(
+  world: WorldMapData,
+): WorldOverlayRectCells | null {
+  const { compass } = world.overlays;
+  if (!compass.visible) return null;
+  const s = Math.max(0.35, Math.min(2.5, compass.scale || 1));
+  const sizeCells = 4.2 * s;
+  const cardinalPad = compass.showCardinals ? 0.55 * s : 0.12 * s;
+  const half = sizeCells * 0.46 + cardinalPad;
+  return {
+    x0: compass.x - half,
+    y0: compass.y - half,
+    w: half * 2,
+    h: half * 2,
+    cx: compass.x,
+    cy: compass.y,
+  };
+}
+
+/**
+ * Pure cell-space bounding box of the Scale Bar overlay, shared by rendering,
+ * canvas hit-testing, and selection chrome.
+ */
+export function getWorldScaleBarBoundsCells(
+  world: WorldMapData,
+): WorldOverlayRectCells | null {
+  const { scaleBar } = world.overlays;
+  if (!scaleBar.visible) return null;
+  const userScale = Math.max(0.5, Math.min(2.0, scaleBar.scale ?? 1));
+  const segs = Math.max(2, Math.min(8, Math.round(scaleBar.segments || 4)));
+  const segCells = 1.6 * userScale;
+  const totalW = segCells * segs;
+  const barH = 0.24 * userScale;
+  const padX = 0.32 * userScale;
+  const x0 = scaleBar.x - totalW * 0.5 - padX;
+  const y0 = scaleBar.y - barH * 2.55;
+  const w = totalW + padX * 2;
+  const h = barH * 3.55;
+  return {
+    x0,
+    y0,
+    w,
+    h,
+    cx: x0 + w * 0.5,
+    cy: y0 + h * 0.5,
+  };
+}
+
+/**
+ * Pure cell-space bounding box of the Travel Legend Box overlay, shared by rendering,
+ * canvas hit-testing, and selection chrome.
+ */
+export function getWorldLegendBoundsCells(
+  world: WorldMapData,
+  measureCtx?: CanvasRenderingContext2D | null,
+): WorldOverlayRectCells | null {
+  const legend = world.overlays.legend;
+  if (!legend || !legend.visible || legend.entries.length === 0) return null;
+  const userScale = Math.max(0.5, Math.min(2.0, legend.scale ?? 1));
+  const refPpc = 32;
+  const fPx = 11.5 * userScale;
+  const rowH = 15.8 * userScale;
+  const swatchW = 48 * userScale;
+  const padX = 13 * userScale;
+  const padY = 10 * userScale;
+  const titleH = legend.title ? rowH * 1.1 : 0;
+
+  let maxTextPx = 60 * userScale;
+  if (measureCtx) {
+    measureCtx.save();
+    measureCtx.font = `600 ${fPx.toFixed(1)}px ${world.theme.fontFamilyBody}`;
+    for (const e of legend.entries) {
+      maxTextPx = Math.max(maxTextPx, measureCtx.measureText(e.label).width);
+    }
+    if (legend.title) {
+      measureCtx.font = `700 ${(fPx * 1.05).toFixed(1)}px ${world.theme.fontFamilyDisplay}`;
+      maxTextPx = Math.max(maxTextPx, measureCtx.measureText(legend.title).width - swatchW);
+    }
+    measureCtx.restore();
+  } else {
+    for (const e of legend.entries) {
+      maxTextPx = Math.max(maxTextPx, e.label.length * 6.35 * userScale);
+    }
+  }
+
+  const bw = (padX * 2 + maxTextPx + 12 * userScale + swatchW) / refPpc;
+  const bh = (padY * 2 + titleH + legend.entries.length * rowH) / refPpc;
+  const x0 = legend.x - bw * 0.5;
+  const y0 = legend.y - bh * 0.5;
+  return {
+    x0,
+    y0,
+    w: bw,
+    h: bh,
+    cx: legend.x,
+    cy: legend.y,
+  };
+}
+
+/**
+ * Returns true when the Scale Bar and Travel Legend Box are both visible and stacked
+ * closely enough to behave as a paired cartographic cartouche.
+ */
+export function areScaleBarAndLegendPaired(world: WorldMapData): boolean {
+  const { scaleBar, legend } = world.overlays;
+  if (!scaleBar.visible || !legend?.visible || legend.entries.length === 0) return false;
+  return (
+    Math.abs(scaleBar.x - legend.x) <= 2.6 &&
+    Math.abs(scaleBar.y - legend.y) <= 3.6
+  );
+}
+
+/**
+ * Returns the topmost cartographic ornament (`legend` | `scaleBar` | `compass`) under `pt` (cells).
+ * Pass `allowedKinds` to restrict hits to ornaments owned by visible, unlocked `world_labels` layers.
+ */
+export function hitTestWorldOverlay(
+  pt: { x: number; y: number },
+  world: WorldMapData,
+  measureCtx?: CanvasRenderingContext2D | null,
+  allowedKinds?: ReadonlySet<WorldOverlayKind> | null,
+): WorldOverlayKind | null {
+  const order: WorldOverlayKind[] = ["legend", "scaleBar", "compass"];
+  for (const kind of order) {
+    if (allowedKinds && !allowedKinds.has(kind)) continue;
+    const rect =
+      kind === "legend"
+        ? getWorldLegendBoundsCells(world, measureCtx)
+        : kind === "scaleBar"
+          ? getWorldScaleBarBoundsCells(world)
+          : getWorldCompassBoundsCells(world);
+    if (!rect) continue;
+    const pad = 0.14;
+    if (
+      pt.x >= rect.x0 - pad &&
+      pt.x <= rect.x0 + rect.w + pad &&
+      pt.y >= rect.y0 - pad &&
+      pt.y <= rect.y0 + rect.h + pad
+    ) {
+      return kind;
+    }
+  }
+  return null;
+}
+
+export function getScaleBarUnitInfo(unit: WorldMapData["overlays"]["scaleBar"]["unit"]): {
+  mult: number;
+  label: string;
+} {
+  if (unit === "km") return { mult: 1.60934, label: "km" };
+  if (unit === "leagues") return { mult: 1 / 3, label: "leagues" };
+  return { mult: 1, label: "mi" };
+}
+
+/**
+ * Exact cartographic distance represented by the full width of the Scale Bar,
+ * shared identically by canvas rendering, Selection Pill metadata, and the direct Max Distance editor.
+ */
+export function computeScaleBarTotalUnits(
+  scaleBar: WorldMapData["overlays"]["scaleBar"],
+): { totalUnits: number; unitLabel: string } {
+  const userScale = Math.max(0.5, Math.min(2.0, scaleBar.scale ?? 1));
+  const segs = Math.max(2, Math.min(8, Math.round(scaleBar.segments || 4)));
+  const segCells = 1.6 * userScale;
+  const { mult, label } = getScaleBarUnitInfo(scaleBar.unit);
+  const totalUnits = Math.max(1, Math.round(scaleBar.milesPerCell * segCells * segs * mult));
+  return { totalUnits, unitLabel: label };
+}
+
+/**
+ * Back-solves `milesPerCell` so the rendered Scale Bar displays the user's requested `targetTotalUnits`.
+ */
+export function solveMilesPerCellForTargetTotal(
+  scaleBar: WorldMapData["overlays"]["scaleBar"],
+  targetTotalUnits: number,
+): number {
+  const safeTarget = Math.max(1, Math.min(100000, targetTotalUnits));
+  const userScale = Math.max(0.5, Math.min(2.0, scaleBar.scale ?? 1));
+  const segs = Math.max(2, Math.min(8, Math.round(scaleBar.segments || 4)));
+  const segCells = 1.6 * userScale;
+  const { mult } = getScaleBarUnitInfo(scaleBar.unit);
+  const mpc = safeTarget / Math.max(0.0001, segCells * segs * mult);
+  return Math.max(0.1, Math.min(5000, Math.round(mpc * 100) / 100));
+}
+
 function drawScaleBarOverlay(
   ctx: CanvasRenderingContext2D,
   world: WorldMapData,
@@ -6530,29 +6747,27 @@ function drawScaleBarOverlay(
 ) {
   const { scaleBar } = world.overlays;
   if (!scaleBar.visible) return;
+  const userScale = Math.max(0.5, Math.min(2.0, scaleBar.scale ?? 1));
   const segs = Math.max(2, Math.min(8, Math.round(scaleBar.segments || 4)));
-  const segCells = 1.6;
-  const halfWCells = segCells * segs * 0.5 + 1.5;
+  const segCells = 1.6 * userScale;
+  const halfWCells = segCells * segs * 0.5 + 1.5 * userScale;
   if (
     vp &&
     (scaleBar.x + halfWCells < vp.minX ||
       scaleBar.x - halfWCells > vp.maxX ||
-      scaleBar.y + 2.0 < vp.minY ||
-      scaleBar.y - 2.0 > vp.maxY)
+      scaleBar.y + 2.0 * userScale < vp.minY ||
+      scaleBar.y - 2.0 * userScale > vp.maxY)
   ) {
     return;
   }
-  const scale = ppc / 32;
+  const scale = (ppc / 32) * userScale;
   const segW = segCells * ppc;
   const totalW = segW * segs;
-  const barH = Math.max(2.0, ppc * 0.24);
+  const barH = Math.max(2.0, ppc * 0.24 * userScale);
   const x0 = scaleBar.x * ppc - totalW / 2;
   const y0 = scaleBar.y * ppc;
 
-  const unitMult = scaleBar.unit === "km" ? 1.60934 : scaleBar.unit === "leagues" ? 1 / 3 : 1;
-  const unitLabel = scaleBar.unit === "km" ? "km" : scaleBar.unit === "leagues" ? "leagues" : "mi";
-  const milesPerSeg = scaleBar.milesPerCell * segCells;
-  const totalUnits = Math.round(milesPerSeg * segs * unitMult);
+  const { totalUnits, unitLabel } = computeScaleBarTotalUnits(scaleBar);
 
   const ink = world.theme.coastlineInkHex || "#2F2014";
   const paper = world.theme.landBaseColorHex || "#EFE4CA";
@@ -6561,10 +6776,11 @@ function drawScaleBarOverlay(
   const compactOverlay = Boolean(world.overlays.legend?.visible) && darkOcean;
 
   ctx.save();
+  const baseAlpha = ctx.globalAlpha;
   if (!compactOverlay) {
     // Subtle parchment backing plate for legibility over medium-tone ocean or land
     ctx.fillStyle = world.theme.labelOutlineHex;
-    ctx.globalAlpha = 0.72;
+    ctx.globalAlpha = baseAlpha * 0.72;
     ctx.beginPath();
     ctx.roundRect(
       x0 - 10 * scale,
@@ -6574,11 +6790,11 @@ function drawScaleBarOverlay(
       Math.max(1.2, 4 * scale),
     );
     ctx.fill();
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = baseAlpha;
   }
 
   ctx.strokeStyle = compactOverlay ? "#14110D" : ink;
-  ctx.lineWidth = Math.max(0.5, ppc * 0.035);
+  ctx.lineWidth = Math.max(0.5, ppc * 0.035 * userScale);
 
   if (scaleBar.style === "minimal") {
     ctx.beginPath();
@@ -6602,7 +6818,7 @@ function drawScaleBarOverlay(
     ctx.strokeRect(x0, y0 - barH * 0.5, totalW, barH);
   }
 
-  const fPx = Math.max(3.0, ppc * 0.38);
+  const fPx = Math.max(3.0, ppc * 0.38 * userScale);
   ctx.font = `700 ${fPx.toFixed(1)}px ${world.theme.fontFamilyBody}`;
   ctx.textBaseline = "bottom";
   const drawScaleText = (txt: string, tx: number, align: CanvasTextAlign) => {
@@ -6640,17 +6856,18 @@ function drawLegendOverlay(
 ) {
   const legend = world.overlays.legend;
   if (!legend || !legend.visible || legend.entries.length === 0) return;
+  const userScale = Math.max(0.5, Math.min(2.0, legend.scale ?? 1));
   if (
     vp &&
-    (legend.x + 8 < vp.minX ||
-      legend.x - 8 > vp.maxX ||
-      legend.y + 5 < vp.minY ||
-      legend.y - 5 > vp.maxY)
+    (legend.x + 8 * userScale < vp.minX ||
+      legend.x - 8 * userScale > vp.maxX ||
+      legend.y + 5 * userScale < vp.minY ||
+      legend.y - 5 * userScale > vp.maxY)
   ) {
     return;
   }
 
-  const scale = ppc / 32;
+  const scale = (ppc / 32) * userScale;
   const fPx = Math.max(2.5, 11.5 * scale);
   const rowH = Math.max(3.5, 15.8 * scale);
   const swatchW = Math.max(8, 48 * scale);
@@ -8165,6 +8382,10 @@ export function renderWorldMapScene(
       lastNonLabelLayerIdx = j;
     }
 
+    const compassOwnerId = resolveWorldOverlayLayerId(doc, world.overlays.compass, activeRealmId);
+    const scaleBarOwnerId = resolveWorldOverlayLayerId(doc, world.overlays.scaleBar, activeRealmId);
+    const legendOwnerId = resolveWorldOverlayLayerId(doc, world.overlays.legend, activeRealmId);
+
     // Unified Bottom-to-Top Layer Stack Walk: EVERY World cartography & asset layer composites in exact user order!
     for (let i = 0; i < activeRealmLayers.length; i++) {
       const layer = activeRealmLayers[i];
@@ -8294,6 +8515,30 @@ export function renderWorldMapScene(
             drawLabelsSlice(bucket, layer.opacity, layer.blendMode || "normal");
           }
         }
+        // Composite any Cartographic Ornaments (Compass Rose, Scale Bar, Travel Legend) owned by this `world_labels` layer
+        // honoring the layer's exact visibility, DM-only shield, opacity, blend mode, and Z-order!
+        const ownsCompass = compassOwnerId === layer.id && world.overlays.compass.visible;
+        const ownsScaleBar = scaleBarOwnerId === layer.id && world.overlays.scaleBar.visible;
+        const ownsLegend =
+          legendOwnerId === layer.id &&
+          Boolean(world.overlays.legend?.visible && world.overlays.legend.entries.length > 0);
+        if (ownsCompass || ownsScaleBar || ownsLegend) {
+          targetCtx.save();
+          targetCtx.globalAlpha = Math.max(0, Math.min(1, layer.opacity));
+          if (layer.blendMode && layer.blendMode !== "normal") {
+            targetCtx.globalCompositeOperation = layer.blendMode as GlobalCompositeOperation;
+          }
+          if (ownsCompass) {
+            drawCompassRoseOverlay(targetCtx, world, ppc, assetLookup, vp, interactive);
+          }
+          if (ownsScaleBar) {
+            drawScaleBarOverlay(targetCtx, world, ppc, vp);
+          }
+          if (ownsLegend) {
+            drawLegendOverlay(targetCtx, world, ppc, vp, interactive);
+          }
+          targetCtx.restore();
+        }
       }
     }
 
@@ -8308,14 +8553,15 @@ export function renderWorldMapScene(
     }
     ensureArtPrintInline();
 
-    if (labelsPack.layers.length === 0 && world.labelsVisible !== false) {
-      drawLabelsSlice(world.labels, 1, "normal");
+    if (labelsPack.layers.length === 0) {
+      if (world.labelsVisible !== false) {
+        drawLabelsSlice(world.labels, 1, "normal");
+      }
+      // Fallback for synthetic/unmigrated docs that have no `world_labels` layer row
+      drawCompassRoseOverlay(targetCtx, world, ppc, assetLookup, vp, interactive);
+      drawScaleBarOverlay(targetCtx, world, ppc, vp);
+      drawLegendOverlay(targetCtx, world, ppc, vp, interactive);
     }
-
-    // 9. Compass Rose, Calibrated Scale Bar & Custom Travel Legend Key Plaque (frustum-culled!)
-    drawCompassRoseOverlay(targetCtx, world, ppc, assetLookup, vp, interactive);
-    drawScaleBarOverlay(targetCtx, world, ppc, vp);
-    drawLegendOverlay(targetCtx, world, ppc, vp, interactive);
 
     // 10. Sub-Map Link Pins (shown in DM/Editor mode, stripped in spoiler-free Player View)
     if (opts.dmView) {

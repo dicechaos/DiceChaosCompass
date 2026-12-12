@@ -1831,3 +1831,120 @@ export function syncPortalsForWallEdit(
     changed,
   };
 }
+
+export interface WallBoundsAndPivot {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  width: number;
+  height: number;
+  cx: number;
+  cy: number;
+}
+
+export interface WallRotateGizmoGeometry {
+  pivotScr: Point2D;
+  stalkStartScr: Point2D;
+  knobScr: Point2D;
+  flipBottom: boolean;
+  stalkDistPx: number;
+}
+
+/**
+ * Computes the sampled axis-aligned bounds and center pivot of a wall (including any
+ * curved `segmentCurves` arches so rotate anchors never collide with bowed wall arcs).
+ */
+export function getWallBoundsAndPivot(
+  wall: Pick<WallSegment, "points" | "closed" | "curved" | "segmentCurves">,
+): WallBoundsAndPivot | null {
+  if (!wall.points || wall.points.length < 2) return null;
+  const sampled = sampleWallPoints(wall, 8);
+  const pts = sampled.length >= 2 ? sampled : wall.points;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of pts) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) return null;
+  return {
+    minX,
+    minY,
+    maxX,
+    maxY,
+    width: maxX - minX,
+    height: maxY - minY,
+    cx: (minX + maxX) * 0.5,
+    cy: (minY + maxY) * 0.5,
+  };
+}
+
+/**
+ * Rigidly rotates every control vertex around `pivot` by `deltaRad` (clockwise in screen space).
+ * Because rigid 2D rotation preserves chord lengths and left-normals, `segmentCurves` signed
+ * sagittas remain 100% invariant with zero distortion.
+ */
+export function rotateWallPointsAroundPivot(
+  points: ReadonlyArray<Point2D>,
+  pivot: Point2D,
+  deltaRad: number,
+): Point2D[] {
+  const cos = Math.cos(deltaRad);
+  const sin = Math.sin(deltaRad);
+  return points.map((pt) => {
+    const dx = pt.x - pivot.x;
+    const dy = pt.y - pivot.y;
+    return {
+      x: Math.round((pivot.x + dx * cos - dy * sin) * 10000) / 10000,
+      y: Math.round((pivot.y + dx * sin + dy * cos) * 10000) / 10000,
+    };
+  });
+}
+
+/**
+ * Single source of truth for the Selected Wall Rotate Anchor (stalk + lollipop knob) shared
+ * by both `MapCanvas` rendering and pointer hit-testing. Automatically flips below the wall
+ * when the top handle would clip near the top viewport edge.
+ */
+export function computeWallRotateGizmo(
+  bounds: WallBoundsAndPivot,
+  cam: { x: number; y: number; cellPx: number },
+  deltaRad = 0,
+  forcedFlipBottom?: boolean,
+): WallRotateGizmoGeometry {
+  const pivotScr: Point2D = {
+    x: cam.x + bounds.cx * cam.cellPx,
+    y: cam.y + bounds.cy * cam.cellPx,
+  };
+  const halfHPx = bounds.height * cam.cellPx * 0.5;
+  const padPx = 12;
+  const stalkLenPx = 24;
+  const startDist = halfHPx + padPx;
+  const knobDist = startDist + stalkLenPx;
+  const flipBottom =
+    forcedFlipBottom !== undefined
+      ? forcedFlipBottom
+      : pivotScr.y - knobDist < 20;
+
+  const dirX = flipBottom ? -Math.sin(deltaRad) : Math.sin(deltaRad);
+  const dirY = flipBottom ? Math.cos(deltaRad) : -Math.cos(deltaRad);
+
+  return {
+    pivotScr,
+    stalkStartScr: {
+      x: pivotScr.x + dirX * startDist,
+      y: pivotScr.y + dirY * startDist,
+    },
+    knobScr: {
+      x: pivotScr.x + dirX * knobDist,
+      y: pivotScr.y + dirY * knobDist,
+    },
+    flipBottom,
+    stalkDistPx: knobDist,
+  };
+}

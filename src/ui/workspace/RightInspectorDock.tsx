@@ -79,6 +79,7 @@ import {
   getWorldLayerBandMeta,
   isWorldCartographyLayerKind,
   resolveWorldLayerBand,
+  resolveWorldOverlayLayerId,
   suggestLayerNameFromContents,
   summarizeLevel,
 } from "@/engine/layerMeta";
@@ -323,6 +324,14 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
   const soloLayerId = useDocumentStore((s) => s.soloLayerId);
   const lockLowerFloors = useDocumentStore((s) => s.lockLowerFloors);
   const activeMorphObjectId = useDocumentStore((s) => s.activeMorphObjectId);
+  const worldThemeTab = useDocumentStore((s) => s.worldThemeTab);
+  const inspectorBodyRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (inspectorBodyRef.current) {
+      inspectorBodyRef.current.scrollTop = 0;
+    }
+  }, [activeTool, selection?.kind, selection?.id, doc.id, worldThemeTab]);
 
   const sortedLevels = useMemo(
     () => sortLevelsTopDown(doc.levels, doc.mode),
@@ -1261,6 +1270,120 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
         checked: layer.dmOnly,
         onSelect: () => st.toggleLayerDmOnly(layer.id),
       },
+      ...(doc.mode === "world" && layer.kind === "world_labels" && doc.world
+        ? (() => {
+            const ov = doc.world.overlays;
+            const sbVis = Boolean(ov.scaleBar.visible);
+            const legVis = Boolean(ov.legend?.visible);
+            const cmpVis = Boolean(ov.compass.visible);
+            const sbOwner = resolveWorldOverlayLayerId(doc, ov.scaleBar, layer.levelId);
+            const legOwner = resolveWorldOverlayLayerId(doc, ov.legend, layer.levelId);
+            const cmpOwner = resolveWorldOverlayLayerId(doc, ov.compass, layer.levelId);
+            return [
+              { type: "separator" as const },
+              {
+                type: "submenu" as const,
+                id: "lyr-world-ornaments",
+                label: "Cartographic Ornaments",
+                items: [
+                  {
+                    id: "lyr-ov-sb-toggle",
+                    label: sbOwner === layer.id ? "Show Scale Bar" : "Show Scale Bar (Assign Here)",
+                    checked: sbVis,
+                    onSelect: () =>
+                      st.updateWorldOverlays(
+                        {
+                          scaleBar: {
+                            visible: !sbVis,
+                            ...(!sbVis ? { layerId: layer.id } : {}),
+                          },
+                        },
+                        true,
+                      ),
+                  },
+                  {
+                    id: "lyr-ov-leg-toggle",
+                    label:
+                      legOwner === layer.id
+                        ? "Show Travel Legend"
+                        : "Show Travel Legend (Assign Here)",
+                    checked: legVis,
+                    onSelect: () =>
+                      st.updateWorldOverlays(
+                        {
+                          legend: {
+                            visible: !legVis,
+                            ...(!legVis ? { layerId: layer.id } : {}),
+                          },
+                        },
+                        true,
+                      ),
+                  },
+                  {
+                    id: "lyr-ov-cmp-toggle",
+                    label:
+                      cmpOwner === layer.id ? "Show Compass Rose" : "Show Compass Rose (Assign Here)",
+                    checked: cmpVis,
+                    onSelect: () =>
+                      st.updateWorldOverlays(
+                        {
+                          compass: {
+                            visible: !cmpVis,
+                            ...(!cmpVis ? { layerId: layer.id } : {}),
+                          },
+                        },
+                        true,
+                      ),
+                  },
+                  { type: "separator" as const },
+                  {
+                    id: "lyr-ov-sel-sb",
+                    label: "Select & Edit Scale Bar",
+                    disabled: !sbVis || layer.locked,
+                    onSelect: () =>
+                      st.setSelection({
+                        kind: "world_overlay",
+                        layerId: sbOwner ?? layer.id,
+                        id: "scaleBar",
+                      }),
+                  },
+                  {
+                    id: "lyr-ov-sel-leg",
+                    label: "Select & Edit Travel Legend",
+                    disabled: !legVis || layer.locked,
+                    onSelect: () =>
+                      st.setSelection({
+                        kind: "world_overlay",
+                        layerId: legOwner ?? layer.id,
+                        id: "legend",
+                      }),
+                  },
+                  {
+                    id: "lyr-ov-sel-cmp",
+                    label: "Select & Edit Compass Rose",
+                    disabled: !cmpVis || layer.locked,
+                    onSelect: () =>
+                      st.setSelection({
+                        kind: "world_overlay",
+                        layerId: cmpOwner ?? layer.id,
+                        id: "compass",
+                      }),
+                  },
+                  { type: "separator" as const },
+                  {
+                    id: "lyr-ov-open-h",
+                    label: "Open Ornaments Studio (H)",
+                    onSelect: () => {
+                      st.setWorldThemeTab("ornaments");
+                      st.setSelection(null);
+                      st.setActiveTool("world_theme");
+                    },
+                  },
+                ],
+              },
+            ];
+          })()
+        : []),
       { type: "separator" },
       ...(sortedLevels.length > 1 && layer.kind !== "world_biomes"
         ? [
@@ -2567,7 +2690,13 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                               ? "Edit Door / Window"
                               : selectedDmNote
                                 ? "Edit DM Secret Note"
-                                : activeTool === "light"
+                                : selection?.kind === "world_overlay"
+                                  ? selection.id === "scaleBar"
+                                    ? "Scale Bar Inspector"
+                                    : selection.id === "legend"
+                                      ? "Travel Legend Inspector"
+                                      : "Compass Rose Inspector"
+                                  : activeTool === "light"
                                   ? "Lighting & Atmosphere"
                                   : activeTool === "cave"
                                     ? "Cave & Dungeon Studio"
@@ -2642,7 +2771,7 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
           </button>
         </div>
 
-        <div className="dc-section-body dc-scroll">
+        <div ref={inspectorBodyRef} className="dc-section-body dc-scroll">
           {/* Unified Selected Item Identity Card (always tells you the exact object/type/layer selected!) */}
           {(() => {
             const selInfo = describeSelection(doc, selection, vaultById);
@@ -3706,8 +3835,70 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                 <strong style={{ color: "var(--accent-gold)" }}>
                   {selectedWall.points.length} corners · {segCount} section{segCount === 1 ? "" : "s"}
                 </strong>{" "}
-                · <strong>Drag +</strong> or <strong>Right-click</strong> to add node / split ·{" "}
-                <strong>Shift+Drag / Double-Click +</strong> to curve · <strong>Alt+Click</strong> dot to remove.
+                · <strong>Drag gold knob</strong> or <strong>Q/E</strong> to rotate ·{" "}
+                <strong>Drag +</strong> to add node · <strong>Shift+Drag / Dbl-Click +</strong> to curve ·{" "}
+                <strong>Alt+Click</strong> dot to remove.
+              </div>
+
+              {/* Quick Wall Rotation Bar (syncs attached doors & room floor fill cleanly) */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 6,
+                  padding: "6px 7px",
+                  borderRadius: 6,
+                  background: "var(--bg-panel)",
+                  border: "1px solid var(--border-subtle)",
+                  marginBottom: 8,
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: 9.5,
+                    fontWeight: 700,
+                    letterSpacing: "0.05em",
+                    textTransform: "uppercase",
+                    color: "var(--accent-gold)",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Rotate Wall
+                </span>
+                <div style={{ display: "inline-flex", gap: 4 }}>
+                  {(
+                    [
+                      [-Math.PI / 2, "-90°", true],
+                      [-Math.PI / 12, "-15°", true],
+                      [Math.PI / 12, "+15°", false],
+                      [Math.PI / 2, "+90°", false],
+                    ] as const
+                  ).map(([rad, lbl, ccw]) => (
+                    <button
+                      key={lbl}
+                      type="button"
+                      className="dc-chip"
+                      title={`Rotate selected wall ${lbl} around its center (also drag gold knob or press Q / E)`}
+                      style={{
+                        fontSize: 10,
+                        padding: "2px 6px",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 3,
+                        fontFamily: "var(--font-mono)",
+                      }}
+                      onClick={() =>
+                        useDocumentStore
+                          .getState()
+                          .rotateWall(selection.layerId, selectedWall.id, rad, true)
+                      }
+                    >
+                      {ccw ? <RotateCcw size={9.5} /> : <RotateCw size={9.5} />}
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {/* Per-Section Straight <-> Curved Editor Card */}
@@ -4663,14 +4854,15 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
             <RoofStudioPanel selectedRoof={{ layerId: selection.layerId, roof: selectedRoof }} />
           )}
 
-          {/* Selected World Atlas Entity Inspector (Label / River / Trail / Region / Pin) */}
+          {/* Selected World Atlas Entity Inspector (Label / River / Trail / Region / Pin / Cartographic Ornament) */}
           {doc.mode === "world" &&
             selection &&
             (selection.kind === "world_label" ||
               selection.kind === "world_river" ||
               selection.kind === "world_trail" ||
               selection.kind === "world_region" ||
-              selection.kind === "world_pin") && <WorldStudioPanel />}
+              selection.kind === "world_pin" ||
+              selection.kind === "world_overlay") && <WorldStudioPanel />}
 
           {/* Default / Tool-Specific Controls */}
           {!selectedObject &&
@@ -4690,7 +4882,8 @@ export const RightInspectorDock: React.FC<RightInspectorDockProps> = React.memo(
                 selection.kind === "world_river" ||
                 selection.kind === "world_trail" ||
                 selection.kind === "world_region" ||
-                selection.kind === "world_pin")
+                selection.kind === "world_pin" ||
+                selection.kind === "world_overlay")
             ) && (
             <div>
               {doc.mode === "world" &&

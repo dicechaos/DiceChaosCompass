@@ -1,8 +1,6 @@
 import React, { useMemo, useRef, useState } from "react";
 import {
-  ArrowDown,
   ArrowLeftRight,
-  ArrowUp,
   ChevronDown,
   ChevronUp,
   CloudFog,
@@ -53,6 +51,13 @@ import { describeMultiWorldEntities } from "@/engine/groupTransform";
 import {
   computeOverlandTravelBreakdown,
 } from "@/engine/worldEngine";
+import type { WorldOverlayKind } from "@/engine/worldRenderer";
+import {
+  CompassOverlayEditor,
+  ScaleBarOverlayEditor,
+  SelectedWorldOverlayInspector,
+  TravelLegendOverlayEditor,
+} from "@/ui/workspace/WorldOverlayEditor";
 import {
   clearPinnedWorldNames,
   deleteCustomNameList,
@@ -216,12 +221,6 @@ const REGION_FILL_PATTERNS: Array<{ id: WorldRegionFillPattern; label: string }>
   { id: "hatch", label: "Hatch" },
   { id: "crosshatch", label: "Crosshatch" },
   { id: "hollow", label: "Border Only" },
-];
-
-const SCALE_BAR_STYLES: Array<{ id: "classic" | "double_bar" | "minimal"; label: string }> = [
-  { id: "classic", label: "Classic" },
-  { id: "double_bar", label: "Double Bar" },
-  { id: "minimal", label: "Minimal" },
 ];
 
 const pillBtnStyle = (active: boolean, accent = "#E5A93C"): React.CSSProperties => ({
@@ -470,6 +469,7 @@ export const WorldStudioPanel: React.FC = () => {
   );
   const activeTool = useDocumentStore((s) => s.activeTool);
   const selection = useDocumentStore((s) => s.selection);
+  const undoCount = useDocumentStore((s) => s.undoStack.length);
 
   // Select & multi-select state
   const worldSelectFilter = useDocumentStore((s) => s.worldSelectFilter);
@@ -514,7 +514,7 @@ export const WorldStudioPanel: React.FC = () => {
     loadCustomBiomeSwatches(),
   );
   const [nameGenExpanded, setNameGenExpanded] = useState(false);
-  const [themeTab, setThemeTab] = useState<"theme" | "coast" | "ornaments">("theme");
+  const themeTab = useDocumentStore((s) => s.worldThemeTab);
   const [pinPreviewLinks, setPinPreviewLinks] = useState(false);
   const pinLabelBeforeEditRef = useRef("");
 
@@ -608,18 +608,6 @@ export const WorldStudioPanel: React.FC = () => {
   const worldCropCopyVectors = useDocumentStore((s) => s.worldCropCopyVectors);
   const worldPinPlaceMode = useDocumentStore((s) => s.worldPinPlaceMode);
   const worldMeasureWaypoints = useDocumentStore((s) => s.worldMeasureWaypoints);
-
-  // Vault compass assets
-  const vaultAssets = useVaultStore((s) => s.assets);
-  const compassAssets = useMemo(
-    () =>
-      vaultAssets.filter(
-        (a) =>
-          (a.id.startsWith("world-atlas/") || a.category === "symbol") &&
-          (/compass|windrose/i.test(a.id) || /compass|windrose/i.test(a.displayName)),
-      ),
-    [vaultAssets],
-  );
 
   // Custom saved themes
   const [customThemes, setCustomThemes] = useState<WorldThemeConfig[]>(() =>
@@ -750,8 +738,19 @@ export const WorldStudioPanel: React.FC = () => {
   });
 
   // =========================================================================
-  // 1. Selected World Entity Inspectors (Label / River / Trail / Region / Pin)
+  // 1. Selected World Entity Inspectors (Ornament / Label / River / Trail / Region / Pin)
   // =========================================================================
+  if (selection?.kind === "world_overlay") {
+    const overlayKind = selection.id as WorldOverlayKind;
+    return (
+      <SelectedWorldOverlayInspector
+        doc={doc}
+        world={world}
+        overlayKind={overlayKind}
+      />
+    );
+  }
+
   if (selection?.kind === "world_label") {
     const lbl = world.labels.find((x) => x.id === selection.id);
     if (lbl) {
@@ -4372,49 +4371,69 @@ export const WorldStudioPanel: React.FC = () => {
           </div>
         )}
 
-        {/* 6. Footer: Undo + Safe Target-Scoped Clear */}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 5 }}>
-          <button
-            type="button"
-            className="dc-btn dc-btn-ghost"
-            style={{ justifyContent: "center", fontSize: 10.5 }}
-            onClick={() => st.undoLastWorldBiomeStroke()}
-            disabled={world.biomeStrokes.length === 0}
-          >
-            <Undo2 size={11} /> Undo Stroke
-          </button>
-          <button
-            type="button"
-            className="dc-btn dc-btn-ghost"
-            style={{ justifyContent: "center", fontSize: 10.5 }}
-            onClick={() => {
-              if (isAtmo) {
-                if (atmoCount === 0) return;
-                requestConfirm({
-                  title: "Clear overhead Fog / Mist?",
-                  message: `Remove all ${atmoCount} overhead Fog / Mist stroke${atmoCount === 1 ? "" : "s"}? Land and ocean biome washes stay untouched.`,
-                  hint: "You can undo this with Ctrl+Z.",
-                  confirmLabel: "Clear Fog",
-                  tone: "warning",
-                  onConfirm: () => useDocumentStore.getState().clearWorldBiomes("atmosphere"),
-                });
-              } else {
-                if (groundCount === 0) return;
-                requestConfirm({
-                  title: "Clear ground & ocean biome washes?",
-                  message: `Remove all ${groundCount} land/ocean biome stroke${groundCount === 1 ? "" : "s"}? Overhead Fog / Mist veils stay untouched.`,
-                  hint: "You can undo this with Ctrl+Z.",
-                  confirmLabel: "Clear Biomes",
-                  tone: "warning",
-                  onConfirm: () => useDocumentStore.getState().clearWorldBiomes("ground"),
-                });
-              }
-            }}
-            disabled={isAtmo ? atmoCount === 0 : groundCount === 0}
-          >
-            <Trash2 size={11} /> {isAtmo ? `Clear Fog (${atmoCount})` : `Clear Biomes (${groundCount})`}
-          </button>
-        </div>
+        {/* 6. Footer: History-Synced Undo (or Scoped Pop Last Stroke when history is empty) + Safe Target-Scoped Clear */}
+        {(() => {
+          const scopedCount = isAtmo ? atmoCount : groundCount;
+          const useRealUndo = undoCount > 0;
+          const canUndoOrPop = useRealUndo || scopedCount > 0;
+          return (
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 5 }}>
+              <button
+                type="button"
+                className="dc-btn dc-btn-ghost"
+                style={{ justifyContent: "center", fontSize: 10.5 }}
+                title={
+                  useRealUndo
+                    ? "Undo last action (Ctrl+Z) — works for Paint, Blend & Eraser and populates Redo (Ctrl+Y)"
+                    : isAtmo
+                      ? "Remove the most recent Fog / Mist stroke baked in this map (undoable with Ctrl+Z)"
+                      : "Remove the most recent ground/ocean biome stroke baked in this map (undoable with Ctrl+Z)"
+                }
+                onClick={() => {
+                  if (useRealUndo) {
+                    st.undo({ notifyIfEmpty: true });
+                  } else {
+                    st.undoLastWorldBiomeStroke(isAtmo ? "atmosphere" : "ground");
+                  }
+                }}
+                disabled={!canUndoOrPop}
+              >
+                <Undo2 size={11} /> {useRealUndo ? "Undo" : "Pop Last Stroke"}
+              </button>
+              <button
+                type="button"
+                className="dc-btn dc-btn-ghost"
+                style={{ justifyContent: "center", fontSize: 10.5 }}
+                onClick={() => {
+                  if (isAtmo) {
+                    if (atmoCount === 0) return;
+                    requestConfirm({
+                      title: "Clear overhead Fog / Mist?",
+                      message: `Remove all ${atmoCount} overhead Fog / Mist stroke${atmoCount === 1 ? "" : "s"}? Land and ocean biome washes stay untouched.`,
+                      hint: "You can undo this with Ctrl+Z.",
+                      confirmLabel: "Clear Fog",
+                      tone: "warning",
+                      onConfirm: () => useDocumentStore.getState().clearWorldBiomes("atmosphere"),
+                    });
+                  } else {
+                    if (groundCount === 0) return;
+                    requestConfirm({
+                      title: "Clear ground & ocean biome washes?",
+                      message: `Remove all ${groundCount} land/ocean biome stroke${groundCount === 1 ? "" : "s"}? Overhead Fog / Mist veils stay untouched.`,
+                      hint: "You can undo this with Ctrl+Z.",
+                      confirmLabel: "Clear Biomes",
+                      tone: "warning",
+                      onConfirm: () => useDocumentStore.getState().clearWorldBiomes("ground"),
+                    });
+                  }
+                }}
+                disabled={isAtmo ? atmoCount === 0 : groundCount === 0}
+              >
+                <Trash2 size={11} /> {isAtmo ? `Clear Fog (${atmoCount})` : `Clear Biomes (${groundCount})`}
+              </button>
+            </div>
+          );
+        })()}
       </div>
     );
   }
@@ -6440,70 +6459,125 @@ export const WorldStudioPanel: React.FC = () => {
   // =========================================================================
   const allThemes = [...WORLD_THEMES, ...customThemes];
   const customThemeIds = new Set(customThemes.map((t) => t.id));
-  const legendEntries = world.overlays.legend?.entries ?? [];
-
-  const updateLegendEntries = (next: WorldLegendEntry[], record = true) => {
-    st.updateWorldOverlays({ legend: { entries: next } }, record);
-  };
 
   return (
     <div className="dc-panel-section" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <span className="dc-section-title" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-          <Palette size={13} /> ATLAS THEMES &amp; CARTOGRAPHY
-        </span>
-        <button
-          type="button"
-          className="dc-btn dc-btn-ghost"
-          style={{ height: 22, padding: "0 7px", fontSize: 10.5, gap: 4 }}
-          title="Save current customized theme preset"
-          onClick={() => {
-            const name = window.prompt("Save custom Atlas Theme as:", `${world.theme.shortLabel} Custom`);
-            if (!name?.trim()) return;
-            const saved: WorldThemeConfig = {
-              ...structuredClone(world.theme),
-              id: `custom-${Date.now()}`,
-              name: name.trim(),
-              shortLabel: name.trim().slice(0, 14),
-            };
-            saveCustomWorldTheme(saved);
-            setCustomThemes(loadCustomWorldThemes());
-            st.pushToast(`Saved Custom Theme "${saved.name}"`, "success");
+      {/* Sticky Top Header + High-Contrast 3-Tab Segmented Switcher: Theme | Coast | Ornaments */}
+      <div
+        style={{
+          position: "sticky",
+          top: -8,
+          zIndex: 8,
+          margin: "-8px -10px 2px",
+          padding: "8px 10px 8px",
+          background: "var(--bg-surface, #131722)",
+          borderBottom: "1px solid var(--border-subtle)",
+          boxShadow: "0 6px 14px rgba(0, 0, 0, 0.32)",
+          display: "flex",
+          flexDirection: "column",
+          gap: 8,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <span className="dc-section-title" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+            <Palette size={13} /> ATLAS THEMES &amp; CARTOGRAPHY
+          </span>
+          <button
+            type="button"
+            className="dc-btn dc-btn-ghost"
+            style={{ height: 22, padding: "0 7px", fontSize: 10.5, gap: 4 }}
+            title="Save current customized theme preset"
+            onClick={() => {
+              const name = window.prompt("Save custom Atlas Theme as:", `${world.theme.shortLabel} Custom`);
+              if (!name?.trim()) return;
+              const saved: WorldThemeConfig = {
+                ...structuredClone(world.theme),
+                id: `custom-${Date.now()}`,
+                name: name.trim(),
+                shortLabel: name.trim().slice(0, 14),
+              };
+              saveCustomWorldTheme(saved);
+              setCustomThemes(loadCustomWorldThemes());
+              st.pushToast(`Saved Custom Theme "${saved.name}"`, "success");
+            }}
+          >
+            <Save size={11} /> Save Theme
+          </button>
+        </div>
+
+        <div
+          role="tablist"
+          aria-label="Atlas Theme Studio Tabs"
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr 1.15fr",
+            gap: 3,
+            padding: 3,
+            borderRadius: 8,
+            background: "rgba(9, 12, 20, 0.92)",
+            border: "1px solid rgba(148, 163, 184, 0.24)",
           }}
         >
-          <Save size={11} /> Save Theme
-        </button>
-      </div>
-
-      {/* Clean 3-Tab Switcher for Atlas Style: Theme & Paper | Coast & Sea | Ornaments */}
-      <div
-        role="tablist"
-        aria-label="Atlas Theme Studio Tabs"
-        style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4 }}
-      >
-        {(
-          [
-            { id: "theme" as const, label: "Theme & Paper", accent: "#E5A93C" },
-            { id: "coast" as const, label: "Coast & Sea", accent: "#38BDF8" },
-            { id: "ornaments" as const, label: "Ornaments", accent: "#34D399" },
-          ]
-        ).map((tb) => (
-          <button
-            key={tb.id}
-            type="button"
-            role="tab"
-            aria-selected={themeTab === tb.id}
-            style={{
-              ...pillBtnStyle(themeTab === tb.id, tb.accent),
-              padding: "0 4px",
-              fontSize: 10.5,
-              width: "100%",
-            }}
-            onClick={() => setThemeTab(tb.id)}
-          >
-            {tb.label}
-          </button>
-        ))}
+          {(
+            [
+              {
+                id: "theme" as const,
+                label: "Theme",
+                title: "Theme Presets, Fonts, Paper Textures & Print Integration",
+                accent: "#E5A93C",
+                Icon: Palette,
+              },
+              {
+                id: "coast" as const,
+                label: "Coast",
+                title: "Coastline Ink, Waves, Stippling, Vignette & Palette Colors",
+                accent: "#38BDF8",
+                Icon: Waves,
+              },
+              {
+                id: "ornaments" as const,
+                label: "Ornaments",
+                title: "Compass Rose, Scale Bar, Travel Legend Box & Ornamental Frame",
+                accent: "#34D399",
+                Icon: Compass,
+              },
+            ]
+          ).map((tb) => {
+            const active = themeTab === tb.id;
+            const TabIcon = tb.Icon;
+            return (
+              <button
+                key={tb.id}
+                type="button"
+                role="tab"
+                title={tb.title}
+                aria-selected={active}
+                style={{
+                  height: 28,
+                  padding: "0 5px",
+                  borderRadius: 6,
+                  border: active ? `1.5px solid ${tb.accent}` : "1px solid transparent",
+                  background: active ? `${tb.accent}2B` : "rgba(30, 36, 52, 0.48)",
+                  color: active ? "#F8FAFC" : "#CBD5E1",
+                  boxShadow: active ? `0 2px 8px ${tb.accent}33` : "none",
+                  fontSize: 11,
+                  fontWeight: active ? 700 : 600,
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 4,
+                  whiteSpace: "nowrap",
+                  transition: "background 120ms ease, border-color 120ms ease, color 120ms ease",
+                }}
+                onClick={() => st.setWorldThemeTab(tb.id)}
+              >
+                <TabIcon size={12} style={{ color: active ? tb.accent : `${tb.accent}BB`, flexShrink: 0 }} />
+                <span>{tb.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {themeTab === "theme" && (
@@ -7748,347 +7822,15 @@ export const WorldStudioPanel: React.FC = () => {
           </div>
 
           {world.overlays.compass.visible && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "6px 7px", borderRadius: 7, background: "rgba(18,22,32,0.65)", border: "1px solid var(--border-subtle)" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                <label style={{ fontSize: 10.5, color: "var(--text-secondary)" }}>Compass Art</label>
-                <select
-                  aria-label="Compass Rose Graphic"
-                  className="dc-input"
-                  value={world.overlays.compass.assetId ?? ""}
-                  onChange={(e) =>
-                    st.updateWorldOverlays(
-                      { compass: { assetId: e.target.value || undefined } },
-                      true,
-                    )
-                  }
-                  style={{ flex: 1, height: 24, fontSize: 10.5 }}
-                >
-                  <option value="">Vector Classic Star</option>
-                  {compassAssets.map((ca) => (
-                    <option key={ca.id} value={ca.id}>
-                      {ca.displayName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="dc-slider-row">
-                <label>Size</label>
-                <input
-                  type="range"
-                  min={0.4}
-                  max={2.4}
-                  step={0.05}
-                  value={world.overlays.compass.scale}
-                  onChange={(e) =>
-                    st.updateWorldOverlays({ compass: { scale: Number(e.target.value) } }, false)
-                  }
-                />
-                <span>{world.overlays.compass.scale.toFixed(2)}×</span>
-              </div>
-              <div className="dc-slider-row">
-                <label>Rotation</label>
-                <input
-                  type="range"
-                  min={-180}
-                  max={180}
-                  step={1}
-                  value={world.overlays.compass.rotationDeg}
-                  onChange={(e) =>
-                    st.updateWorldOverlays({ compass: { rotationDeg: Number(e.target.value) } }, false)
-                  }
-                />
-                <span>{world.overlays.compass.rotationDeg}°</span>
-              </div>
-              <div className="dc-slider-row">
-                <label>Pos X / Y</label>
-                <input
-                  type="range"
-                  min={1}
-                  max={doc.canvas.widthCells - 1}
-                  step={0.25}
-                  value={world.overlays.compass.x}
-                  onChange={(e) =>
-                    st.updateWorldOverlays({ compass: { x: Number(e.target.value) } }, false)
-                  }
-                />
-                <input
-                  type="range"
-                  min={1}
-                  max={doc.canvas.heightCells - 1}
-                  step={0.25}
-                  value={world.overlays.compass.y}
-                  onChange={(e) =>
-                    st.updateWorldOverlays({ compass: { y: Number(e.target.value) } }, false)
-                  }
-                />
-              </div>
-              {world.overlays.compass.showRhumbLines && (
-                <div className="dc-slider-row">
-                  <label>Rhumb Opacity</label>
-                  <input
-                    type="range"
-                    min={0.05}
-                    max={0.8}
-                    step={0.05}
-                    value={world.overlays.compass.rhumbOpacity}
-                    onChange={(e) =>
-                      st.updateWorldOverlays({ compass: { rhumbOpacity: Number(e.target.value) } }, false)
-                    }
-                  />
-                  <span>{Math.round(world.overlays.compass.rhumbOpacity * 100)}%</span>
-                </div>
-              )}
-            </div>
+            <CompassOverlayEditor doc={doc} world={world} />
           )}
 
           {world.overlays.scaleBar.visible && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "6px 7px", borderRadius: 7, background: "rgba(18,22,32,0.65)", border: "1px solid var(--border-subtle)" }}>
-              <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
-                {SCALE_BAR_STYLES.map((sb) => (
-                  <button
-                    key={sb.id}
-                    type="button"
-                    style={pillBtnStyle(world.overlays.scaleBar.style === sb.id, "#34D399")}
-                    onClick={() => st.updateWorldOverlays({ scaleBar: { style: sb.id } }, true)}
-                  >
-                    {sb.label}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  style={pillBtnStyle(Boolean(world.overlays.scaleBar.hideUnit), "#E5A93C")}
-                  title="Show numeric tick only (e.g. 0 — 300) without unit suffix"
-                  onClick={() =>
-                    st.updateWorldOverlays(
-                      { scaleBar: { hideUnit: !world.overlays.scaleBar.hideUnit } },
-                      true,
-                    )
-                  }
-                >
-                  Hide Unit
-                </button>
-              </div>
-              <div className="dc-slider-row">
-                <label>Segments</label>
-                <input
-                  type="range"
-                  min={2}
-                  max={8}
-                  step={1}
-                  value={world.overlays.scaleBar.segments}
-                  onChange={(e) =>
-                    st.updateWorldOverlays({ scaleBar: { segments: Number(e.target.value) } }, false)
-                  }
-                />
-                <span>{world.overlays.scaleBar.segments}</span>
-              </div>
-              <div className="dc-slider-row">
-                <label>Scale X / Y</label>
-                <input
-                  type="range"
-                  min={2}
-                  max={doc.canvas.widthCells - 2}
-                  step={0.25}
-                  value={world.overlays.scaleBar.x}
-                  onChange={(e) =>
-                    st.updateWorldOverlays({ scaleBar: { x: Number(e.target.value) } }, false)
-                  }
-                />
-                <input
-                  type="range"
-                  min={1}
-                  max={doc.canvas.heightCells - 1}
-                  step={0.25}
-                  value={world.overlays.scaleBar.y}
-                  onChange={(e) =>
-                    st.updateWorldOverlays({ scaleBar: { y: Number(e.target.value) } }, false)
-                  }
-                />
-              </div>
-            </div>
+            <ScaleBarOverlayEditor doc={doc} world={world} />
           )}
 
-          {/* Full Interactive Travel Legend Editor */}
           {world.overlays.legend?.visible && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "7px", borderRadius: 7, background: "rgba(167, 139, 250, 0.08)", border: "1px solid rgba(167, 139, 250, 0.3)" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <span style={{ fontSize: 10.5, fontWeight: 700, color: "#DDD6FE" }}>
-                  TRAVEL LEGEND BOX ({legendEntries.length} rows)
-                </span>
-                <button
-                  type="button"
-                  className="dc-btn dc-btn-ghost"
-                  style={{ height: 21, padding: "0 7px", fontSize: 10 }}
-                  onClick={() =>
-                    updateLegendEntries([
-                      ...legendEntries,
-                      {
-                        label: "1 Day Travel By Foot",
-                        style: "dashed",
-                        colorHex: "#382B1E",
-                        dashScale: 1.0,
-                        barScale: 0.72,
-                      },
-                    ])
-                  }
-                >
-                  <Plus size={11} /> Add Row
-                </button>
-              </div>
-
-              <input
-                type="text"
-                className="dc-input"
-                aria-label="Legend Title"
-                placeholder="Optional Legend Title (leave blank for clean box)"
-                value={world.overlays.legend.title ?? ""}
-                onChange={(e) =>
-                  st.updateWorldOverlays({ legend: { title: e.target.value } }, false)
-                }
-                style={{ height: 25, fontSize: 11 }}
-              />
-
-              <div className="dc-slider-row">
-                <label>Legend X / Y</label>
-                <input
-                  type="range"
-                  min={3}
-                  max={doc.canvas.widthCells - 3}
-                  step={0.25}
-                  value={world.overlays.legend.x}
-                  onChange={(e) =>
-                    st.updateWorldOverlays({ legend: { x: Number(e.target.value) } }, false)
-                  }
-                />
-                <input
-                  type="range"
-                  min={2}
-                  max={doc.canvas.heightCells - 2}
-                  step={0.25}
-                  value={world.overlays.legend.y}
-                  onChange={(e) =>
-                    st.updateWorldOverlays({ legend: { y: Number(e.target.value) } }, false)
-                  }
-                />
-              </div>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-                {legendEntries.map((ent, idx) => (
-                  <div
-                    key={idx}
-                    style={{
-                      padding: 5,
-                      borderRadius: 6,
-                      background: "rgba(18, 22, 32, 0.75)",
-                      border: "1px solid var(--border-subtle)",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 4,
-                    }}
-                  >
-                    <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
-                      <input
-                        type="text"
-                        className="dc-input"
-                        value={ent.label}
-                        onChange={(e) => {
-                          const next = legendEntries.map((item, j) =>
-                            j === idx ? { ...item, label: e.target.value } : item,
-                          );
-                          updateLegendEntries(next, false);
-                        }}
-                        style={{ flex: 1, height: 23, fontSize: 10.5 }}
-                      />
-                      <button
-                        type="button"
-                        className="dc-mini-icon-btn"
-                        disabled={idx === 0}
-                        title="Move Up"
-                        onClick={() => {
-                          if (idx === 0) return;
-                          const next = [...legendEntries];
-                          [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
-                          updateLegendEntries(next, true);
-                        }}
-                      >
-                        <ArrowUp size={10} />
-                      </button>
-                      <button
-                        type="button"
-                        className="dc-mini-icon-btn"
-                        disabled={idx === legendEntries.length - 1}
-                        title="Move Down"
-                        onClick={() => {
-                          if (idx >= legendEntries.length - 1) return;
-                          const next = [...legendEntries];
-                          [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
-                          updateLegendEntries(next, true);
-                        }}
-                      >
-                        <ArrowDown size={10} />
-                      </button>
-                      <button
-                        type="button"
-                        className="dc-mini-icon-btn"
-                        title="Remove Row"
-                        onClick={() =>
-                          updateLegendEntries(
-                            legendEntries.filter((_, j) => j !== idx),
-                            true,
-                          )
-                        }
-                      >
-                        <Trash2 size={10} />
-                      </button>
-                    </div>
-                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                      <select
-                        className="dc-input"
-                        value={ent.style}
-                        onChange={(e) => {
-                          const next = legendEntries.map((item, j) =>
-                            j === idx
-                              ? { ...item, style: e.target.value as "dashed" | "dotted" | "solid" }
-                              : item,
-                          );
-                          updateLegendEntries(next, true);
-                        }}
-                        style={{ width: 76, height: 22, fontSize: 10 }}
-                      >
-                        <option value="dashed">Dashed</option>
-                        <option value="dotted">Dotted</option>
-                        <option value="solid">Solid</option>
-                      </select>
-                      <input
-                        type="color"
-                        value={ent.colorHex}
-                        onChange={(e) => {
-                          const next = legendEntries.map((item, j) =>
-                            j === idx ? { ...item, colorHex: e.target.value } : item,
-                          );
-                          updateLegendEntries(next, false);
-                        }}
-                      />
-                      <span style={{ fontSize: 9.5, color: "var(--text-muted)" }}>Bar</span>
-                      <input
-                        type="range"
-                        min={0.3}
-                        max={1}
-                        step={0.05}
-                        value={ent.barScale ?? 1}
-                        style={{ flex: 1 }}
-                        onChange={(e) => {
-                          const next = legendEntries.map((item, j) =>
-                            j === idx ? { ...item, barScale: Number(e.target.value) } : item,
-                          );
-                          updateLegendEntries(next, false);
-                        }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <TravelLegendOverlayEditor doc={doc} world={world} />
           )}
 
           <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 10.5, color: "var(--text-muted)" }}>

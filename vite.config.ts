@@ -4,6 +4,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 const host = process.env.TAURI_DEV_HOST;
+const pkgJson = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, "package.json"), "utf-8"),
+) as { version?: string };
+const APP_VERSION = pkgJson.version ?? "1.0.0-beta.3";
 
 interface StreamEntry {
   type: "pck" | "wd";
@@ -121,8 +125,37 @@ function stripDevOnlyBundleFiles(): Plugin {
   };
 }
 
+function devNoCachePublicAssets(): Plugin {
+  const publicAssetsDir = path.resolve(__dirname, "public", "assets");
+  return {
+    name: "dice-chaos-dev-nocache-public-assets",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use("/assets", (_req, res, next) => {
+        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+        res.setHeader("Pragma", "no-cache");
+        res.setHeader("Expires", "0");
+        next();
+      });
+      server.watcher.on("change", (changedFile) => {
+        const resolved = path.resolve(changedFile);
+        if (!resolved.startsWith(publicAssetsDir + path.sep)) return;
+        const rel = path.relative(publicAssetsDir, resolved).split(path.sep).join("/");
+        server.ws.send({
+          type: "custom",
+          event: "dcc:public-asset-changed",
+          data: { url: `/assets/${rel}` },
+        });
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), userPackAssetStreamer(), stripDevOnlyBundleFiles()],
+  define: {
+    __APP_VERSION__: JSON.stringify(APP_VERSION),
+  },
+  plugins: [react(), devNoCachePublicAssets(), userPackAssetStreamer(), stripDevOnlyBundleFiles()],
   clearScreen: false,
   resolve: {
     alias: {

@@ -164,15 +164,21 @@ describe("World Atlas Studio integration", () => {
     expect(w.themeId).toBe("dc_classic");
     expect(w.theme.name).toBe("DC Classic");
     expect(w.overlays.frame.style).toBe("stepped_ivory");
+    expect(w.overlays.compass.visible).toBe(true);
+    expect(w.overlays.compass.showCardinals).toBe(true);
+    expect(w.overlays.scaleBar.style).toBe("double_bar");
+    expect(w.overlays.scaleBar.scale).toBe(1.5);
     expect(w.overlays.scaleBar.hideUnit).toBe(true);
     expect(w.overlays.scaleBar.milesPerCell).toBe(62.5);
     expect(w.overlays.scaleBar.segments).toBe(3);
     expect(w.overlays.legend?.visible).toBe(true);
-    expect(w.overlays.legend?.entries.length).toBe(3);
+    expect(w.overlays.legend?.entries.length).toBe(5);
     expect(w.overlays.legend?.entries.map((e) => e.label)).toEqual([
       "1 Week Travel By Horse",
       "5 Day Travel By Carpet",
       "4 Day Travel By Boat",
+      "2 Day Travel By Airship",
+      "1 Week Travel By Wagon",
     ]);
 
     // Canonical restored labels, bespoke DCC Original font trio & golden ocean halo glow

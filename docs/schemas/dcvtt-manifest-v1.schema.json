@@ -1,0 +1,303 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dicechaos.com/schemas/dcvtt-manifest-v1.schema.json",
+  "title": "Dice Chaos Multi-Floor VTT Bundle Manifest (v1.0.0)",
+  "description": "CC0-1.0 Public Domain schema for manifest.json inside .dcvtt archives exported by Dice Chaos Compass.",
+  "type": "object",
+  "required": [
+    "format",
+    "schemaVersion",
+    "generator",
+    "id",
+    "mode",
+    "title",
+    "author",
+    "thumbnail",
+    "plateMode",
+    "imageFormat",
+    "canvas",
+    "lighting",
+    "activeLevelId",
+    "levels"
+  ],
+  "properties": {
+    "format": { "const": "dcvtt" },
+    "schemaVersion": { "type": "string", "pattern": "^1\\.\\d+\\.\\d+$" },
+    "generator": {
+      "type": "object",
+      "required": ["app", "version", "exportedAt"],
+      "properties": {
+        "app": { "type": "string" },
+        "version": { "type": "string" },
+        "exportedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "id": { "type": "string", "minLength": 1 },
+    "mode": { "enum": ["battlemap", "world"] },
+    "title": { "type": "string" },
+    "author": { "type": "string" },
+    "thumbnail": { "type": "string", "minLength": 1 },
+    "plateMode": { "enum": ["separate", "stacked"] },
+    "imageFormat": { "enum": ["webp", "png"] },
+    "sourceDcmap": { "type": "string" },
+    "canvas": {
+      "type": "object",
+      "required": [
+        "widthCells",
+        "heightCells",
+        "pixelWidth",
+        "pixelHeight",
+        "pixelsPerCell",
+        "cellScaleValue",
+        "cellScaleUnit",
+        "grid"
+      ],
+      "properties": {
+        "widthCells": { "type": "number", "exclusiveMinimum": 0 },
+        "heightCells": { "type": "number", "exclusiveMinimum": 0 },
+        "pixelWidth": { "type": "integer", "minimum": 1 },
+        "pixelHeight": { "type": "integer", "minimum": 1 },
+        "pixelsPerCell": { "type": "number", "exclusiveMinimum": 0 },
+        "cellScaleValue": { "type": "number", "exclusiveMinimum": 0 },
+        "cellScaleUnit": { "enum": ["ft", "m", "yd"] },
+        "grid": {
+          "type": "object",
+          "required": ["baked", "type", "colorHex", "opacity"],
+          "properties": {
+            "baked": { "type": "boolean" },
+            "type": { "enum": ["square", "hex_flat", "hex_pointy", "lat_lon", "none"] },
+            "colorHex": { "type": "string" },
+            "opacity": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        },
+        "tvCalibration": {
+          "type": "object",
+          "required": ["diagonalInches", "resolutionWidth", "resolutionHeight", "exactPpi"],
+          "properties": {
+            "diagonalInches": { "type": "number", "exclusiveMinimum": 0 },
+            "resolutionWidth": { "type": "integer", "minimum": 1 },
+            "resolutionHeight": { "type": "integer", "minimum": 1 },
+            "exactPpi": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        }
+      }
+    },
+    "lighting": {
+      "type": "object",
+      "required": ["enabled", "activePresetId", "ambientColorHex", "ambientIntensity", "shadowSoftness", "presets"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "activePresetId": { "type": "string" },
+        "ambientColorHex": { "type": "string" },
+        "ambientIntensity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "shadowSoftness": { "type": "number", "minimum": 0, "maximum": 1 },
+        "presets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "ambientColorHex", "ambientIntensity"],
+            "properties": {
+              "id": { "type": "string" },
+              "name": { "type": "string" },
+              "ambientColorHex": { "type": "string" },
+              "ambientIntensity": { "type": "number", "minimum": 0, "maximum": 1 }
+            }
+          }
+        }
+      }
+    },
+    "activeLevelId": { "type": "string" },
+    "levels": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/levelEntry" }
+    },
+    "world": {
+      "type": "object",
+      "required": ["themeId", "subMapPins", "labels"],
+      "properties": {
+        "themeId": { "type": "string" },
+        "scaleBar": {
+          "type": "object",
+          "required": ["unit", "milesPerCell"],
+          "properties": {
+            "unit": { "enum": ["miles", "km", "leagues"] },
+            "milesPerCell": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        },
+        "travelMode": { "enum": ["walk", "horse", "carpet", "wagon", "ship", "airship", "custom"] },
+        "travelCustomMilesPerDay": { "type": "number" },
+        "subMapPins": { "type": "array" },
+        "labels": { "type": "array" }
+      }
+    }
+  },
+  "$defs": {
+    "point2d": {
+      "type": "object",
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" }
+      }
+    },
+    "levelEntry": {
+      "type": "object",
+      "required": [
+        "id",
+        "order",
+        "shortCode",
+        "name",
+        "kind",
+        "elevationFt",
+        "elevationTopFt",
+        "isTransparent",
+        "defaultVisible",
+        "images"
+      ],
+      "properties": {
+        "id": { "type": "string" },
+        "order": { "type": "integer", "minimum": 0 },
+        "shortCode": { "type": "string" },
+        "name": { "type": "string" },
+        "kind": { "enum": ["underground", "ground", "upper", "roof", "sky"] },
+        "elevationFt": { "type": "number" },
+        "elevationTopFt": { "type": "number" },
+        "isTransparent": { "type": "boolean" },
+        "defaultVisible": { "type": "boolean" },
+        "accentColorHex": { "type": "string" },
+        "images": {
+          "type": "object",
+          "required": ["player"],
+          "properties": {
+            "player": { "type": "string" },
+            "daylight": { "type": "string" },
+            "dmReference": { "type": "string" },
+            "ghost": { "type": "string" }
+          }
+        },
+        "vtt": {
+          "type": "object",
+          "required": ["walls", "portals", "lights"],
+          "properties": {
+            "walls": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["a", "b", "blocksLight", "blocksMove", "source"],
+                "properties": {
+                  "a": { "$ref": "#/$defs/point2d" },
+                  "b": { "$ref": "#/$defs/point2d" },
+                  "blocksLight": { "type": "boolean" },
+                  "blocksMove": { "type": "boolean" },
+                  "source": { "enum": ["wall", "cave"] }
+                }
+              }
+            },
+            "portals": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "kind",
+                  "position",
+                  "bounds",
+                  "rotationRad",
+                  "widthCells",
+                  "closed",
+                  "locked",
+                  "blocksLightWhenClosed"
+                ],
+                "properties": {
+                  "id": { "type": "string" },
+                  "kind": { "enum": ["door", "gate", "window", "hatch"] },
+                  "position": { "$ref": "#/$defs/point2d" },
+                  "bounds": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "items": { "$ref": "#/$defs/point2d" }
+                  },
+                  "rotationRad": { "type": "number" },
+                  "widthCells": { "type": "number" },
+                  "closed": { "type": "boolean" },
+                  "locked": { "type": "boolean" },
+                  "blocksLightWhenClosed": { "type": "boolean" },
+                  "swingInvert": { "type": "boolean" },
+                  "hingeFlip": { "type": "boolean" }
+                }
+              }
+            },
+            "lights": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "name",
+                  "position",
+                  "range",
+                  "intensity",
+                  "colorHex",
+                  "castShadows",
+                  "coneAngleDeg",
+                  "directionRad",
+                  "flicker"
+                ],
+                "properties": {
+                  "id": { "type": "string" },
+                  "name": { "type": "string" },
+                  "position": { "$ref": "#/$defs/point2d" },
+                  "range": { "type": "number" },
+                  "intensity": { "type": "number" },
+                  "colorHex": { "type": "string" },
+                  "castShadows": { "type": "boolean" },
+                  "coneAngleDeg": { "type": "number" },
+                  "directionRad": { "type": "number" },
+                  "flicker": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
+        "dmNotes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "pinNumber",
+              "floorNumber",
+              "x",
+              "y",
+              "badge",
+              "title",
+              "body",
+              "colorHex",
+              "revealedToPlayers"
+            ],
+            "properties": {
+              "id": { "type": "string" },
+              "pinNumber": { "type": "integer", "minimum": 1 },
+              "floorNumber": { "type": "integer", "minimum": 1 },
+              "x": { "type": "number" },
+              "y": { "type": "number" },
+              "badge": {
+                "enum": ["NOTE", "TRAP", "SECRET", "HAZARD", "AMBUSH", "TREASURE", "NPC", "LORE"]
+              },
+              "title": { "type": "string" },
+              "body": { "type": "string" },
+              "readAloud": { "type": "string" },
+              "aliases": { "type": "array", "items": { "type": "string" } },
+              "tags": { "type": "array", "items": { "type": "string" } },
+              "colorHex": { "type": "string" },
+              "revealedToPlayers": { "type": "boolean" },
+              "linkedDocId": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

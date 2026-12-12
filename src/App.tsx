@@ -1,12 +1,21 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
+import { APP_VERSION, formatReleaseTag } from "@/engine/appVersion";
+import { isTauriRuntime } from "@/engine/bundledAssetBase";
 import { hasWallSegmentCurves } from "@/engine/geometry";
 import { getOnionSkinDirection, getOnionSkinReferenceLevel } from "@/engine/layerMeta";
 import { DM_NOTE_BADGES, DM_NOTE_BADGE_META } from "@/engine/dmNoteMeta";
 import { hydrateCustomFonts, registerBundledFonts } from "@/engine/fontLibraryEngine";
 import { formatStatusBarCursor } from "@/engine/mapPresets";
 import { describeSelection } from "@/engine/selectionInfo";
-import { useConfirmStore } from "@/store/confirmStore";
+import { areScaleBarAndLegendPaired } from "@/engine/worldRenderer";
+import {
+  createDesktopCloseGuardHandler,
+  formatStudioWindowTitle,
+  getUnsavedDocuments,
+} from "@/engine/unsavedCloseGuard";
+import { requestConfirm, useConfirmStore } from "@/store/confirmStore";
 import { useDocumentStore } from "@/store/documentStore";
+import { useUpdaterStore } from "@/store/updaterStore";
 import { useVaultStore } from "@/store/vaultStore";
 import {
   ContextMenu,
@@ -44,6 +53,21 @@ const LazyPreferencesModal = lazy(() =>
 const LazyShortcutsModal = lazy(() =>
   import("@/ui/modals/ShortcutsModal").then((m) => ({ default: m.ShortcutsModal })),
 );
+const LazyUpdateModal = lazy(() =>
+  import("@/ui/modals/UpdateModal").then((m) => ({ default: m.UpdateModal })),
+);
+
+export function isTextEditingTargetForUndo(target: HTMLElement | null): boolean {
+  if (!target) return false;
+  const tag = target.tagName;
+  if (tag === "TEXTAREA" || target.isContentEditable) return true;
+  if (tag === "INPUT") {
+    const inputType = ((target as HTMLInputElement).type || "text").toLowerCase();
+    return !["range", "checkbox", "radio", "color", "button", "submit"].includes(inputType);
+  }
+  // Native <select> dropdowns have no text-editing undo buffer — allow Studio Ctrl+Z / Ctrl+Y.
+  return false;
+}
 
 const TOOL_KEYS: Record<string, ToolId> = {
   v: "select",
@@ -128,6 +152,92 @@ const StudioAutosaveScheduler: React.FC = React.memo(() => {
   return null;
 });
 
+const StudioWindowTitleSync: React.FC = React.memo(() => {
+  const activeTitle = useDocumentStore(
+    (s) => (s.documents.find((d) => d.id === s.activeDocId) ?? s.documents[0])?.meta.title,
+  );
+  const hasAnyUnsaved = useDocumentStore((s) =>
+    s.documents.some((d) => Boolean(s.dirtyDocIds[d.id])),
+  );
+
+  useEffect(() => {
+    const nextTitle = formatStudioWindowTitle(activeTitle, hasAnyUnsaved);
+    document.title = nextTitle;
+    if (!isTauriRuntime()) return;
+    let cancelled = false;
+    void import("@tauri-apps/api/window")
+      .then(({ getCurrentWindow }) => {
+        if (cancelled) return;
+        const win = getCurrentWindow();
+        if (win.label === "main") {
+          void win.setTitle(nextTitle).catch(() => {});
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTitle, hasAnyUnsaved]);
+
+  return null;
+});
+
+const StudioUpdateScheduler: React.FC = React.memo(() => {
+  const autoCheckUpdates = useDocumentStore((s) => s.preferences.autoCheckUpdates);
+
+  useEffect(() => {
+    void useUpdaterStore.getState().initEnvironment();
+  }, []);
+
+  useEffect(() => {
+    if (autoCheckUpdates === false) return;
+    const timer = window.setTimeout(() => {
+      scheduleIdle(() => {
+        void useUpdaterStore.getState().checkNow({ silent: true });
+      });
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [autoCheckUpdates]);
+
+  return null;
+});
+
+const StatusBarVersionBadge: React.FC = React.memo(() => {
+  const status = useUpdaterStore((s) => s.status);
+  const availableUpdate = useUpdaterStore((s) => s.availableUpdate);
+  const skippedVersion = useDocumentStore((s) => s.preferences.skippedUpdateVersion);
+  const hasVisibleUpdate = Boolean(
+    availableUpdate &&
+      (status === "ready_to_install" ||
+        status === "downloading" ||
+        skippedVersion !== availableUpdate.version),
+  );
+
+  return (
+    <button
+      type="button"
+      onClick={() => useUpdaterStore.getState().setModalOpen(true)}
+      title={
+        hasVisibleUpdate && availableUpdate
+          ? `Update ${formatReleaseTag(availableUpdate.version)} available — click to open Software Updates`
+          : `Dice Chaos Compass ${formatReleaseTag(APP_VERSION)} — Click to check GitHub for updates`
+      }
+      style={{
+        background: "none",
+        border: "none",
+        padding: 0,
+        font: "inherit",
+        cursor: "pointer",
+        color: hasVisibleUpdate ? "var(--accent-gold)" : "var(--accent-emerald)",
+      }}
+    >
+      {hasVisibleUpdate && availableUpdate
+        ? `↑ UPDATE ${formatReleaseTag(availableUpdate.version).toUpperCase()} READY · ${formatReleaseTag(APP_VERSION)} · GPL-3.0`
+        : `● ${formatReleaseTag(APP_VERSION)} · OFFLINE LOCAL-FIRST · GPL-3.0`}
+    </button>
+  );
+});
+
 const StudioStatusBar: React.FC = React.memo(() => {
   const assetById = useVaultStore((s) => s.assetById);
   const totalAssets = useVaultStore((s) => s.assets.length);
@@ -185,9 +295,7 @@ const StudioStatusBar: React.FC = React.memo(() => {
       </div>
       <div className="dc-status-group">
         <span>VAULT: {totalAssets} ASSETS INDEXED</span>
-        <span style={{ color: "var(--accent-emerald)" }}>
-          ● v1.0.0-beta.2 · OFFLINE LOCAL-FIRST · GPL-3.0
-        </span>
+        <StatusBarVersionBadge />
       </div>
     </footer>
   );
@@ -208,6 +316,7 @@ const StudioModalsHost: React.FC<{
   const importOpen = useDocumentStore((s) => s.mapImportModalOpen);
   const prefsOpen = useDocumentStore((s) => s.preferencesModalOpen);
   const shortcutsOpen = useDocumentStore((s) => s.shortcutsModalOpen);
+  const updateOpen = useUpdaterStore((s) => s.modalOpen);
 
   if (
     !vaultOpen &&
@@ -216,7 +325,8 @@ const StudioModalsHost: React.FC<{
     !resizeMapOpen &&
     !importOpen &&
     !prefsOpen &&
-    !shortcutsOpen
+    !shortcutsOpen &&
+    !updateOpen
   ) {
     return null;
   }
@@ -229,6 +339,7 @@ const StudioModalsHost: React.FC<{
       {importOpen && <LazyMapImportModal />}
       {prefsOpen && <LazyPreferencesModal />}
       {shortcutsOpen && <LazyShortcutsModal />}
+      {updateOpen && <LazyUpdateModal />}
     </Suspense>
   );
 });
@@ -265,8 +376,8 @@ export const App: React.FC = () => {
   // Warn before closing browser tab / refreshing page when any open map has unsaved edits
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      const dirtyMap = useDocumentStore.getState().dirtyDocIds;
-      if (Object.values(dirtyMap).some(Boolean)) {
+      const st = useDocumentStore.getState();
+      if (getUnsavedDocuments(st.documents, st.dirtyDocIds).length > 0) {
         e.preventDefault();
         e.returnValue = "";
       }
@@ -275,24 +386,52 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, []);
 
+  // Native Tauri v2 Desktop Close Guard: intercepts OS X / Alt+F4 / Cmd+Q and offers Save / Discard / Cancel
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+
+    void import("@tauri-apps/api/window")
+      .then(async ({ getCurrentWindow }) => {
+        if (disposed) return;
+        const win = getCurrentWindow();
+        if (win.label !== "main") return;
+
+        const guard = createDesktopCloseGuardHandler({
+          getDocuments: () => useDocumentStore.getState().documents,
+          getDirtyDocIds: () => useDocumentStore.getState().dirtyDocIds,
+          isConfirmOpen: () => Boolean(useConfirmStore.getState().active),
+          openConfirm: requestConfirm,
+          saveDocument: (docId) => useDocumentStore.getState().saveDocumentToFile(docId),
+          destroyWindow: () => win.destroy(),
+        });
+
+        const stop = await win.onCloseRequested((event) => {
+          guard.onCloseRequested(event);
+        });
+        if (disposed) {
+          stop();
+        } else {
+          unlisten = stop;
+        }
+      })
+      .catch(() => {
+        // Ignore if window API is unavailable outside Tauri desktop builds
+      });
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
   // Global studio keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       if (useConfirmStore.getState().active) return;
       const target = e.target as HTMLElement | null;
-      const isTextInput = Boolean(
-        target &&
-          (target.tagName === "TEXTAREA" ||
-            target.tagName === "SELECT" ||
-            target.isContentEditable ||
-            (target.tagName === "INPUT" &&
-              !["range", "checkbox", "radio", "color", "button", "submit"].includes(
-                ((target as HTMLInputElement).type || "text").toLowerCase(),
-              ))),
-      );
-      if (isTextInput) return;
-
       const st = useDocumentStore.getState();
       const lower = e.key.toLowerCase();
 
@@ -300,17 +439,34 @@ export const App: React.FC = () => {
         const isZ = lower === "z" || e.code === "KeyZ";
         const isY = lower === "y" || e.code === "KeyY";
         if (isZ && !e.shiftKey && !e.altKey) {
+          if (isTextEditingTargetForUndo(target)) return;
           e.preventDefault();
-          window.dispatchEvent(new CustomEvent("dc-cancel-transient-drag"));
+          const cancelDetail = { cancelledActiveStroke: false };
+          window.dispatchEvent(
+            new CustomEvent("dc-cancel-transient-drag", { detail: cancelDetail }),
+          );
+          if (cancelDetail.cancelledActiveStroke) {
+            st.pushToast("Cancelled active stroke", "info");
+            return;
+          }
           st.undo({ notifyIfEmpty: true });
           return;
         }
         if ((isY && !e.altKey) || (isZ && e.shiftKey && !e.altKey)) {
+          if (isTextEditingTargetForUndo(target)) return;
           e.preventDefault();
           window.dispatchEvent(new CustomEvent("dc-cancel-transient-drag"));
           st.redo();
           return;
         }
+      }
+
+      const isTextInput = Boolean(
+        target && (target.tagName === "SELECT" || isTextEditingTargetForUndo(target)),
+      );
+      if (isTextInput) return;
+
+      if (e.ctrlKey || e.metaKey) {
         if (lower === "c") {
           e.preventDefault();
           st.copySelection();
@@ -546,7 +702,9 @@ export const App: React.FC = () => {
       }
       if (lower === "q") {
         if (st.selection?.kind === "object") st.transformSelectedObject("rotCCW");
-        else if (!st.selection && st.multiSelectedObjects.length > 0) {
+        else if (st.selection?.kind === "wall") {
+          st.rotateWall(st.selection.layerId, st.selection.id, -Math.PI / 12, true);
+        } else if (!st.selection && st.multiSelectedObjects.length > 0) {
           st.bulkRotateSelectedObjects(-Math.PI / 12, "group", true);
         } else if (
           st.activeTool === "wall" &&
@@ -570,6 +728,8 @@ export const App: React.FC = () => {
       if (lower === "e") {
         if (st.selection?.kind === "object") {
           st.transformSelectedObject("rotCW");
+        } else if (st.selection?.kind === "wall") {
+          st.rotateWall(st.selection.layerId, st.selection.id, Math.PI / 12, true);
         } else if (!st.selection && st.multiSelectedObjects.length > 0) {
           st.bulkRotateSelectedObjects(Math.PI / 12, "group", true);
         } else if (
@@ -902,10 +1062,12 @@ export const App: React.FC = () => {
       }
       const activeDocMode = st.getActiveDoc().mode;
       if (activeDocMode === "world") {
-        // World Mode zoom-adaptive fine nudging for labels & sub-map pins
+        // World Mode zoom-adaptive fine nudging for labels, sub-map pins & cartographic overlays
         if (
           st.selection &&
-          (st.selection.kind === "world_label" || st.selection.kind === "world_pin") &&
+          (st.selection.kind === "world_label" ||
+            st.selection.kind === "world_pin" ||
+            st.selection.kind === "world_overlay") &&
           ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)
         ) {
           e.preventDefault();
@@ -919,13 +1081,67 @@ export const App: React.FC = () => {
                 : 0.12;
           const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
           const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
-          const w = st.getActiveDoc().world;
+          const curDoc = st.getActiveDoc();
+          const w = curDoc.world;
           if (st.selection.kind === "world_label") {
             const lbl = w?.labels.find((x) => x.id === st.selection!.id);
             if (lbl) st.updateWorldLabel(lbl.id, { x: lbl.x + dx, y: lbl.y + dy }, true);
-          } else {
+          } else if (st.selection.kind === "world_pin") {
             const pin = w?.subMapPins.find((x) => x.id === st.selection!.id);
             if (pin) st.updateWorldSubMapPin(pin.id, { x: pin.x + dx, y: pin.y + dy }, true);
+          } else if (w) {
+            const clampX = (v: number) =>
+              Math.round(Math.max(0.5, Math.min(curDoc.canvas.widthCells - 0.5, v)) * 20) / 20;
+            const clampY = (v: number) =>
+              Math.round(Math.max(0.5, Math.min(curDoc.canvas.heightCells - 0.5, v)) * 20) / 20;
+            const ovId = st.selection.id;
+            const paired =
+              (ovId === "scaleBar" || ovId === "legend") &&
+              st.worldOverlayLinkPair &&
+              !e.altKey &&
+              areScaleBarAndLegendPaired(w);
+            if (ovId === "compass") {
+              st.updateWorldOverlays(
+                { compass: { x: clampX(w.overlays.compass.x + dx), y: clampY(w.overlays.compass.y + dy) } },
+                true,
+              );
+            } else if (ovId === "scaleBar") {
+              st.updateWorldOverlays(
+                {
+                  scaleBar: {
+                    x: clampX(w.overlays.scaleBar.x + dx),
+                    y: clampY(w.overlays.scaleBar.y + dy),
+                  },
+                  ...(paired && w.overlays.legend
+                    ? {
+                        legend: {
+                          x: clampX(w.overlays.legend.x + dx),
+                          y: clampY(w.overlays.legend.y + dy),
+                        },
+                      }
+                    : {}),
+                },
+                true,
+              );
+            } else if (ovId === "legend" && w.overlays.legend) {
+              st.updateWorldOverlays(
+                {
+                  legend: {
+                    x: clampX(w.overlays.legend.x + dx),
+                    y: clampY(w.overlays.legend.y + dy),
+                  },
+                  ...(paired
+                    ? {
+                        scaleBar: {
+                          x: clampX(w.overlays.scaleBar.x + dx),
+                          y: clampY(w.overlays.scaleBar.y + dy),
+                        },
+                      }
+                    : {}),
+                },
+                true,
+              );
+            }
           }
           return;
         }
@@ -1070,6 +1286,8 @@ export const App: React.FC = () => {
   return (
     <div className="dc-app-shell">
       <StudioAutosaveScheduler />
+      <StudioUpdateScheduler />
+      <StudioWindowTitleSync />
       <TopHeaderBar onOpenContextMenu={openContextMenu} />
 
       <main className="dc-workspace">

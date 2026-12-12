@@ -252,11 +252,11 @@ export function deduplicateTrofraderraDocument(doc: DcMapDocument): boolean {
  * Canonical Restored World Atlas Showcase of "Tro'fraderra" (54×37 cells).
  *
  * Built from the restored Wonderdraft import + bottom-right reconstruction
- * (preserving the authentic mainland watercolor ground raster, 2,651 deduplicated world symbols,
- * 365 unified cartographic labels, 77 overland roads, 25 exact Wonderdraft-traced vector rivers,
- * 16 pure freshwater lakes, 157 organic watercolor & cracked-earth biome washes, Round 1–3
- * cold-press parchment / antique sea surface shaders, and a pre-calibrated Split-Wipe Reference
- * Overlay of the original map).
+ * (preserving the authentic mainland watercolor ground raster, 2,630 deduplicated world symbols,
+ * 361 unified cartographic labels, 77 overland roads, 25 exact Wonderdraft-traced vector rivers,
+ * 16 pure freshwater lakes, 180 organic watercolor & cracked-earth biome washes, Round 1–3
+ * cold-press parchment / antique sea surface shaders, interactive Compass Rose, Scale Bar &
+ * 5-row Travel Legend, and a pre-calibrated Split-Wipe Reference Overlay of the original map).
  */
 export function createTrofraderraWorldMap(): DcMapDocument {
   const doc = structuredClone(TROFRADERRA_RESTORED_TEMPLATE);

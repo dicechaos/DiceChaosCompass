@@ -10,6 +10,7 @@ import type {
   VaultAsset,
   WorldLabel,
   WorldMapData,
+  WorldOverlayKind,
 } from "@/types/map";
 
 export type WorldCartographyLayerKind =
@@ -354,6 +355,48 @@ export function countWorldLabelsForLayer(doc: DcMapDocument, layer: MapLayer): n
   return countWorldEntitiesForLayer(doc, layer);
 }
 
+/** Resolves which `world_labels` layer owns a cartographic ornament (Scale Bar, Travel Legend, Compass Rose). */
+export function resolveWorldOverlayLayerId(
+  doc: DcMapDocument,
+  overlay: { layerId?: string } | undefined | null,
+  levelId?: string,
+): string | null {
+  return resolveWorldEntityLayerId(doc, "world_labels", overlay ?? {}, levelId);
+}
+
+/** Returns the active (or all, when `includeHidden = true`) cartographic ornaments owned by a `world_labels` layer. */
+export function listWorldOverlaysForLayer(
+  doc: DcMapDocument,
+  layer: MapLayer,
+  includeHidden = false,
+): WorldOverlayKind[] {
+  if (doc.mode !== "world" || layer.kind !== "world_labels") return [];
+  const realmWorld = getWorldDataForLevel(doc, layer.levelId);
+  if (!realmWorld) return [];
+  const result: WorldOverlayKind[] = [];
+  const ov = realmWorld.overlays;
+  if (
+    (includeHidden || ov.scaleBar.visible) &&
+    resolveWorldOverlayLayerId(doc, ov.scaleBar, layer.levelId) === layer.id
+  ) {
+    result.push("scaleBar");
+  }
+  if (
+    ov.legend &&
+    (includeHidden || (ov.legend.visible && ov.legend.entries.length > 0)) &&
+    resolveWorldOverlayLayerId(doc, ov.legend, layer.levelId) === layer.id
+  ) {
+    result.push("legend");
+  }
+  if (
+    (includeHidden || ov.compass.visible) &&
+    resolveWorldOverlayLayerId(doc, ov.compass, layer.levelId) === layer.id
+  ) {
+    result.push("compass");
+  }
+  return result;
+}
+
 const MATERIALIZABLE_WORLD_KINDS: WorldCartographyLayerKind[] = [
   "world_labels",
   "world_fog",
@@ -439,6 +482,20 @@ export function materializeWorldEntityLayerIds(
           if (!item.layerId || !validIds.has(item.layerId)) {
             item.layerId = primaryId;
             changed = true;
+          }
+        }
+        if (k === "world_labels") {
+          const ovTargets: Array<{ layerId?: string } | undefined> = [
+            realmWorld.overlays.scaleBar,
+            realmWorld.overlays.legend,
+            realmWorld.overlays.compass,
+          ];
+          for (const ov of ovTargets) {
+            if (!ov) continue;
+            if (!ov.layerId || !validIds.has(ov.layerId)) {
+              ov.layerId = primaryId;
+              changed = true;
+            }
           }
         }
       }
@@ -964,6 +1021,16 @@ export function describeLayerContents(
                   ? ["region", "regions"]
                   : ["biome stroke", "biome strokes"];
       parts.push(plural(cnt, noun[0], noun[1]));
+    }
+    if (layer.kind === "world_labels") {
+      const ovs = listWorldOverlaysForLayer(doc, layer, false);
+      if (ovs.length > 0) {
+        totalCount += ovs.length;
+        const ovNames = ovs.map((k) =>
+          k === "scaleBar" ? "Scale Bar" : k === "legend" ? "Travel Legend" : "Compass Rose",
+        );
+        parts.push(ovNames.join(" & "));
+      }
     }
   }
 

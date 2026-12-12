@@ -417,6 +417,7 @@ export const PROP_FOLDER_TO_THEMES: Record<string, BattlemapThemeId[]> = {
   "props/school_courtroom": ["study_arcane"],
   "props/bookshop_antiquariat": ["study_arcane"],
   "props/sovereign_college": ["study_arcane"],
+  "props/city_ley_college": ["study_arcane", "streets_city"],
 
   "props/flora": ["wilderness_farm"],
   "props/rocks_nature": ["wilderness_farm"],
@@ -776,6 +777,7 @@ export const CATEGORY_FACETS: Partial<Record<AssetCategory, CategoryFacetDef[]>>
         hay.includes("weathering_overlays") ||
         hay.includes("sovereign_temple") ||
         hay.includes("sovereign_college") ||
+        hay.includes("city_ley_college") ||
         hay.includes("bramblebrook_farm") ||
         hay.includes("dryad_forest") ||
         hay.includes("sunspire_oasis") ||
@@ -1246,6 +1248,7 @@ const PROP_FOLDER_LABELS: Record<string, string> = {
   "props/harmony_arch": "Architecture & Facades",
   "props/harmony_lighting": "Studio Lighting",
   "props/stairs_architectural": "Architectural Stairs",
+  "props/city_ley_college": "City Ley College Quarter",
 };
 
 function prettifyFolderSegment(seg: string): string {

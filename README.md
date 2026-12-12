@@ -20,7 +20,7 @@
 
 ---
 
-**Dice Chaos Compass** is a free, open-source (**GPL-3.0**), offline-first TTRPG cartography studio built by **[Dice Chaos](https://dicechaos.com)** for Dungeon Masters, Game Masters, worldbuilders, and in-person tabletop groups rolling real handcrafted polyhedral dice. Paint multi-story tactical battlemaps with real-time 2D raycast lighting, architectural curved-section walls, smart room fill & terrain replacement, subterranean basements & caverns, and **6,198 bundled clean-room CC0 assets**—or switch seamlessly into **World Atlas Studio** for 60 FPS hand-inked parchment continents, coastlines, nested regional sub-maps, raster-to-vector map importing, and `[[Wiki-Links]]` campaign integration—then export at **exact 1.00-inch physical miniature scale** straight into **[Dice Chaos Display](https://github.com/dicechaos/DiceChaosDisplay)** or Universal VTT (`.dd2vtt`), with zero accounts and zero subscriptions.
+**Dice Chaos Compass** is a free, open-source (**GPL-3.0**), offline-first TTRPG cartography studio built by **[Dice Chaos](https://dicechaos.com)** for Dungeon Masters, Game Masters, worldbuilders, and in-person tabletop groups rolling real handcrafted polyhedral dice. Paint multi-story tactical battlemaps with real-time 2D raycast lighting, architectural curved-section walls, smart room fill & terrain replacement, subterranean basements & caverns, and **6,398 bundled clean-room CC0 assets**—or switch seamlessly into **World Atlas Studio** for 60 FPS hand-inked parchment continents, coastlines, nested regional sub-maps, raster-to-vector map importing, and `[[Wiki-Links]]` campaign integration—then export at **exact 1.00-inch physical miniature scale** straight into **[Dice Chaos Display](https://github.com/dicechaos/DiceChaosDisplay)** (`.dcvtt`) or Universal VTT (`.dd2vtt`), with built-in cryptographically signed GitHub self-updating, zero accounts, and zero subscriptions.
 
 > **Part of the Dice Chaos Tabletop Suite:** Built side-by-side with **[Dice Chaos Display](https://github.com/dicechaos/DiceChaosDisplay)** (4K/8K tabletop TV battlemap display with feathered Fog of War & true 1-inch physical miniature calibration), **[Dice Chaos Connections](https://github.com/dicechaos/DiceChaosConnections)** (offline TTRPG campaign mind-map, conspiracy board & zero-spoiler 2nd-screen lore display), and **[Dice Chaos Masters](https://github.com/dicechaos/DiceChaosMasters)** (free offline parametric 3D polyhedral dice master, matched insert blank & MSLA resin support CAD studio). Forge custom dice masters in *Masters*, organize your NPCs and factions in *Connections*, craft multi-story battlemaps & world atlases in *Compass*, and run them under physical miniatures on your table TV in *Display*—or equip your party at **[dicechaos.com](https://dicechaos.com)**. Found a bug or have a feature request? [Open an issue on GitHub](https://github.com/dicechaos/DiceChaosCompass/issues).
 
@@ -28,17 +28,17 @@
 
 ## Download & Install
 
-Grab the latest **Public Beta (`v1.0.0-beta.2`)** installers or portable packages from **[GitHub Releases](https://github.com/dicechaos/DiceChaosCompass/releases)**:
+Grab the latest **Public Beta (`v1.0.0-beta.3`)** installers or portable packages from **[GitHub Releases](https://github.com/dicechaos/DiceChaosCompass/releases)**:
 
 - **Windows (x64):**
-  - `dice-chaos-compass-1.0.0-beta.2-setup.exe` *(NSIS installer with Start Menu & Desktop shortcuts — Recommended)*
-  - `dice-chaos-compass-1.0.0-beta.2-win-x64-portable.zip` *(Self-contained portable zip — extract anywhere and run `dice-chaos-compass.exe`)*
+  - `dice-chaos-compass-1.0.0-beta.3-setup.exe` *(NSIS installer with Start Menu, Desktop shortcuts & signed in-app auto-updater — Recommended)*
+  - `dice-chaos-compass-1.0.0-beta.3-win-x64-portable.zip` *(Self-contained portable zip — extract anywhere and run `dice-chaos-compass.exe`)*
 - **macOS (Apple Silicon & Intel):**
-  - `dice-chaos-compass-1.0.0-beta.2-arm64.dmg` *(Apple Silicon disk image installer)*
-  - `dice-chaos-compass-1.0.0-beta.2-x64.dmg` *(Intel disk image installer)*
+  - `dice-chaos-compass-1.0.0-beta.3-arm64.dmg` *(Apple Silicon disk image installer with signed in-app auto-updater)*
+  - `dice-chaos-compass-1.0.0-beta.3-x64.dmg` *(Intel disk image installer with signed in-app auto-updater)*
 - **Linux (x64):**
-  - `dice-chaos-compass-1.0.0-beta.2.AppImage` *(Portable AppImage)*
-  - `dice-chaos-compass_1.0.0-beta.2_amd64.deb` *(Debian / Ubuntu `.deb` package)*
+  - `dice-chaos-compass-1.0.0-beta.3.AppImage` *(Portable AppImage with signed in-app auto-updater)*
+  - `dice-chaos-compass_1.0.0-beta.3_amd64.deb` *(Debian / Ubuntu `.deb` package)*
 
 > **Windows SmartScreen / macOS Gatekeeper Note:** Because Public Beta builds are not yet signed with commercial code-signing certificates:
 > - **Windows:** If *"Windows protected your PC"* appears on first launch, click **More info** -> **Run anyway**.
@@ -54,8 +54,8 @@ Grab the latest **Public Beta (`v1.0.0-beta.2`)** installers or portable package
 - **Multi-Story Floor, Realm Hierarchy & Layer Architecture:** Photoshop-style drag-reorderable Layer Tree (`Alt+↑/↓`, `Alt+Click` solo eye, `F2` inline rename, stackable multi-Labels layers) across multi-story floor stacks (`B3`–`5F` + `ROOF` + skyship decks), onion-skin floor blueprints (`Shift+G`), solo floor view (`Shift+I`), **6-Pass Architectural Smart Scatter**, **Group Transforms**, **Object Morph**, **New Map & Canvas Resize Studios**, and **Tactical AoE Spell Templates**.
 - **60 FPS World Atlas Studio & Nested Sub-Map Hierarchy:** Real-time incremental Chamfer SDF landmass sculpting (`Raise / Lower / Smooth / Lake Carve` with zero-seam dirty-rect updates & `Escape` rollback), spatially culled curved rivers, painted biomes, trade trails, political regions, **World Crop Studio** (non-destructively spin regional crops into linked Region, City, or Battlemap child maps in the per-realm hierarchy rail), **Raster-to-Vector World Atlas Importer** (1-Click Magic Island Fill, 2-Click Livewire Coast, Magic River Wand) & Reference Trace Overlays, **21 bundled SIL OFL `.woff2` cartography font families** (led by bespoke Originals *Compass Quill*, *Vellum Chancery*, and *Wayfarer Nib* plus custom font embedding), 9+ customizable Atlas Themes, and a **14-Culture × 8-Place Name Generator**.
 
-### 6,198 Bundled Clean-Room CC0 Assets + Hybrid Asset Vault
-- **4 Built-In CC0 Libraries Out of the Box:** Ships 100% offline with **6,198 original CC0-1.0 assets** spanning *Modular World & Studio Harmony* (`3,266` props, walls, portals, paths, stairs, terrains, lighting fixtures, grime overlays, and TTRPG encounter suites from Underdark, Astral/Spelljammer, Siege, Volcanic, Swamp, Dwarven, Dragon Lair, Gothic, Arctic/Nordic, Pirate/Jungle, Eastern, Feywild, Tavern, Desert Tomb, Clockwork/Alchemy, and Tactical AoE FX), *World Atlas Cartography* (`2,639` hand-inked watercolor symbols in automatic Full Color, Wonderdraft `sample_color` Paintable, and Engraved Sepia Ink styles + seamless paper/ocean textures), *Core Fantasy Essentials* (`170`), and *Berlin Magi-Punk Starter* (`123`).
+### 6,398 Bundled Clean-Room CC0 Assets + Hybrid Asset Vault
+- **4 Built-In CC0 Libraries Out of the Box:** Ships 100% offline with **6,398 original CC0-1.0 assets** spanning *Modular World & Studio Harmony* (`3,466` props, walls, portals, paths, stairs, terrains, lighting fixtures, grime overlays, and TTRPG encounter suites including the 200-asset *City Ley College Quarter* suite plus Underdark, Astral/Spelljammer, Siege, Volcanic, Swamp, Dwarven, Dragon Lair, Gothic, Arctic/Nordic, Pirate/Jungle, Eastern, Feywild, Tavern, Desert Tomb, Clockwork/Alchemy, and Tactical AoE FX), *World Atlas Cartography* (`2,639` hand-inked watercolor symbols in automatic Full Color, Wonderdraft `sample_color` Paintable, and Engraved Sepia Ink styles + seamless paper/ocean textures), *Core Fantasy Essentials* (`170`), and *Berlin Magi-Punk Starter* (`123`).
 - **2-Axis Taxonomy Asset Vault & 54 Premade Prefab Templates:** Instant fuzzy search (`/`), Battlemap Scene Themes & World Biomes facets, species-locked Multi-Variant Paint-In brushes, Tool-to-Vault auto-sync, Quick-Look popovers, batch curation, dominant-color filtering, Favorites & Recently Used, live `dd_red` RGB recoloring with custom saved swatches, and **54 built-in multi-object Prefab Templates** with live composite previews (plus save your own custom room/prop prefabs!).
 - **Unified Open & Import Studio Hub (Read-Only Local Library Mounting):** Drag-and-drop or browse `.dcmap`, `.wonderdraft_map`, `.dungeondraft_map`, raw PNG/JPG maps (Vectorize vs. Reference Overlay), loose folders, `.dcpack`/`.zip` bundles, `.dungeondraft_pack`, or Wonderdraft symbol folders locally—plus one-click local **Autosave Session Recovery**.
 
@@ -67,7 +67,11 @@ Grab the latest **Public Beta (`v1.0.0-beta.2`)** installers or portable package
 
 ### 4K / 8K / 16K Export Studio & `DiceChaosDisplay` Companion Pipeline
 - **True 1-Inch Physical Miniature TV Calibration:** Built-in presets (`43"`, `50"`, `55"`, `65"` 4K/8K UHD — e.g. `48×27` grid on a 55" 4K TV at exact `80.11 PPI`) so exported maps drop straight into **[Dice Chaos Display](https://github.com/dicechaos/DiceChaosDisplay)** at `1.00 inch = 1 grid square` underneath physical miniatures.
-- **Ghost Blueprint Exports, Universal VTT & Print-Ready Tiled PDF:** Export **Ghost Reference Floor / Realm** overlays (`20%`/`45%`/`75%` intensity & tints) with live **Player vs. DM/VTT split comparison previews**, **`.dd2vtt` / `.uvtt`** (walls, doors, windows, and lights embedded for Foundry VTT, Roll20, Owlbear Rodeo, and *Dice Chaos Display*), **1-Inch Print-Ready Tiled PDF** with cut marks and tile labels (`A1`, `B1`), or **Ultra-Res PNG / WebP / JPEG** up to 16K via tiled stitching.
+- **Compact Multi-Floor `.dcvtt`, Ghost Blueprints, Universal VTT & Print PDF:** Export 1 single compact **`.dcvtt`** ZIP archive (binary WebP/PNG floor plates with transparent upper floors, per-floor portal-carved walls/doors/lights, DM encounter notes + read-alouds, and 1-inch TV calibration — ~80–88% smaller than multi-file `.dd2vtt` stacks!), **Ghost Reference** overlays, legacy **`.dd2vtt` / `.uvtt`**, **1-Inch Print-Ready Tiled PDF**, or **Ultra-Res PNG / WebP / JPEG** up to 16K.
+
+### Open File Formats (`.dcvtt` & `.dcmap` · CC0-1.0)
+- **[`.dcvtt` Multi-Floor VTT Bundle Spec](./docs/DCVTT_FORMAT_SPEC.md)** · **[JSON Schema](./docs/schemas/dcvtt-manifest-v1.schema.json)** — Compact runtime ZIP bundle for **Dice Chaos Display** and modern VTTs (Foundry `Levels`, Roll20, etc.) with per-floor plates, walls, doors, dynamic lights, and DM Notes.
+- **[`.dcmap` Project File Spec](./docs/DCMAP_FORMAT_SPEC.md)** · **[JSON Schema](./docs/schemas/dcmap-v1.schema.json)** — Editable Battlemap & World Atlas JSON document schema (`schemaVersion: "1.0.0"`), including circular-arc `segmentCurves`, procedural caves, World Atlas `heightmapB64`, and asset ID resolution.
 - **Batch Multi-Floor / Multi-Realm & Spoiler-Free Exports:** Export Active Floor/Realm, **All Floors · Separate** (transparent upper/roof/airship PNGs for pixel-perfect re-stacking), or **All Floors · Stacked**, with automated Player vs. DM, Day/Night, and organized Folder or `.ZIP` packaging.
 
 ### 11 Built-In Interactive Showcases & Local-First Reliability
@@ -136,4 +140,4 @@ npm run tauri build
 - **Companion Campaign & Conspiracy Studio:** [Dice Chaos Connections](https://github.com/dicechaos/DiceChaosConnections)
 - **Companion 3D Dice Master CAD Studio:** [Dice Chaos Masters](https://github.com/dicechaos/DiceChaosMasters)
 - **Bug Reports & Feature Requests:** [GitHub Issues](https://github.com/dicechaos/DiceChaosCompass/issues)
-- **License:** Source code is licensed under **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](./LICENSE). Bundled studio assets under `public/assets/*-cc0/` are dedicated **CC0-1.0**, and bundled cartography fonts under `public/fonts/` are **SIL OFL 1.1**. Maps, renders, and exports you create with Dice Chaos Compass belong **100% to you** for personal or commercial publication.
+- **License:** Source code is licensed under **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](./LICENSE). Bundled studio assets under `public/assets/*-cc0/` and the `.dcvtt` / `.dcmap` open format specifications & schemas under `docs/` are dedicated **CC0-1.0**, and bundled cartography fonts under `public/fonts/` are **SIL OFL 1.1**. Maps, renders, and exports you create with Dice Chaos Compass belong **100% to you** for personal or commercial publication.

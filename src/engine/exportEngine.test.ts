@@ -3,6 +3,7 @@ import { createBlankMap, createFunicularShowcaseMap } from "@/data/funicularShow
 import { createWorldShowcaseMap } from "@/data/worldShowcaseMap";
 import { DEFAULT_GHOST_OPTIONS } from "@/engine/layerMeta";
 import {
+  applyExportGridOverridesToDoc,
   buildExportFolderTreePreview,
   computeExportDimensions,
   createLevelSnapshotDoc,
@@ -11,6 +12,9 @@ import {
   resolveDaylightPresetId,
   resolveExportEntry,
   resolveGhostLevelForExportJob,
+  resolveInitialExportBattlemapGrid,
+  resolveInitialExportGridEnabled,
+  resolveInitialExportWorldGrid,
   sanitizePathSegment,
   sortLevelsBottomUp,
   type ExportJobConfig,
@@ -415,5 +419,166 @@ describe("exportEngine — Upscale, Aspect Ratio & Batch Variants", () => {
       ghostOptions: { ...DEFAULT_GHOST_OPTIONS, targetLevelId: null },
     });
     expect(autoAllRealmJobs.filter((j) => j.includeGhost)).toHaveLength(2);
+  });
+
+  it("inherits map grid visibility, resolves fallbacks, and applies non-destructive Battlemap grid overrides (Silent Bug #1 fix)", () => {
+    const doc = createBlankMap("Hidden Grid Dungeon");
+    const hiddenGridDoc = {
+      ...doc,
+      canvas: {
+        ...doc.canvas,
+        grid: {
+          ...doc.canvas.grid,
+          type: "none" as const,
+          visible: false,
+          colorHex: "#F4E8CE",
+          opacity: 0.4,
+        },
+      },
+    };
+
+    // WYSIWYG inheritance: hidden/none -> false for TV/Image, true for Print PDF
+    expect(resolveInitialExportGridEnabled(hiddenGridDoc, "tv")).toBe(false);
+    expect(resolveInitialExportGridEnabled(hiddenGridDoc, "image")).toBe(false);
+    expect(resolveInitialExportGridEnabled(hiddenGridDoc, "pdf")).toBe(true);
+
+    // Visible active grid -> true
+    const visibleHexDoc = {
+      ...doc,
+      canvas: {
+        ...doc.canvas,
+        grid: {
+          ...doc.canvas.grid,
+          type: "hex_flat" as const,
+          visible: true,
+          colorHex: "#1E293B",
+          opacity: 0.55,
+        },
+      },
+    };
+    expect(resolveInitialExportGridEnabled(visibleHexDoc, "tv")).toBe(true);
+
+    // Seeding falls back "none" -> "square" while preserving color & opacity
+    expect(resolveInitialExportBattlemapGrid(hiddenGridDoc)).toEqual({
+      type: "square",
+      colorHex: "#F4E8CE",
+      opacity: 0.4,
+    });
+    expect(resolveInitialExportBattlemapGrid(visibleHexDoc)).toEqual({
+      type: "hex_flat",
+      colorHex: "#1E293B",
+      opacity: 0.55,
+    });
+
+    // When showGrid is false, returns doc untouched (transparent floors / roof overlays)
+    expect(applyExportGridOverridesToDoc(hiddenGridDoc, false)).toBe(hiddenGridDoc);
+
+    // When showGrid is true, forces visible=true & active type even when canvas grid was hidden/none
+    const overriddenDefault = applyExportGridOverridesToDoc(hiddenGridDoc, true);
+    expect(overriddenDefault).not.toBe(hiddenGridDoc);
+    expect(overriddenDefault.canvas.grid.visible).toBe(true);
+    expect(overriddenDefault.canvas.grid.type).toBe("square");
+    expect(overriddenDefault.canvas.grid.colorHex).toBe("#F4E8CE");
+    expect(overriddenDefault.canvas.grid.opacity).toBe(0.4);
+
+    // Explicit export-local override does not mutate the source document
+    const overriddenCustom = applyExportGridOverridesToDoc(hiddenGridDoc, true, {
+      type: "hex_pointy",
+      colorHex: "#000000",
+      opacity: 0.65,
+    });
+    expect(overriddenCustom.canvas.grid).toMatchObject({
+      type: "hex_pointy",
+      colorHex: "#000000",
+      opacity: 0.65,
+      visible: true,
+    });
+    expect(hiddenGridDoc.canvas.grid.visible).toBe(false);
+    expect(hiddenGridDoc.canvas.grid.type).toBe("none");
+    expect(hiddenGridDoc.canvas.grid.colorHex).toBe("#F4E8CE");
+  });
+
+  it("overrides World Atlas overland grid across single and Multi-Realm snapshots without mutating source doc (Silent Bug #2 fix)", () => {
+    const worldDoc = createWorldShowcaseMap();
+    const surfaceLv = worldDoc.levels[0];
+    const underLv = {
+      id: "lvl-world-und",
+      name: "UnterWelt",
+      shortCode: "UND",
+      kind: "underground" as const,
+      elevationFt: -120,
+      visible: false,
+      accentColorHex: "#A78BFA",
+    };
+    const gridlessSurfaceWorld = {
+      ...worldDoc.world!,
+      overlays: {
+        ...worldDoc.world!.overlays,
+        grid: {
+          ...worldDoc.world!.overlays.grid,
+          style: "none" as const,
+          cellSizeCells: 3,
+          opacity: 0.25,
+          colorHex: "#432A0A",
+          showCoords: false,
+        },
+      },
+    };
+    const underWorldData = {
+      ...gridlessSurfaceWorld,
+      themeId: "obsidian_night" as const,
+    };
+    const multiRealmDoc = {
+      ...worldDoc,
+      activeLevelId: surfaceLv.id,
+      levels: [surfaceLv, underLv],
+      world: gridlessSurfaceWorld,
+      worldRealms: {
+        [surfaceLv.id]: gridlessSurfaceWorld,
+        [underLv.id]: underWorldData,
+      },
+    };
+
+    // Gridless World starts OFF for Image preset and falls back "none" -> "hex_flat"
+    expect(resolveInitialExportGridEnabled(multiRealmDoc, "image")).toBe(false);
+    expect(resolveInitialExportWorldGrid(multiRealmDoc)).toEqual({
+      style: "hex_flat",
+      cellSizeCells: 3,
+      opacity: 0.25,
+      colorHex: "#432A0A",
+      showCoords: false,
+    });
+
+    // Multi-Realm snapshot + override applies chosen World grid to the target Realm cleanly
+    const underSnap = createLevelSnapshotDoc(multiRealmDoc, underLv.id);
+    const exportWorldGrid = {
+      style: "square" as const,
+      cellSizeCells: 2,
+      opacity: 0.5,
+      colorHex: "#FFFFFF",
+      showCoords: true,
+    };
+    const finalUnderDoc = applyExportGridOverridesToDoc(
+      underSnap,
+      true,
+      undefined,
+      exportWorldGrid,
+    );
+    expect(finalUnderDoc.world?.themeId).toBe("obsidian_night");
+    expect(finalUnderDoc.world?.overlays.grid).toEqual(exportWorldGrid);
+
+    // Original document & realm data remain completely unmutated
+    expect(multiRealmDoc.world.overlays.grid.style).toBe("none");
+    expect(underWorldData.overlays.grid.style).toBe("none");
+    expect(underWorldData.overlays.grid.showCoords).toBe(false);
+
+    // Active World grid starts ON
+    const withActiveGrid = applyExportGridOverridesToDoc(
+      multiRealmDoc,
+      true,
+      undefined,
+      exportWorldGrid,
+    );
+    expect(resolveInitialExportGridEnabled(withActiveGrid, "image")).toBe(true);
   });
 });

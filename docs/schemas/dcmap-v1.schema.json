@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dicechaos.com/schemas/dcmap-v1.schema.json",
+  "title": "Dice Chaos Compass Project File (.dcmap v1.0.0)",
+  "description": "CC0-1.0 Public Domain schema for editable .dcmap battlemap and world atlas documents.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "id",
+    "mode",
+    "meta",
+    "canvas",
+    "levels",
+    "activeLevelId",
+    "layers",
+    "activeLayerId",
+    "lighting"
+  ],
+  "properties": {
+    "schemaVersion": { "enum": ["1.0.0", "1.4.0"] },
+    "id": { "type": "string", "minLength": 1 },
+    "mode": { "enum": ["battlemap", "world"] },
+    "meta": {
+      "type": "object",
+      "required": ["title", "author", "createdAt", "updatedAt"],
+      "properties": {
+        "title": { "type": "string" },
+        "author": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      }
+    },
+    "customFonts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "family", "label", "format", "dataB64"],
+        "properties": {
+          "id": { "type": "string" },
+          "family": { "type": "string" },
+          "label": { "type": "string" },
+          "format": { "enum": ["woff2", "woff", "truetype", "opentype"] },
+          "dataB64": { "type": "string" }
+        }
+      }
+    },
+    "canvas": {
+      "type": "object",
+      "required": ["widthCells", "heightCells", "ppi", "baseTerrainAssetId", "grid"],
+      "properties": {
+        "widthCells": { "type": "number", "exclusiveMinimum": 0 },
+        "heightCells": { "type": "number", "exclusiveMinimum": 0 },
+        "ppi": { "type": "number", "exclusiveMinimum": 0 },
+        "baseTerrainAssetId": { "type": "string" },
+        "baseTerrainImportedRef": { "type": "string" },
+        "baseTerrainTransparent": { "type": "boolean" },
+        "dmPinScale": { "type": "number" },
+        "grid": {
+          "type": "object",
+          "required": ["type", "visible", "colorHex", "opacity"],
+          "properties": {
+            "type": { "enum": ["square", "hex_flat", "hex_pointy", "none"] },
+            "visible": { "type": "boolean" },
+            "colorHex": { "type": "string" },
+            "opacity": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        }
+      }
+    },
+    "levels": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "shortCode", "name", "kind", "elevationFt", "visible"],
+        "properties": {
+          "id": { "type": "string" },
+          "shortCode": { "type": "string" },
+          "name": { "type": "string" },
+          "kind": { "enum": ["underground", "ground", "upper", "roof", "sky"] },
+          "elevationFt": { "type": "number" },
+          "visible": { "type": "boolean" },
+          "accentColorHex": { "type": "string" }
+        }
+      }
+    },
+    "activeLevelId": { "type": "string" },
+    "layers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "kind", "visible", "locked", "dmOnly", "opacity", "blendMode", "levelId"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "kind": {
+            "enum": [
+              "group",
+              "terrain",
+              "caves",
+              "water",
+              "walls",
+              "paths",
+              "roofs",
+              "objects",
+              "scatter_zone",
+              "lights",
+              "world_biomes",
+              "world_regions",
+              "world_rivers",
+              "world_trails",
+              "world_fog",
+              "world_labels",
+              "dm_notes"
+            ]
+          },
+          "visible": { "type": "boolean" },
+          "locked": { "type": "boolean" },
+          "dmOnly": { "type": "boolean" },
+          "opacity": { "type": "number" },
+          "blendMode": { "enum": ["normal", "multiply", "screen", "overlay", "add", "darken"] },
+          "levelId": { "type": "string" },
+          "worldBand": { "enum": ["underlay", "main", "overhead"] }
+        }
+      }
+    },
+    "activeLayerId": { "type": "string" },
+    "lighting": {
+      "type": "object",
+      "required": ["enabled", "activePresetId", "ambientColorHex", "ambientIntensity", "shadowSoftness", "presets"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "activePresetId": { "type": "string" },
+        "ambientColorHex": { "type": "string" },
+        "ambientIntensity": { "type": "number" },
+        "shadowSoftness": { "type": "number" },
+        "presets": { "type": "array" }
+      }
+    },
+    "world": {
+      "type": "object",
+      "required": [
+        "themeId",
+        "theme",
+        "gridW",
+        "gridH",
+        "heightmapB64",
+        "seaLevel",
+        "seed",
+        "coastlineRoughness",
+        "biomeStrokes",
+        "rivers",
+        "trails",
+        "regions",
+        "labels",
+        "subMapPins",
+        "overlays"
+      ]
+    },
+    "worldRealms": {
+      "type": "object",
+      "additionalProperties": { "type": "object" }
+    },
+    "hierarchy": { "type": "object" },
+    "referenceOverlay": { "type": "object" }
+  }
+}

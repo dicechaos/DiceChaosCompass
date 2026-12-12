@@ -319,6 +319,18 @@ export const NewMapModal: React.FC = () => {
       onOpen: () => st.openShowcaseSunspireOasis(),
     },
     {
+      id: "sc-city-college",
+      title: "Sovereign's Ley College — City Quarter",
+      sizeBadge: "48×54",
+      floorsBadge: "B1 · 1F · 2F · ROOF",
+      biome:
+        "Double-tall 55\" TV campus, Magipunk tram boulevard, student tavern, bookshop, pocket park & sewers",
+      isNew: true,
+      kind: "battlemap",
+      accentHex: "#6366F1",
+      onOpen: () => st.openShowcaseSovereignCityCollege(),
+    },
+    {
       id: "sc-college",
       title: "Sovereign's Ley College Courtyard",
       sizeBadge: "48×27",

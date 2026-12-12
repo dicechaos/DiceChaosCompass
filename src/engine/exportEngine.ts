@@ -1,4 +1,9 @@
 import {
+  buildDcvttBundleBytes,
+  DEFAULT_DCVTT_OPTIONS,
+  type DcvttExportOptions,
+} from "@/engine/dcvttExport";
+import {
   writeBlobToDirectoryPath,
   type DirectoryHandleLike,
 } from "@/engine/fileSaveService";
@@ -19,10 +24,26 @@ import { buildZipBlob, type ZipInputEntry } from "@/engine/zipArchive";
 import type {
   DcMapDocument,
   DmPinDisplayStyle,
+  GridType,
   LevelKind,
   MapLevel,
   VaultAsset,
+  WorldGridStyle,
 } from "@/types/map";
+
+export interface ExportBattlemapGridOptions {
+  type: Exclude<GridType, "none">;
+  colorHex: string;
+  opacity: number;
+}
+
+export interface ExportWorldGridOptions {
+  style: Exclude<WorldGridStyle, "none">;
+  cellSizeCells: number;
+  opacity: number;
+  colorHex: string;
+  showCoords: boolean;
+}
 
 export type ExportPresetId = "tv" | "uvtt" | "pdf" | "image";
 
@@ -42,6 +63,7 @@ export type ExportJobRole =
   | "ghost"
   | "daylight"
   | "vtt"
+  | "dcvtt"
   | "roofs"
   | "print";
 
@@ -56,11 +78,19 @@ export interface ExportJobConfig {
   imageFormat: "png" | "webp" | "jpeg";
   pdfPaper: "letter" | "a4" | "tabloid";
   includeGrid: boolean;
+  /** Export-local Battlemap tactical grid overrides (used when includeGrid is true in battlemap mode). */
+  battlemapGrid?: ExportBattlemapGridOptions;
+  /** Export-local World Atlas overland grid overrides (used when includeGrid is true in world mode). */
+  worldGrid?: ExportWorldGridOptions;
   variantPlayer: boolean;
   variantDm: boolean;
   dmPinDisplayStyle?: DmPinDisplayStyle;
   variantDayNight: boolean;
   variantUvtt: boolean;
+  /** When true, packages all selected floors/realms + per-floor VTT & DM Notes into 1 compact `.dcvtt` file. */
+  variantDcvtt?: boolean;
+  /** Bundle options for DiceChaos Multi-Floor Pack (`.dcvtt`). */
+  dcvttOptions?: DcvttExportOptions;
   variantRoofs: boolean;
   /** When true, emits extra Ghost-overlaid variant files mirroring enabled Player / DM toggles. */
   variantGhost?: boolean;
@@ -97,6 +127,7 @@ export interface ExportBatchJob {
   lightingPresetId?: string;
   onlyRoofs?: boolean;
   asUvtt?: boolean;
+  asDcvtt?: boolean;
   asPdf?: boolean;
   /** When set, renders ONLY this level (transparent background for upper/roof/sky levels). */
   isolatedLevelId?: string;
@@ -380,6 +411,117 @@ function triggerBrowserDownload(blob: Blob, filename: string) {
 }
 
 /**
+ * Resolves whether Export Studio's Bake Grid toggle should start ON for the active map.
+ * Matches the canvas WYSIWYG state (ON when the map currently displays a grid, OFF when
+ * gridless/hidden), except Print-Ready PDF which defaults ON for 1-inch tabletop sheets.
+ */
+export function resolveInitialExportGridEnabled(
+  doc: DcMapDocument,
+  preset?: ExportPresetId,
+): boolean {
+  if (preset === "pdf") return true;
+  if (doc.mode === "world") {
+    return Boolean(doc.world && doc.world.overlays.grid.style !== "none");
+  }
+  return Boolean(doc.canvas.grid.visible && doc.canvas.grid.type !== "none");
+}
+
+/**
+ * Seeds export-local Battlemap tactical grid options from the map's current grid settings.
+ * Automatically falls back to `"square"` when the canvas is `"none"` so flipping Bake Grid ON
+ * always produces a visible tactical grid.
+ */
+export function resolveInitialExportBattlemapGrid(
+  doc: DcMapDocument,
+): ExportBattlemapGridOptions {
+  const g = doc.canvas.grid;
+  const clampedOpacity = Number.isFinite(g.opacity)
+    ? Math.min(0.85, Math.max(0.05, Number(g.opacity.toFixed(2))))
+    : 0.25;
+  return {
+    type: g.type === "none" ? "square" : g.type,
+    colorHex: g.colorHex || "#FFFFFF",
+    opacity: clampedOpacity,
+  };
+}
+
+/**
+ * Seeds export-local World Atlas overland grid options from the active Realm's grid settings.
+ * Automatically falls back to `"hex_flat"` when the map is `"none"` so flipping Bake Overland Grid ON
+ * always renders a visible overland grid.
+ */
+export function resolveInitialExportWorldGrid(
+  doc: DcMapDocument,
+): ExportWorldGridOptions {
+  const g = doc.world?.overlays.grid;
+  const fallbackInk = doc.world?.theme.coastlineInkHex || "#3B2818";
+  const clampedCellSize =
+    g && Number.isFinite(g.cellSizeCells)
+      ? Math.min(6, Math.max(1, Number(g.cellSizeCells.toFixed(2))))
+      : 2.5;
+  const clampedOpacity =
+    g && Number.isFinite(g.opacity)
+      ? Math.min(0.8, Math.max(0.05, Number(g.opacity.toFixed(2))))
+      : 0.35;
+  return {
+    style: g && g.style !== "none" ? g.style : "hex_flat",
+    cellSizeCells: clampedCellSize,
+    opacity: clampedOpacity,
+    colorHex: g?.colorHex || fallbackInk,
+    showCoords: Boolean(g?.showCoords),
+  };
+}
+
+/**
+ * Produces a lightweight, side-effect-free shallow clone of `doc` with export-local grid
+ * overrides applied whenever `showGrid` is true. Shared by both the live Export Studio
+ * preview and `renderExportCanvas` for 100% WYSIWYG parity and zero mutation of the live map.
+ */
+export function applyExportGridOverridesToDoc(
+  doc: DcMapDocument,
+  showGrid: boolean,
+  battlemapGrid?: ExportBattlemapGridOptions,
+  worldGrid?: ExportWorldGridOptions,
+): DcMapDocument {
+  if (!showGrid) return doc;
+  if (doc.mode === "world") {
+    if (!doc.world) return doc;
+    const resolved = worldGrid ?? resolveInitialExportWorldGrid(doc);
+    return {
+      ...doc,
+      world: {
+        ...doc.world,
+        overlays: {
+          ...doc.world.overlays,
+          grid: {
+            ...doc.world.overlays.grid,
+            style: resolved.style,
+            cellSizeCells: resolved.cellSizeCells,
+            opacity: resolved.opacity,
+            colorHex: resolved.colorHex,
+            showCoords: resolved.showCoords,
+          },
+        },
+      },
+    };
+  }
+  const resolved = battlemapGrid ?? resolveInitialExportBattlemapGrid(doc);
+  return {
+    ...doc,
+    canvas: {
+      ...doc.canvas,
+      grid: {
+        ...doc.canvas.grid,
+        type: resolved.type,
+        colorHex: resolved.colorHex,
+        opacity: resolved.opacity,
+        visible: true,
+      },
+    },
+  };
+}
+
+/**
  * Renders a full high-resolution map (4K TV, 8K+, or 1.5x/2x Upscaled Master) with
  * exact aspect-ratio preservation and optional Crisp Ink Sharpening.
  */
@@ -392,6 +534,8 @@ export async function renderExportCanvas(
     dmPinDisplayStyle?: DmPinDisplayStyle;
     showVttOverlay: boolean;
     showGrid: boolean;
+    battlemapGrid?: ExportBattlemapGridOptions;
+    worldGrid?: ExportWorldGridOptions;
     showOnionSkin?: boolean;
     ghostOptions?: GhostBlueprintOptions;
     forceLightingPresetId?: string;
@@ -402,11 +546,17 @@ export async function renderExportCanvas(
     sharpenUpscale?: boolean;
   },
 ): Promise<HTMLCanvasElement> {
-  const renderDoc = options.stackedLevelId
+  const baseRenderDoc = options.stackedLevelId
     ? createLevelSnapshotDoc(doc, options.stackedLevelId)
     : options.isolatedLevelId && doc.mode === "world"
       ? createLevelSnapshotDoc(doc, options.isolatedLevelId)
       : doc;
+  const renderDoc = applyExportGridOverridesToDoc(
+    baseRenderDoc,
+    options.showGrid,
+    options.battlemapGrid,
+    options.worldGrid,
+  );
 
   await texturePool.ensureLoaded(collectAllDocAssetUrls(renderDoc, assetLookup));
 
@@ -630,17 +780,34 @@ export function resolveBatchJobs(
   config: ExportJobConfig,
 ): ExportBatchJob[] {
   const scope = config.floorScope ?? "active";
+  const dcvttJob: ExportBatchJob[] = config.variantDcvtt
+    ? [
+        {
+          suffix: "",
+          role: "dcvtt",
+          dmView: false,
+          vttOverlay: false,
+          asDcvtt: true,
+          levelShortCode: "ALL",
+          levelFolder: "Bundle",
+        },
+      ]
+    : [];
+
   if (scope === "active") {
     const activeLv = doc.levels.find((lv) => lv.id === doc.activeLevelId) ?? doc.levels[0];
     const safeCode = activeLv
       ? sanitizePathSegment(activeLv.shortCode, "1F")
       : "1F";
-    return buildVariantJobs(doc, config, {
-      prefix: "",
-      targetLevelId: activeLv?.id ?? doc.activeLevelId,
-      levelShortCode: activeLv?.shortCode,
-      levelFolder: safeCode,
-    });
+    return [
+      ...buildVariantJobs(doc, config, {
+        prefix: "",
+        targetLevelId: activeLv?.id ?? doc.activeLevelId,
+        levelShortCode: activeLv?.shortCode,
+        levelFolder: safeCode,
+      }),
+      ...dcvttJob,
+    ];
   }
 
   const orderedLevels = sortLevelsBottomUp(doc.levels);
@@ -678,7 +845,7 @@ export function resolveBatchJobs(
     );
   });
 
-  return allJobs;
+  return [...allJobs, ...dcvttJob];
 }
 
 export function resolveJobImageFormat(
@@ -703,6 +870,8 @@ function getRoleFolderName(role: ExportJobRole): string {
       return "Ghost_Reference";
     case "vtt":
       return "VTT";
+    case "dcvtt":
+      return "DiceChaosDisplay_VTT";
     case "roofs":
       return "Roofs";
     case "print":
@@ -714,6 +883,7 @@ function getFileTypeFolderName(
   job: ExportBatchJob,
   imageFmt?: "png" | "webp" | "jpeg",
 ): string {
+  if (job.asDcvtt) return "VTT_dcvtt";
   if (job.asUvtt) return "VTT_dd2vtt";
   if (job.asPdf) return "Print_HTML";
   if (imageFmt === "webp") return "WebP";
@@ -737,7 +907,9 @@ export function resolveExportEntry(
 
   let fileName: string;
   let imageFormat: "png" | "webp" | "jpeg" | undefined;
-  if (job.asUvtt) {
+  if (job.asDcvtt) {
+    fileName = `${baseName}.dcvtt`;
+  } else if (job.asUvtt) {
     fileName =
       job.suffix && job.suffix !== "_VTT"
         ? `${baseName}${job.suffix}.dd2vtt`
@@ -808,7 +980,8 @@ export function buildExportFolderTreePreview(
     ([folderPath, files]) => ({ folderPath, files }),
   );
 
-  const archiveName = `${baseName}.zip`;
+  const isSingleDcvtt = jobs.length === 1 && Boolean(jobs[0]?.asDcvtt);
+  const archiveName = isSingleDcvtt ? `${baseName}.dcvtt` : `${baseName}.zip`;
   const rootLabel =
     outputMode === "zip"
       ? archiveName
@@ -855,12 +1028,111 @@ export async function runBatchExport(
   await ensureDocumentFontsReady(doc);
 
   const jobs = resolveBatchJobs(doc, config);
+  const isSingleDcvtt = jobs.length === 1 && Boolean(jobs[0]?.asDcvtt);
+  const daylightId = resolveDaylightPresetId(doc);
+  const resolvedGridSource = applyExportGridOverridesToDoc(
+    doc,
+    config.includeGrid,
+    config.battlemapGrid,
+    config.worldGrid,
+  );
   const produced: string[] = [];
   const zipEntries: ZipInputEntry[] = [];
 
   for (let i = 0; i < jobs.length; i++) {
     const job = jobs[i];
     const entry = resolveExportEntry(doc.meta.title, job, config);
+
+    if (job.asDcvtt) {
+      const bundle = await buildDcvttBundleBytes({
+        doc,
+        assetLookup,
+        options: config.dcvttOptions ?? DEFAULT_DCVTT_OPTIONS,
+        floorScope: config.floorScope,
+        selectedLevelIds: config.selectedLevelIds,
+        includeGrid: config.includeGrid,
+        bakedGrid:
+          resolvedGridSource.mode === "world" && resolvedGridSource.world
+            ? {
+                type: resolvedGridSource.world.overlays.grid.style,
+                colorHex: resolvedGridSource.world.overlays.grid.colorHex,
+                opacity: resolvedGridSource.world.overlays.grid.opacity,
+              }
+            : {
+                type: resolvedGridSource.canvas.grid.type,
+                colorHex: resolvedGridSource.canvas.grid.colorHex,
+                opacity: resolvedGridSource.canvas.grid.opacity,
+              },
+        tvCalibration:
+          config.preset === "tv"
+            ? {
+                diagonalInches: config.tvDiagonalInches,
+                resolutionWidth: config.tvResWidth,
+                resolutionHeight: config.tvResHeight,
+              }
+            : undefined,
+        daylightPresetId: daylightId,
+        renderFloorCanvas: (floorParams) =>
+          renderExportCanvas(doc, assetLookup, effectivePpi, {
+            dmView: floorParams.dmView,
+            dmPinDisplayStyle: config.dmPinDisplayStyle,
+            showVttOverlay: floorParams.showVttOverlay,
+            showGrid: floorParams.showGrid,
+            battlemapGrid: config.battlemapGrid,
+            worldGrid: config.worldGrid,
+            forceLightingPresetId: floorParams.forceLightingPresetId,
+            isolatedLevelId: floorParams.isolatedLevelId,
+            stackedLevelId: floorParams.stackedLevelId,
+            upscaleFactor: config.upscaleFactor,
+            sharpenUpscale: config.sharpenUpscale,
+          }),
+        onProgress: (label, subPct) => {
+          const baseStart = Math.round((i / Math.max(1, jobs.length)) * 100);
+          const span = Math.round(100 / Math.max(1, jobs.length));
+          onProgress({
+            label,
+            percent: Math.min(99, baseStart + Math.round((subPct / 100) * span)),
+          });
+        },
+      });
+
+      const copy = new Uint8Array(bundle.bytes.byteLength);
+      copy.set(bundle.bytes);
+      const dcvttBlob = new Blob([copy], { type: "application/zip" });
+      if (outputMode === "folder" && options?.targetDirectory) {
+        await writeBlobToDirectoryPath(
+          options.targetDirectory,
+          entry.folderSegments,
+          bundle.fileName,
+          dcvttBlob,
+        );
+        produced.push(entry.relativePath);
+      } else if (outputMode === "zip") {
+        if (isSingleDcvtt) {
+          // Avoid double-zipping when .dcvtt is already the sole single-file archive
+          triggerBrowserDownload(dcvttBlob, bundle.fileName);
+          onProgress({
+            label: `Exported multi-floor bundle → ${bundle.fileName}`,
+            percent: 100,
+          });
+          return [bundle.fileName];
+        }
+        zipEntries.push({
+          path: entry.relativePath,
+          data: bundle.bytes,
+          storeOnly: true,
+        });
+        produced.push(entry.relativePath);
+      } else {
+        triggerBrowserDownload(dcvttBlob, bundle.fileName);
+        produced.push(bundle.fileName);
+        if (i < jobs.length - 1) {
+          await new Promise((r) => setTimeout(r, 260));
+        }
+      }
+      continue;
+    }
+
     const renderPct =
       outputMode === "zip"
         ? Math.round((i / Math.max(1, jobs.length)) * 88)
@@ -878,6 +1150,8 @@ export async function runBatchExport(
       dmPinDisplayStyle: config.dmPinDisplayStyle,
       showVttOverlay: job.vttOverlay,
       showGrid: job.onlyRoofs || job.requiresAlpha ? false : config.includeGrid,
+      battlemapGrid: config.battlemapGrid,
+      worldGrid: config.worldGrid,
       showOnionSkin: Boolean(job.includeGhost),
       ghostOptions: job.ghostOptions,
       forceLightingPresetId: job.lightingPresetId,

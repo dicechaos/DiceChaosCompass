@@ -1259,4 +1259,46 @@ describe("documentStore — Per-Tab Undo/Redo, Selection Delete, Checkpoint & Lo
     st.undo();
     expect(useDocumentStore.getState().getActiveDoc().layers.some((l) => l.id === dstLayer.id)).toBe(true);
   });
+
+  it("marks document dirty on undo and redo after saving so unsaved-changes close guards trigger reliably", () => {
+    const st = useDocumentStore.getState();
+    st.newDocument("Dirty_Undo_Check.dcmap", 24, 16);
+    const docId = useDocumentStore.getState().activeDocId;
+
+    // Make one recorded edit
+    st.addWall({
+      id: "w-dirty-check",
+      assetId: "walls/grunderzeit_brick_wall.png",
+      points: [
+        { x: 2, y: 2 },
+        { x: 8, y: 2 },
+      ],
+      closed: false,
+      curved: false,
+      thicknessCells: 0.25,
+      blocksLight: true,
+    });
+    expect(useDocumentStore.getState().dirtyDocIds[docId]).toBe(true);
+
+    // Simulate clean saved state
+    useDocumentStore.setState((s) => ({
+      dirtyDocIds: { ...s.dirtyDocIds, [docId]: false },
+      dirty: false,
+    }));
+    expect(useDocumentStore.getState().dirtyDocIds[docId]).toBe(false);
+
+    // Undo diverges from saved disk state -> MUST become dirty again!
+    useDocumentStore.getState().undo();
+    expect(useDocumentStore.getState().dirtyDocIds[docId]).toBe(true);
+    expect(useDocumentStore.getState().dirty).toBe(true);
+
+    // Simulate saved again, then Redo -> MUST become dirty again!
+    useDocumentStore.setState((s) => ({
+      dirtyDocIds: { ...s.dirtyDocIds, [docId]: false },
+      dirty: false,
+    }));
+    useDocumentStore.getState().redo();
+    expect(useDocumentStore.getState().dirtyDocIds[docId]).toBe(true);
+    expect(useDocumentStore.getState().dirty).toBe(true);
+  });
 });

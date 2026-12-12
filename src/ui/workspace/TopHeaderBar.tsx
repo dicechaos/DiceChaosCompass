@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import {
+  ArrowUpCircle,
   Check,
   ChevronDown,
   Download,
@@ -15,6 +16,7 @@ import {
   Undo2,
   X,
 } from "lucide-react";
+import { formatReleaseTag } from "@/engine/appVersion";
 import {
   ACCEPT_BY_FILTER_PRESET,
   buildUnsupportedFileToast,
@@ -23,6 +25,7 @@ import {
 import { loadLastNewMapSettings } from "@/engine/mapPresets";
 import { requestConfirm } from "@/store/confirmStore";
 import { getLocalAutosaveSummary, useDocumentStore } from "@/store/documentStore";
+import { useUpdaterStore } from "@/store/updaterStore";
 import { useVaultStore } from "@/store/vaultStore";
 import { DiceLogo } from "@/ui/common/DiceLogo";
 import type { ContextMenuEntry } from "@/ui/common/ContextMenu";
@@ -35,6 +38,65 @@ interface TopHeaderBarProps {
     entries: ContextMenuEntry[],
   ) => void;
 }
+
+const HeaderUpdatePill: React.FC = React.memo(() => {
+  const status = useUpdaterStore((s) => s.status);
+  const availableUpdate = useUpdaterStore((s) => s.availableUpdate);
+  const downloadedBytes = useUpdaterStore((s) => s.downloadedBytes);
+  const totalBytes = useUpdaterStore((s) => s.totalBytes);
+  const skippedVersion = useDocumentStore((s) => s.preferences.skippedUpdateVersion);
+
+  if (!availableUpdate) return null;
+  if (
+    status !== "downloading" &&
+    status !== "ready_to_install" &&
+    status !== "installing" &&
+    skippedVersion === availableUpdate.version
+  ) {
+    return null;
+  }
+
+  const pct =
+    status === "downloading" && totalBytes && totalBytes > 0
+      ? Math.min(100, Math.round((downloadedBytes / totalBytes) * 100))
+      : null;
+
+  const isReady = status === "ready_to_install";
+  const label = isReady
+    ? "Restart to Update"
+    : status === "downloading"
+      ? pct !== null
+        ? `Updating ${pct}%`
+        : "Downloading…"
+      : `Update ${formatReleaseTag(availableUpdate.version)}`;
+
+  return (
+    <button
+      type="button"
+      className="dc-btn"
+      title={`Dice Chaos Compass ${formatReleaseTag(availableUpdate.version)} available on GitHub — click to view details`}
+      aria-label={label}
+      onClick={() => useUpdaterStore.getState().setModalOpen(true)}
+      style={{
+        height: 28,
+        padding: "0 9px",
+        fontSize: 11,
+        fontWeight: 700,
+        gap: 5,
+        borderColor: isReady
+          ? "rgba(16, 185, 129, 0.55)"
+          : "rgba(229, 169, 60, 0.55)",
+        background: isReady
+          ? "rgba(16, 185, 129, 0.16)"
+          : "rgba(229, 169, 60, 0.14)",
+        color: isReady ? "#6EE7B7" : "var(--accent-gold)",
+      }}
+    >
+      <ArrowUpCircle size={13} aria-hidden="true" />
+      <span>{label}</span>
+    </button>
+  );
+});
 
 export const TopHeaderBar: React.FC<TopHeaderBarProps> = React.memo(({ onOpenContextMenu }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -614,6 +676,11 @@ export const TopHeaderBar: React.FC<TopHeaderBarProps> = React.memo(({ onOpenCon
           { type: "separator" },
           { type: "label", id: "sc-lbl-bm", label: "Battlemap Showcases" },
           {
+            id: "new-sovereign-city-college",
+            label: "Sovereign's Ley College — City Quarter (48×54 · 4F)",
+            onSelect: () => st.openShowcaseSovereignCityCollege(),
+          },
+          {
             id: "new-sovereign-college",
             label: "Sovereign's Ley College Courtyard (48×27 · 3F)",
             onSelect: () => st.openShowcaseSovereignCollege(),
@@ -1192,6 +1259,7 @@ export const TopHeaderBar: React.FC<TopHeaderBarProps> = React.memo(({ onOpenCon
 
         {/* Studio Utilities & Primary Export CTA */}
         <div className="dc-toolbar-group" role="group" aria-label="Studio Utilities">
+          <HeaderUpdatePill />
           <button
             type="button"
             className="dc-btn dc-btn-ghost dc-btn-icon"

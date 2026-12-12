@@ -1,6 +1,7 @@
 import { resolveBundledAssetUrl } from "@/engine/bundledAssetBase";
 import { computeCaveGeometry } from "@/engine/caveEngine";
 import {
+  clearRecolorCache,
   getProcessedTexture,
   getRecolorCacheKey,
 } from "@/engine/colorShader";
@@ -113,9 +114,16 @@ export interface RenderOptions {
   liveWorldSculptActive?: boolean;
 }
 
+const DEV_ASSET_BOOT_TS = Date.now();
+const IS_DEV_BROWSER =
+  Boolean(import.meta.env?.DEV) &&
+  import.meta.env?.MODE !== "test" &&
+  typeof window !== "undefined";
+
 class ImageTexturePool {
   private cache = new Map<string, HTMLImageElement>();
   private loading = new Map<string, Promise<HTMLImageElement | null>>();
+  private devVersionByUrl = new Map<string, number>();
   private listeners = new Set<() => void>();
   private notifyTimer: number | null = null;
 
@@ -127,9 +135,24 @@ class ImageTexturePool {
     }, 60);
   }
 
+  private resolveFetchUrl(url: string): string {
+    if (!IS_DEV_BROWSER || !url.startsWith("/assets/")) return url;
+    const ver = this.devVersionByUrl.get(url) ?? DEV_ASSET_BOOT_TS;
+    const sep = url.includes("?") ? "&" : "?";
+    return `${url}${sep}dev_v=${ver}`;
+  }
+
   onLoad(cb: () => void): () => void {
     this.listeners.add(cb);
     return () => this.listeners.delete(cb);
+  }
+
+  invalidateUrl(url: string): void {
+    this.cache.delete(url);
+    this.loading.delete(url);
+    this.devVersionByUrl.set(url, Date.now());
+    clearRecolorCache();
+    this.scheduleNotify();
   }
 
   get(url: string): HTMLImageElement | null {
@@ -150,7 +173,7 @@ class ImageTexturePool {
           this.loading.delete(url);
           resolve(null);
         };
-        img.src = url;
+        img.src = this.resolveFetchUrl(url);
       });
       this.loading.set(url, p);
     }
@@ -172,6 +195,14 @@ class ImageTexturePool {
 }
 
 export const texturePool = new ImageTexturePool();
+
+if (import.meta.hot) {
+  import.meta.hot.on("dcc:public-asset-changed", (payload: { url?: string }) => {
+    if (payload?.url) {
+      texturePool.invalidateUrl(payload.url);
+    }
+  });
+}
 
 export function resolveAssetUrl(
   assetId: string,

@@ -963,12 +963,18 @@ export interface WorldLegendEntry {
   barScale?: number;
 }
 
+export type WorldOverlayKind = "scaleBar" | "legend" | "compass";
+
 export interface WorldLegendOverlay {
   visible: boolean;
   x: number;
   y: number;
   title?: string;
   entries: WorldLegendEntry[];
+  /** Optional uniform scale multiplier (0.5..2.0, default 1.0) */
+  scale?: number;
+  /** Optional owning `world_labels` layer ID (undefined binds to the Realm's primary Map Labels layer) */
+  layerId?: string;
 }
 
 export interface WorldTraceOverlay {
@@ -1067,6 +1073,8 @@ export interface WorldCartographyOverlays {
     rhumbOpacity: number;
     /** Render classic N / E / S / W cardinal letters outside the compass tips */
     showCardinals?: boolean;
+    /** Optional owning `world_labels` layer ID (undefined binds to the Realm's primary Map Labels layer) */
+    layerId?: string;
   };
   scaleBar: {
     visible: boolean;
@@ -1078,6 +1086,10 @@ export interface WorldCartographyOverlays {
     style: "classic" | "double_bar" | "minimal";
     /** Optional compact numeric label ("0" ... "300") omitting the unit suffix */
     hideUnit?: boolean;
+    /** Optional uniform scale multiplier (0.5..2.0, default 1.0) */
+    scale?: number;
+    /** Optional owning `world_labels` layer ID (undefined binds to the Realm's primary Map Labels layer) */
+    layerId?: string;
   };
   grid: {
     style: WorldGridStyle;
@@ -1384,6 +1396,8 @@ export interface TvCalibration {
   recommendedGridRows: number;
 }
 
+export type UpdateChannel = "stable" | "beta";
+
 export interface AppPreferences {
   defaultPpi: number;
   defaultTargetKind?: MapTargetKind;
@@ -1404,6 +1418,9 @@ export interface AppPreferences {
   showCanvasMetrics: boolean;
   showToolHints: boolean;
   watchFoldersLive: boolean;
+  autoCheckUpdates?: boolean;
+  updateChannel?: UpdateChannel;
+  skippedUpdateVersion?: string;
 }
 
 export const DEFAULT_PREFERENCES: AppPreferences = {
@@ -1426,6 +1443,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   showCanvasMetrics: true,
   showToolHints: true,
   watchFoldersLive: true,
+  autoCheckUpdates: true,
 };
 
 export type ObjectTemplateCategory =

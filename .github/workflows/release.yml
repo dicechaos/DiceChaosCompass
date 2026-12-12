@@ -162,18 +162,35 @@ jobs:
       - name: Build Windows NSIS installer & Portable ZIP
         if: matrix.platform == 'windows'
         shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
+            throw "TAURI_SIGNING_PRIVATE_KEY secret is required to sign Tauri v2 updater artifacts."
+          }
           $ver = "${{ github.ref_name }}".TrimStart('v')
           npx tauri build --bundles nsis
           New-Item -ItemType Directory -Force -Path "release" | Out-Null
+          New-Item -ItemType Directory -Force -Path "updater-meta" | Out-Null
 
           $nsisExe = Get-ChildItem -Path "src-tauri/target/release/bundle/nsis" -Filter "*-setup.exe" | Select-Object -First 1
           if (-not $nsisExe) { throw "NSIS setup.exe not found!" }
-          Copy-Item $nsisExe.FullName "release/dice-chaos-compass-$ver-setup.exe"
+          $nsisSig = "$($nsisExe.FullName).sig"
+          if (-not (Test-Path $nsisSig)) { throw "NSIS updater signature (.sig) not found!" }
+
+          $setupName = "dice-chaos-compass-$ver-setup.exe"
+          Copy-Item $nsisExe.FullName "release/$setupName"
+          Copy-Item $nsisSig "release/$setupName.sig"
+
+          $sigText = (Get-Content -Path $nsisSig -Raw).Trim()
+          @{ target = "windows-x86_64"; filename = $setupName; signature = $sigText } |
+            ConvertTo-Json | Set-Content -Path "updater-meta/windows-x86_64.json" -Encoding UTF8
 
           $portableDir = "release/portable-staging"
           New-Item -ItemType Directory -Force -Path "$portableDir/assets" | Out-Null
           Copy-Item "src-tauri/target/release/dice-chaos-compass.exe" "$portableDir/dice-chaos-compass.exe"
+          Set-Content -Path "$portableDir/portable.flag" -Value "portable" -Encoding UTF8
           foreach ($pack in @("starter-cc0", "core-fantasy-cc0", "modular-suite-cc0", "world-atlas-cc0")) {
             Copy-Item -Recurse "public/assets/$pack" "$portableDir/assets/$pack"
           }
@@ -187,34 +204,83 @@ jobs:
           }
           $lines | Set-Content -Path "release/SHA256SUMS-Windows.txt" -Encoding UTF8
 
-      - name: Build macOS DMG (${{ matrix.platform }})
+      - name: Build macOS DMG & Updater Bundle (${{ matrix.platform }})
         if: startsWith(matrix.platform, 'macos-')
         shell: bash
         env:
           MACOSX_DEPLOYMENT_TARGET: "10.15"
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "TAURI_SIGNING_PRIVATE_KEY secret is required to sign Tauri v2 updater artifacts."
+            exit 1
+          fi
           VER="${GITHUB_REF_NAME#v}"
           ARCH_TAG="${{ matrix.platform == 'macos-arm64' && 'arm64' || 'x64' }}"
-          npx tauri build --target "${{ matrix.rust_target }}" --bundles dmg
-          mkdir -p release
+          UPDATER_TARGET="${{ matrix.platform == 'macos-arm64' && 'darwin-aarch64' || 'darwin-x86_64' }}"
+          npx tauri build --target "${{ matrix.rust_target }}" --bundles app,dmg
+          mkdir -p release updater-meta
+
           DMG_SRC=$(find "src-tauri/target/${{ matrix.rust_target }}/release/bundle/dmg" -maxdepth 1 -name '*.dmg' | head -n 1)
-          if [ -z "$DMG_SRC" ]; then echo "DMG not found!"; exit 1; fi
-          cp "$DMG_SRC" "release/dice-chaos-compass-${VER}-${ARCH_TAG}.dmg"
-          (cd release && shasum -a 256 "dice-chaos-compass-${VER}-${ARCH_TAG}.dmg" > "SHA256SUMS-macOS-${ARCH_TAG}.txt")
+          TAR_SRC=$(find "src-tauri/target/${{ matrix.rust_target }}/release/bundle/macos" -maxdepth 1 -name '*.app.tar.gz' | head -n 1)
+          SIG_SRC="${TAR_SRC}.sig"
+          if [ -z "$DMG_SRC" ] || [ -z "$TAR_SRC" ] || [ ! -f "$SIG_SRC" ]; then
+            echo "macOS DMG, .app.tar.gz, or .sig artifact missing!"
+            exit 1
+          fi
+
+          DMG_NAME="dice-chaos-compass-${VER}-${ARCH_TAG}.dmg"
+          TAR_NAME="dice-chaos-compass-${VER}-${ARCH_TAG}.app.tar.gz"
+          cp "$DMG_SRC" "release/${DMG_NAME}"
+          cp "$TAR_SRC" "release/${TAR_NAME}"
+          cp "$SIG_SRC" "release/${TAR_NAME}.sig"
+
+          node -e 'const fs=require("fs"); const sig=fs.readFileSync(process.argv[3],"utf8").trim(); fs.writeFileSync(process.argv[4], JSON.stringify({target:process.argv[1], filename:process.argv[2], signature:sig}, null, 2));' \
+            "$UPDATER_TARGET" "$TAR_NAME" "$SIG_SRC" "updater-meta/${UPDATER_TARGET}.json"
+
+          (cd release && shasum -a 256 "$DMG_NAME" "$TAR_NAME" > "SHA256SUMS-macOS-${ARCH_TAG}.txt")
 
       - name: Build Linux AppImage & DEB
         if: matrix.platform == 'linux'
         shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "TAURI_SIGNING_PRIVATE_KEY secret is required to sign Tauri v2 updater artifacts."
+            exit 1
+          fi
           VER="${GITHUB_REF_NAME#v}"
           npx tauri build --bundles appimage,deb
-          mkdir -p release
+          mkdir -p release updater-meta
+
           APPIMAGE_SRC=$(find "src-tauri/target/release/bundle/appimage" -maxdepth 1 -name '*.AppImage' | head -n 1)
+          APPIMAGE_SIG="${APPIMAGE_SRC}.sig"
           DEB_SRC=$(find "src-tauri/target/release/bundle/deb" -maxdepth 1 -name '*.deb' | head -n 1)
-          if [ -z "$APPIMAGE_SRC" ] || [ -z "$DEB_SRC" ]; then echo "Linux bundle missing!"; exit 1; fi
-          cp "$APPIMAGE_SRC" "release/dice-chaos-compass-${VER}.AppImage"
-          cp "$DEB_SRC" "release/dice-chaos-compass_${VER}_amd64.deb"
-          (cd release && sha256sum "dice-chaos-compass-${VER}.AppImage" "dice-chaos-compass_${VER}_amd64.deb" > SHA256SUMS-Linux.txt)
+          if [ -z "$APPIMAGE_SRC" ] || [ ! -f "$APPIMAGE_SIG" ] || [ -z "$DEB_SRC" ]; then
+            echo "Linux AppImage, .sig, or DEB bundle missing!"
+            exit 1
+          fi
+
+          APPIMAGE_NAME="dice-chaos-compass-${VER}.AppImage"
+          DEB_NAME="dice-chaos-compass_${VER}_amd64.deb"
+          cp "$APPIMAGE_SRC" "release/${APPIMAGE_NAME}"
+          cp "$APPIMAGE_SIG" "release/${APPIMAGE_NAME}.sig"
+          cp "$DEB_SRC" "release/${DEB_NAME}"
+
+          node -e 'const fs=require("fs"); const sig=fs.readFileSync(process.argv[3],"utf8").trim(); fs.writeFileSync(process.argv[4], JSON.stringify({target:process.argv[1], filename:process.argv[2], signature:sig}, null, 2));' \
+            "linux-x86_64" "$APPIMAGE_NAME" "$APPIMAGE_SIG" "updater-meta/linux-x86_64.json"
+
+          (cd release && sha256sum "$APPIMAGE_NAME" "$DEB_NAME" > SHA256SUMS-Linux.txt)
+
+      - name: Upload updater signature metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: updater-meta-${{ matrix.platform }}
+          path: updater-meta/*.json
+          if-no-files-found: error
 
       - name: Upload release artifacts
         uses: softprops/action-gh-release@v2
@@ -223,3 +289,74 @@ jobs:
             release/dice-chaos-compass-*
             release/dice-chaos-compass_*
             release/SHA256SUMS-*.txt
+
+  publish-updater-manifest:
+    name: Publish Tauri v2 Updater Manifest (latest.json)
+    needs: release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download signed platform metadata
+        uses: actions/download-artifact@v4
+        with:
+          pattern: updater-meta-*
+          path: updater-meta
+          merge-multiple: true
+
+      - name: Generate latest.json updater manifest
+        shell: bash
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          node scripts/generate-updater-manifest.mjs \
+            --version "$VER" \
+            --tag "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --meta-dir updater-meta \
+            --notes RELEASE_NOTES.md \
+            --out release/latest.json \
+            --require-all
+
+      - name: Attach latest.json to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/latest.json
+
+      - name: Update dual-channel manifests on updater-manifests orphan branch
+        shell: bash
+        run: |
+          WORK=$(mktemp -d)
+          REMOTE_URL=$(git remote get-url origin)
+          if git ls-remote --exit-code --heads origin updater-manifests >/dev/null 2>&1; then
+            git clone --depth 1 --branch updater-manifests "$REMOTE_URL" "$WORK"
+          else
+            git init "$WORK"
+            git -C "$WORK" checkout -b updater-manifests
+            git -C "$WORK" remote add origin "$REMOTE_URL"
+          fi
+
+          git -C "$WORK" config user.name "github-actions[bot]"
+          git -C "$WORK" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Beta channel always tracks newest published release (betas + stable graduation)
+          cp release/latest.json "$WORK/latest-beta.json"
+          # Stable channel updates only for non-prerelease tags (no hyphen in version)
+          if [[ "${GITHUB_REF_NAME}" != *-* ]]; then
+            cp release/latest.json "$WORK/latest.json"
+          fi
+
+          git -C "$WORK" add -A
+          if ! git -C "$WORK" diff --cached --quiet; then
+            git -C "$WORK" commit -m "chore(updater): publish ${GITHUB_REF_NAME} updater manifest"
+            git -C "$WORK" push origin updater-manifests
+          else
+            echo "No manifest changes to push."
+          fi
+          rm -rf "$WORK"

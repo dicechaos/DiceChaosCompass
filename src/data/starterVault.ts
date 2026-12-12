@@ -35,12 +35,28 @@ export const CORE_FANTASY_SOURCE_ID = "src-core-fantasy-cc0";
 export const MODULAR_WORLD_SOURCE_ID = "src-modular-world-cc0";
 export const WORLD_ATLAS_SOURCE_ID = "src-world-atlas-cc0";
 
+const DEV_VAULT_BOOT_TS = Date.now();
+const IS_DEV_BROWSER =
+  Boolean(import.meta.env?.DEV) &&
+  import.meta.env?.MODE !== "test" &&
+  typeof window !== "undefined";
+
+function resolveDevThumbUrl(subpath: string): string {
+  const url = resolveBundledAssetUrl(subpath);
+  if (!IS_DEV_BROWSER || !url.startsWith("/assets/")) return url;
+  return `${url}?dev_v=${DEV_VAULT_BOOT_TS}`;
+}
+
+function devFetchInit(): RequestInit | undefined {
+  return IS_DEV_BROWSER ? { cache: "no-store" } : undefined;
+}
+
 export async function loadStarterVaultData(): Promise<{
   sources: VaultSource[];
   assets: VaultAsset[];
   biomeKits: BiomeKit[];
 }> {
-  const res = await fetch(resolveBundledAssetUrl("starter-cc0/manifest.json"));
+  const res = await fetch(resolveBundledAssetUrl("starter-cc0/manifest.json"), devFetchInit());
   if (!res.ok) {
     throw new Error(`Failed loading starter manifest: ${res.status}`);
   }
@@ -54,7 +70,7 @@ export async function loadStarterVaultData(): Promise<{
     sourceKind: "dcpack",
     internalPath: item.path,
     url: resolveBundledAssetUrl(`starter-cc0/${item.path}`),
-    thumbUrl: resolveBundledAssetUrl(`starter-cc0/${item.path}`),
+    thumbUrl: resolveDevThumbUrl(`starter-cc0/${item.path}`),
     displayName: item.displayName,
     category: item.category,
     widthPx: item.widthPx,
@@ -87,7 +103,7 @@ export async function loadStarterVaultData(): Promise<{
 
   // Load our clean-room CC0 Core Fantasy Essentials Suite (Tavern, Dungeon, Wilderness, Mansion & Castle)
   try {
-    const cfRes = await fetch(resolveBundledAssetUrl("core-fantasy-cc0/manifest.json"));
+    const cfRes = await fetch(resolveBundledAssetUrl("core-fantasy-cc0/manifest.json"), devFetchInit());
     if (cfRes.ok) {
       const cfManifest = (await cfRes.json()) as RawManifest;
       const cfAssets: VaultAsset[] = cfManifest.assets.map((item) => ({
@@ -97,7 +113,7 @@ export async function loadStarterVaultData(): Promise<{
         sourceKind: "dcpack",
         internalPath: item.path,
         url: resolveBundledAssetUrl(`core-fantasy-cc0/${item.path}`),
-        thumbUrl: resolveBundledAssetUrl(`core-fantasy-cc0/${item.path}`),
+        thumbUrl: resolveDevThumbUrl(`core-fantasy-cc0/${item.path}`),
         displayName: item.displayName,
         category: item.category,
         widthPx: item.widthPx,
@@ -132,7 +148,7 @@ export async function loadStarterVaultData(): Promise<{
 
   // Load our clean-room CC0 Modular World & Everyday Scenes Suite (730+ atomic individual props, multi-variant trees/bushes/bare furniture & 150 dd_red colorables)
   try {
-    const modRes = await fetch(resolveBundledAssetUrl("modular-suite-cc0/manifest.json"));
+    const modRes = await fetch(resolveBundledAssetUrl("modular-suite-cc0/manifest.json"), devFetchInit());
     if (modRes.ok) {
       const modManifest = (await modRes.json()) as RawManifest;
       const modAssets: VaultAsset[] = modManifest.assets.map((item) => ({
@@ -142,7 +158,7 @@ export async function loadStarterVaultData(): Promise<{
         sourceKind: "dcpack",
         internalPath: item.path,
         url: resolveBundledAssetUrl(`modular-suite-cc0/${item.path}`),
-        thumbUrl: resolveBundledAssetUrl(`modular-suite-cc0/${item.path}`),
+        thumbUrl: resolveDevThumbUrl(`modular-suite-cc0/${item.path}`),
         displayName: item.displayName,
         category: item.category,
         widthPx: item.widthPx,
@@ -183,7 +199,7 @@ export async function loadStarterVaultData(): Promise<{
 
   // Load our clean-room CC0 World Atlas Cartography Suite (544 hand-inked watercolor world symbols & paper/ocean textures)
   try {
-    const waRes = await fetch(resolveBundledAssetUrl("world-atlas-cc0/manifest.json"));
+    const waRes = await fetch(resolveBundledAssetUrl("world-atlas-cc0/manifest.json"), devFetchInit());
     if (waRes.ok) {
       const waManifest = (await waRes.json()) as RawManifest;
       const waAssets: VaultAsset[] = waManifest.assets.map((item) => ({
@@ -193,7 +209,7 @@ export async function loadStarterVaultData(): Promise<{
         sourceKind: "dcpack",
         internalPath: item.path,
         url: resolveBundledAssetUrl(`world-atlas-cc0/${item.path}`),
-        thumbUrl: resolveBundledAssetUrl(`world-atlas-cc0/${item.path}`),
+        thumbUrl: resolveDevThumbUrl(`world-atlas-cc0/${item.path}`),
         displayName: item.displayName,
         category: item.category,
         worldGroup: item.worldGroup,

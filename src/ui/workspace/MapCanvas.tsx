@@ -166,6 +166,7 @@ import {
   getMoveTargetLayers,
   resolveWorldEntityLayerId,
   resolveWorldLabelLayerId,
+  resolveWorldOverlayLayerId,
   type WorldCartographyLayerKind,
 } from "@/engine/layerMeta";
 import {
@@ -186,11 +187,15 @@ import {
   buildThreePointArcWallPoints,
   computeArcLengthAtPoint,
   computeVertexArcLength,
+  computeWallRotateGizmo,
   constrainAngle45Deg,
   findAttachedWallPortals,
   findWallCutHit,
   findWallSnapTarget,
+  getWallBoundsAndPivot,
+  rotateWallPointsAroundPivot,
   syncPortalsForWallEdit,
+  type WallBoundsAndPivot,
 } from "@/engine/wallEngine";
 import {
   buildRiverPolygon,
@@ -221,17 +226,24 @@ import {
 } from "@/engine/worldEngine";
 import {
   adoptCommittedWorldSculptOnPlate,
+  areScaleBarAndLegendPaired,
   drawSingleWorldSubMapPin,
   drawWorldLabel,
   drawWorldSymbol,
   drawWorldTrail,
   getActiveWorldLandMask,
   getCachedWorldOverviewCanvas,
+  getWorldCompassBoundsCells,
+  getWorldLegendBoundsCells,
+  getWorldScaleBarBoundsCells,
+  hitTestWorldOverlay,
   patchActiveWorldPlateForLiveSculpt,
   renderWorldMapScene,
   restorePlateAfterAbortedSculpt,
   settleWorldSculptHighQuality,
   stampWorldBiomeLiveSegment,
+  type WorldOverlayKind,
+  type WorldOverlayRectCells,
 } from "@/engine/worldRenderer";
 import { expandTemplateAtPoint } from "@/data/objectTemplates";
 import { useDocumentStore, type SelectionRef } from "@/store/documentStore";
@@ -244,6 +256,7 @@ import {
 import { ElevationRail } from "@/ui/workspace/ElevationRail";
 import { ReferenceOverlayPanel } from "@/ui/workspace/ReferenceOverlayPanel";
 import { WorldCropActionPopover } from "@/ui/workspace/WorldCropActionPopover";
+import { WORLD_TRAVEL_LEGEND_PRESETS } from "@/ui/workspace/WorldOverlayEditor";
 import type {
   CaveDrawMode,
   DcMapDocument,
@@ -1116,6 +1129,9 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
   const [hoveredDmNote, setHoveredDmNote] = useState<{ layerId: string; id: string } | null>(null);
   const [hoveredWorldLabel, setHoveredWorldLabel] = useState<{ layerId: string; id: string } | null>(null);
   const [hoveredLabelHandle, setHoveredLabelHandle] = useState<null | "rotate" | "edit">(null);
+  const hoveredWallRotateRef = useRef(false);
+  const hoveredWorldOverlayRef = useRef<WorldOverlayKind | null>(null);
+  const hoveredWorldOverlayScaleRef = useRef(false);
   const [worldLabelStampOnly, setWorldLabelStampOnly] = useState(false);
   const lastLockedLabelToastAtRef = useRef(0);
   const [hoveredLightHandle, setHoveredLightHandle] = useState<
@@ -1366,6 +1382,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       | "vertex"
       | "wall_curve"
       | "wall_mid_pending"
+      | "wall_rotate"
       | "poly_move"
       | "roof_width"
       | "roof_box"
@@ -1391,6 +1408,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       | "world_biome_erase"
       | "world_crop"
       | "world_label_rotate"
+      | "world_overlay_move"
+      | "world_overlay_scale"
       | "stamp_erase"
       | "marquee_select"
       | "multi_move"
@@ -1425,6 +1444,11 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     wallEdgeA?: Point2D;
     wallEdgeB?: Point2D;
     wallLastSagitta?: number;
+    wallRotatePivot?: Point2D;
+    wallRotateStartAngle?: number;
+    wallRotateDeltaRad?: number;
+    wallRotateOrigBounds?: WallBoundsAndPivot;
+    wallRotateFlipBottom?: boolean;
     hasMoved: boolean;
     terrainPoints: Point2D[];
     rectStart?: Point2D;
@@ -1439,6 +1463,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     worldBiomeLastPreviewIdx?: number;
     lastBiomeEraseMs?: number;
     lastBiomeEraseIdx?: number;
+    biomeErasePreDoc?: DcMapDocument;
+    biomeEraseCheckpointed?: boolean;
     lastTerrainPreviewIdx?: number;
     autoWashStrokeId?: string;
     multiLastPt?: Point2D;
@@ -1478,6 +1504,13 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       rotationDeg: number;
     };
     refStartAngleRad?: number;
+    worldOverlayKind?: WorldOverlayKind;
+    worldOverlayPaired?: boolean;
+    worldOverlayPairStartX?: number;
+    worldOverlayPairStartY?: number;
+    worldOverlayOrigScale?: number;
+    worldOverlayAnchorX?: number;
+    worldOverlayAnchorY?: number;
     /** Zero-lag transient drag transform composited at 60 FPS without mutating Zustand mid-drag */
     livePreview?:
       | {
@@ -1576,6 +1609,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
   /** Persistent O(1) incremental offscreen buffers for 60 FPS clipped World Biome & Battlemap Terrain live previews */
   const liveBiomeBufRef = useRef<HTMLCanvasElement | null>(null);
   const liveBiomeClipRef = useRef<HTMLCanvasElement | null>(null);
+  const lastEmptyBiomeEraseToastRef = useRef(0);
   const liveTerrainMaskRef = useRef<HTMLCanvasElement | null>(null);
   const liveTerrainFillRef = useRef<HTMLCanvasElement | null>(null);
   /** Short 140ms paint-burst settle window so rapid consecutive brush strokes reuse cached World foreground at 60 FPS! */
@@ -1842,6 +1876,21 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     drag.refHandle = undefined;
     drag.refStartOverlay = undefined;
     drag.refStartAngleRad = undefined;
+    drag.worldBiomeSampledHex = undefined;
+    drag.worldBiomeSeed = undefined;
+    drag.worldBiomeLastPreviewIdx = 0;
+    drag.lastBiomeEraseMs = undefined;
+    drag.lastBiomeEraseIdx = 0;
+    drag.biomeErasePreDoc = undefined;
+    drag.biomeEraseCheckpointed = false;
+    if (liveBiomeBufRef.current) {
+      const bctx = liveBiomeBufRef.current.getContext("2d");
+      bctx?.clearRect(0, 0, liveBiomeBufRef.current.width, liveBiomeBufRef.current.height);
+    }
+    if (liveBiomeClipRef.current) {
+      const cctx = liveBiomeClipRef.current.getContext("2d");
+      cctx?.clearRect(0, 0, liveBiomeClipRef.current.width, liveBiomeClipRef.current.height);
+    }
     bumpRender();
     return true;
   }, [cancelPendingStoreDrag, bumpRender]);
@@ -2178,8 +2227,22 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         useDocumentStore.getState().setUiScrubbing(false);
       }
     };
-    const onCancelTransientDrag = () => {
-      resetTransientDrag();
+    const onCancelTransientDrag = (ev?: Event) => {
+      const prevMode = dragRef.current.mode;
+      const cancelled = resetTransientDrag();
+      if (
+        cancelled &&
+        (prevMode === "world_biome" ||
+          prevMode === "world_land" ||
+          prevMode === "terrain" ||
+          prevMode === "water_brush" ||
+          prevMode === "cave_brush")
+      ) {
+        const detail = (ev as CustomEvent<{ cancelledActiveStroke?: boolean }> | undefined)?.detail;
+        if (detail) {
+          detail.cancelledActiveStroke = true;
+        }
+      }
     };
     const onPanToCell = (ev: Event) => {
       const detail = (ev as CustomEvent<{ x: number; y: number; minZoomPct?: number }>).detail;
@@ -3687,6 +3750,98 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           ctx.fill();
         }
 
+        // Selected Wall Rotate Anchor (gold stalk + lollipop knob matching Object & Group Rotate)
+        if (
+          selection.kind === "wall" &&
+          selLayer &&
+          !selLayer.locked &&
+          curveEnt &&
+          !hideChromeForScrub &&
+          dragRef.current.mode !== "vertex" &&
+          dragRef.current.mode !== "wall_curve" &&
+          dragRef.current.mode !== "poly_move"
+        ) {
+          const isWallRotDrag = dragRef.current.mode === "wall_rotate";
+          const rotBounds =
+            isWallRotDrag && dragRef.current.wallRotateOrigBounds
+              ? dragRef.current.wallRotateOrigBounds
+              : getWallBoundsAndPivot(curveEnt);
+          if (rotBounds) {
+            const deltaRad = isWallRotDrag ? (dragRef.current.wallRotateDeltaRad ?? 0) : 0;
+            const gz = computeWallRotateGizmo(
+              rotBounds,
+              cam,
+              deltaRad,
+              isWallRotDrag ? dragRef.current.wallRotateFlipBottom : undefined,
+            );
+            const activeKnob = isWallRotDrag || hoveredWallRotateRef.current;
+
+            ctx.save();
+            // Subtle dashed radial guide + center pivot crosshair during active rotation
+            if (isWallRotDrag) {
+              ctx.strokeStyle = "rgba(229, 169, 60, 0.45)";
+              ctx.lineWidth = 1.25;
+              ctx.setLineDash([4, 4]);
+              ctx.beginPath();
+              ctx.moveTo(gz.pivotScr.x, gz.pivotScr.y);
+              ctx.lineTo(gz.stalkStartScr.x, gz.stalkStartScr.y);
+              ctx.stroke();
+              ctx.setLineDash([]);
+
+              ctx.strokeStyle = "rgba(229, 169, 60, 0.9)";
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.moveTo(gz.pivotScr.x - 6, gz.pivotScr.y);
+              ctx.lineTo(gz.pivotScr.x + 6, gz.pivotScr.y);
+              ctx.moveTo(gz.pivotScr.x, gz.pivotScr.y - 6);
+              ctx.lineTo(gz.pivotScr.x, gz.pivotScr.y + 6);
+              ctx.stroke();
+            }
+
+            // Crisp gold anchor tick + stalk connecting wall bounds to the rotate lollipop
+            ctx.strokeStyle = activeKnob ? "#FDE68A" : "#E5A93C";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(gz.stalkStartScr.x, gz.stalkStartScr.y);
+            ctx.lineTo(gz.knobScr.x, gz.knobScr.y);
+            ctx.stroke();
+
+            ctx.fillStyle = "#E5A93C";
+            ctx.beginPath();
+            ctx.arc(gz.stalkStartScr.x, gz.stalkStartScr.y, 2.4, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Interactive Gold Rotate Lollipop Knob
+            ctx.fillStyle = activeKnob ? "#FDE68A" : "#E5A93C";
+            ctx.strokeStyle = "#12141A";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(gz.knobScr.x, gz.knobScr.y, activeKnob ? 8.5 : 7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#12141A";
+            ctx.beginPath();
+            ctx.arc(gz.knobScr.x, gz.knobScr.y, 2.3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+
+            if (isWallRotDrag) {
+              const deg = Math.round((deltaRad * 180) / Math.PI);
+              const sign = deg > 0 ? "+" : "";
+              const syncTag =
+                liveSyncedWallPortalCount > 0
+                  ? ` · ${liveSyncedWallPortalCount} door${liveSyncedWallPortalCount === 1 ? "" : "s"} synced`
+                  : "";
+              const tag = `Rotate Wall · ${sign}${deg}°${syncTag}${shiftDown ? " (15° Snap)" : " · Shift 15° Snap"} · Esc Cancel`;
+              const hudY = Math.max(
+                22,
+                Math.min(gz.knobScr.y, gz.pivotScr.y - rotBounds.height * cam.cellPx * 0.5) - 24,
+              );
+              drawDragHudPill(tag, gz.pivotScr.x, hudY);
+            }
+          }
+        }
+
         // Live 60 FPS Coordinate / Delta HUD pill for Vertex & Whole-Wall / Path / Roof Moves!
         if (
           dragRef.current.mode === "vertex" &&
@@ -4547,6 +4702,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       const activeSelLblId = selection?.kind === "world_label" ? selection.id : null;
       // 1. Hover highlight when hovering an unselected unlocked label (in Select or Labels tool)
       if (
+        (activeTool === "select" || activeTool === "world_label") &&
         hoveredWorldLabel &&
         hoveredWorldLabel.id !== activeSelLblId &&
         hoveredWorldLabel.id !== inlineLabelEdit?.id &&
@@ -4699,6 +4855,196 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
                 ctx.restore();
               }
             }
+          }
+        }
+      }
+
+      // 2c. Direct-manipulation hover & selection chrome for World Cartographic Overlays (Scale Bar, Travel Legend, Compass Rose)
+      if (doc.mode === "world" && doc.world) {
+        const resolveOverlayRect = (kind: WorldOverlayKind): WorldOverlayRectCells | null => {
+          if (!doc.world) return null;
+          if (!isWorldOverlayEditable(kind)) return null;
+          if (kind === "scaleBar") return getWorldScaleBarBoundsCells(doc.world);
+          if (kind === "legend") return getWorldLegendBoundsCells(doc.world, ctx);
+          return getWorldCompassBoundsCells(doc.world);
+        };
+        const ovTitle = (kind: WorldOverlayKind): string =>
+          kind === "scaleBar" ? "Scale Bar" : kind === "legend" ? "Travel Legend" : "Compass Rose";
+
+        const hovOv = hoveredWorldOverlayRef.current;
+        const selOvKind: WorldOverlayKind | null =
+          selection?.kind === "world_overlay" &&
+          (selection.id === "scaleBar" || selection.id === "legend" || selection.id === "compass")
+            ? selection.id
+            : null;
+
+        // Subtle dashed hover highlight + affordance pill when hovering an unselected overlay
+        if (hovOv && hovOv !== selOvKind && dragRef.current.mode === "none") {
+          const hb = resolveOverlayRect(hovOv);
+          if (hb) {
+            const hx0 = cam.x + hb.x0 * cam.cellPx - 4;
+            const hy0 = cam.y + hb.y0 * cam.cellPx - 4;
+            const hw = hb.w * cam.cellPx + 8;
+            const hh = hb.h * cam.cellPx + 8;
+            ctx.save();
+            ctx.strokeStyle = "rgba(12, 15, 22, 0.72)";
+            ctx.lineWidth = 3.2;
+            ctx.setLineDash([5, 4]);
+            ctx.strokeRect(hx0, hy0, hw, hh);
+            ctx.strokeStyle = "rgba(229, 169, 60, 0.85)";
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(hx0, hy0, hw, hh);
+            ctx.setLineDash([]);
+
+            const pillText = `Click to edit ${ovTitle(hovOv)}`;
+            ctx.font = "600 10.5px Inter, system-ui, sans-serif";
+            const pw = Math.ceil(ctx.measureText(pillText).width) + 16;
+            const ph = 20;
+            const pcx = Math.max(pw / 2 + 8, Math.min(cw - pw / 2 - 8, hx0 + hw / 2));
+            const pcy = hy0 >= 28 ? hy0 - 14 : hy0 + hh + 14;
+            ctx.fillStyle = "rgba(15, 18, 26, 0.9)";
+            ctx.strokeStyle = "rgba(229, 169, 60, 0.65)";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(pcx - pw / 2, pcy - ph / 2, pw, ph, 6);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#FDE68A";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(pillText, pcx, pcy + 0.5);
+            ctx.restore();
+          }
+        }
+
+        // Crisp double-stroke gold selection frame, paired link indicator, and bottom-right resize knob
+        if (selOvKind) {
+          const sb = resolveOverlayRect(selOvKind);
+          if (sb) {
+            const pad = 4;
+            const x0 = cam.x + sb.x0 * cam.cellPx - pad;
+            const y0 = cam.y + sb.y0 * cam.cellPx - pad;
+            const w = sb.w * cam.cellPx + pad * 2;
+            const h = sb.h * cam.cellPx + pad * 2;
+            const x1 = x0 + w;
+            const y1 = y0 + h;
+
+            // Paired cyan indicator on partner overlay when Scale Bar & Travel Legend are linked
+            const stOv = useDocumentStore.getState();
+            const isLinkedPair =
+              (selOvKind === "scaleBar" || selOvKind === "legend") &&
+              stOv.worldOverlayLinkPair &&
+              areScaleBarAndLegendPaired(doc.world);
+            if (isLinkedPair) {
+              const partnerKind: WorldOverlayKind =
+                selOvKind === "scaleBar" ? "legend" : "scaleBar";
+              const pb = resolveOverlayRect(partnerKind);
+              if (pb) {
+                const px0 = cam.x + pb.x0 * cam.cellPx - 3;
+                const py0 = cam.y + pb.y0 * cam.cellPx - 3;
+                const pw2 = pb.w * cam.cellPx + 6;
+                const ph2 = pb.h * cam.cellPx + 6;
+                const detachedNow =
+                  dragRef.current.mode === "world_overlay_move" && altDown;
+                ctx.save();
+                ctx.strokeStyle = detachedNow
+                  ? "rgba(148, 163, 184, 0.45)"
+                  : "rgba(56, 189, 248, 0.78)";
+                ctx.lineWidth = 1.4;
+                ctx.setLineDash([4, 3]);
+                ctx.strokeRect(px0, py0, pw2, ph2);
+                // Subtle link bridge between primary and partner centers
+                if (!detachedNow) {
+                  const topBoxBottom = Math.min(y1, py0 + ph2);
+                  const botBoxTop = Math.max(y0, py0);
+                  if (botBoxTop > topBoxBottom) {
+                    const linkX = (x0 + x1 + px0 + px0 + pw2) * 0.25;
+                    ctx.beginPath();
+                    ctx.moveTo(linkX, topBoxBottom);
+                    ctx.lineTo(linkX, botBoxTop);
+                    ctx.stroke();
+                  }
+                }
+                ctx.setLineDash([]);
+                ctx.restore();
+              }
+            }
+
+            // Primary double-stroke gold dashed selection frame
+            ctx.save();
+            ctx.strokeStyle = "rgba(12, 15, 22, 0.84)";
+            ctx.lineWidth = 3.6;
+            ctx.setLineDash([6, 3]);
+            ctx.strokeRect(x0, y0, w, h);
+            ctx.strokeStyle = "#E5A93C";
+            ctx.lineWidth = 1.8;
+            ctx.strokeRect(x0, y0, w, h);
+            ctx.setLineDash([]);
+
+            // 3 subtle gold corner anchors (NW, NE, SW)
+            const passiveCorners: Array<[number, number]> = [
+              [x0, y0],
+              [x1, y0],
+              [x0, y1],
+            ];
+            for (const [kx, ky] of passiveCorners) {
+              ctx.fillStyle = "#FDE68A";
+              ctx.strokeStyle = "#111827";
+              ctx.lineWidth = 1.2;
+              ctx.fillRect(kx - 2.5, ky - 2.5, 5, 5);
+              ctx.strokeRect(kx - 2.5, ky - 2.5, 5, 5);
+            }
+
+            // Interactive Bottom-Right Resize Handle Knob (SE corner)
+            const scaleHot =
+              hoveredWorldOverlayScaleRef.current ||
+              dragRef.current.mode === "world_overlay_scale";
+            ctx.beginPath();
+            ctx.arc(x1, y1, scaleHot ? 7.5 : 6.2, 0, Math.PI * 2);
+            ctx.fillStyle = scaleHot ? "#38BDF8" : "#181C26";
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = scaleHot ? "#E0F2FE" : "#E5A93C";
+            ctx.stroke();
+            ctx.fillStyle = scaleHot ? "#0F172A" : "#FDE68A";
+            ctx.fillRect(x1 - 2.2, y1 - 2.2, 4.4, 4.4);
+
+            // Live status pill while dragging or scaling
+            let badgeText: string | null = null;
+            if (dragRef.current.mode === "world_overlay_scale") {
+              const curSc =
+                selOvKind === "compass"
+                  ? doc.world.overlays.compass.scale
+                  : selOvKind === "scaleBar"
+                    ? doc.world.overlays.scaleBar.scale ?? 1
+                    : doc.world.overlays.legend?.scale ?? 1;
+              badgeText = `${Math.round(curSc * 100)}%`;
+            } else if (dragRef.current.mode === "world_overlay_move" && dragRef.current.worldOverlayPaired) {
+              badgeText = altDown ? "Solo Move (Alt)" : "Linked Cartouche · Alt to detach";
+            }
+            if (badgeText) {
+              ctx.font = "700 10.5px Inter, system-ui, sans-serif";
+              const bw = Math.ceil(ctx.measureText(badgeText).width) + 14;
+              const bh = 20;
+              const bx = Math.max(bw / 2 + 8, Math.min(cw - bw / 2 - 8, x0 + w / 2));
+              const by = y0 >= 28 ? y0 - 15 : y1 + 16;
+              ctx.fillStyle = "rgba(15, 18, 26, 0.94)";
+              ctx.strokeStyle =
+                dragRef.current.mode === "world_overlay_scale"
+                  ? "rgba(56, 189, 248, 0.85)"
+                  : "rgba(229, 169, 60, 0.85)";
+              ctx.lineWidth = 1.1;
+              ctx.beginPath();
+              ctx.roundRect(bx - bw / 2, by - bh / 2, bw, bh, 6);
+              ctx.fill();
+              ctx.stroke();
+              ctx.fillStyle =
+                dragRef.current.mode === "world_overlay_scale" ? "#E0F2FE" : "#FDE68A";
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              ctx.fillText(badgeText, bx, by + 0.5);
+            }
+            ctx.restore();
           }
         }
       }
@@ -8477,6 +8823,17 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           }
         }
       }
+      if (worldFilter === "all" || worldFilter === "world_label") {
+        const ovRes = hitTestWorldOverlayForCanvas(pt);
+        if (ovRes?.status === "hit") {
+          return {
+            kind: "world_overlay" as const,
+            layerId: ovRes.layerId,
+            id: ovRes.id,
+            item: ovRes.item,
+          };
+        }
+      }
     }
 
     // Check top-to-bottom across visible unlocked layers.
@@ -9125,6 +9482,176 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
   };
   commitDraftRef.current = commitDraft;
 
+  // Layer-aware ownership, visibility & lock resolution for World Cartographic Overlays (Scale Bar, Travel Legend, Compass Rose)
+  const getWorldOverlayOwnerLayer = (kind: WorldOverlayKind) => {
+    if (doc.mode !== "world" || !doc.world) return null;
+    const ovObj =
+      kind === "scaleBar"
+        ? doc.world.overlays.scaleBar
+        : kind === "legend"
+          ? doc.world.overlays.legend
+          : doc.world.overlays.compass;
+    const ownerId = resolveWorldOverlayLayerId(doc, ovObj, doc.activeLevelId);
+    return ownerId ? doc.layers.find((l) => l.id === ownerId) ?? null : null;
+  };
+
+  const isWorldOverlayEditable = (kind: WorldOverlayKind): boolean => {
+    if (doc.mode !== "world" || !doc.world) return false;
+    const owner = getWorldOverlayOwnerLayer(kind);
+    if (!owner) return true; // Legacy synthetic fallback without `world_labels` layers
+    if (!owner.visible || owner.locked) return false;
+    if (owner.dmOnly && !dmViewMode) return false;
+    return true;
+  };
+
+  const hitTestWorldOverlayForCanvas = (
+    pt: Point2D,
+  ):
+    | null
+    | { status: "hit"; layerId: string; id: WorldOverlayKind; item: WorldOverlayKind }
+    | { status: "locked"; layerName: string; kind: WorldOverlayKind } => {
+    if (doc.mode !== "world" || !doc.world) return null;
+    const cctx = canvasRef.current?.getContext("2d") ?? null;
+    const realmLabelLayers = doc.layers.filter(
+      (l) => l.levelId === doc.activeLevelId && l.kind === "world_labels",
+    );
+    if (realmLabelLayers.length === 0) {
+      const hitOv = hitTestWorldOverlay(pt, doc.world, cctx);
+      return hitOv ? { status: "hit", layerId: "__world__", id: hitOv, item: hitOv } : null;
+    }
+    const compassOwner = resolveWorldOverlayLayerId(doc, doc.world.overlays.compass, doc.activeLevelId);
+    const scaleBarOwner = resolveWorldOverlayLayerId(doc, doc.world.overlays.scaleBar, doc.activeLevelId);
+    const legendOwner = resolveWorldOverlayLayerId(doc, doc.world.overlays.legend, doc.activeLevelId);
+    let lockedFallback: { status: "locked"; layerName: string; kind: WorldOverlayKind } | null = null;
+    for (let li = realmLabelLayers.length - 1; li >= 0; li--) {
+      const lblLayer = realmLabelLayers[li];
+      if (!lblLayer.visible) continue;
+      if (lblLayer.dmOnly && !dmViewMode) continue;
+      const owned = new Set<WorldOverlayKind>();
+      if (legendOwner === lblLayer.id) owned.add("legend");
+      if (scaleBarOwner === lblLayer.id) owned.add("scaleBar");
+      if (compassOwner === lblLayer.id) owned.add("compass");
+      if (owned.size === 0) continue;
+      const hitOv = hitTestWorldOverlay(pt, doc.world, cctx, owned);
+      if (!hitOv) continue;
+      if (lblLayer.locked) {
+        if (!lockedFallback) {
+          lockedFallback = { status: "locked", layerName: lblLayer.name, kind: hitOv };
+        }
+        continue;
+      }
+      return { status: "hit", layerId: lblLayer.id, id: hitOv, item: hitOv };
+    }
+    return lockedFallback;
+  };
+
+  // Direct-manipulation bounds, scale handle, and paired move helpers for World Cartographic Overlays
+  const getWorldOverlayBounds = (kind: WorldOverlayKind): WorldOverlayRectCells | null => {
+    if (doc.mode !== "world" || !doc.world) return null;
+    if (!isWorldOverlayEditable(kind)) return null;
+    const cctx = canvasRef.current?.getContext("2d") ?? null;
+    if (kind === "scaleBar") return getWorldScaleBarBoundsCells(doc.world);
+    if (kind === "legend") return getWorldLegendBoundsCells(doc.world, cctx);
+    return getWorldCompassBoundsCells(doc.world);
+  };
+
+  const hitSelectedWorldOverlayScaleHandle = (clientX: number, clientY: number) => {
+    if (
+      doc.mode !== "world" ||
+      !doc.world ||
+      selection?.kind !== "world_overlay" ||
+      (activeTool !== "select" && activeTool !== "world_theme") ||
+      !canvasRef.current
+    ) {
+      return null;
+    }
+    const kind = selection.id as WorldOverlayKind;
+    if (kind !== "scaleBar" && kind !== "legend" && kind !== "compass") return null;
+    const bounds = getWorldOverlayBounds(kind);
+    if (!bounds) return null;
+    const rect = canvasRef.current.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    const cam = camRef.current;
+    const hx = cam.x + (bounds.x0 + bounds.w) * cam.cellPx + 4;
+    const hy = cam.y + (bounds.y0 + bounds.h) * cam.cellPx + 4;
+    if (Math.hypot(sx - hx, sy - hy) <= 16) {
+      const origScale =
+        kind === "compass"
+          ? doc.world.overlays.compass.scale
+          : kind === "scaleBar"
+            ? doc.world.overlays.scaleBar.scale ?? 1
+            : doc.world.overlays.legend?.scale ?? 1;
+      return {
+        kind,
+        bounds,
+        hx,
+        hy,
+        anchorX: bounds.cx,
+        anchorY: bounds.cy,
+        origScale,
+      };
+    }
+    return null;
+  };
+
+  const startWorldOverlayMoveDrag = (
+    ovKind: WorldOverlayKind,
+    e: React.PointerEvent<HTMLCanvasElement>,
+  ) => {
+    if (!doc.world) return;
+    const st = useDocumentStore.getState();
+    const ov = doc.world.overlays;
+    const startX =
+      ovKind === "compass"
+        ? ov.compass.x
+        : ovKind === "scaleBar"
+          ? ov.scaleBar.x
+          : ov.legend?.x ?? 7.8;
+    const startY =
+      ovKind === "compass"
+        ? ov.compass.y
+        : ovKind === "scaleBar"
+          ? ov.scaleBar.y
+          : ov.legend?.y ?? 27.6;
+    const partnerKind: WorldOverlayKind | null =
+      ovKind === "scaleBar" ? "legend" : ovKind === "legend" ? "scaleBar" : null;
+    const canPair =
+      partnerKind !== null &&
+      isWorldOverlayEditable(partnerKind) &&
+      st.worldOverlayLinkPair &&
+      areScaleBarAndLegendPaired(doc.world);
+    const pairStartX = canPair
+      ? ovKind === "scaleBar"
+        ? ov.legend?.x
+        : ov.scaleBar.x
+      : undefined;
+    const pairStartY = canPair
+      ? ovKind === "scaleBar"
+        ? ov.legend?.y
+        : ov.scaleBar.y
+      : undefined;
+    dragRef.current = {
+      mode: "world_overlay_move",
+      startScreenX: e.clientX,
+      startScreenY: e.clientY,
+      camStartX: 0,
+      camStartY: 0,
+      objStartX: startX,
+      objStartY: startY,
+      vertexIndex: -1,
+      origPoints: [],
+      hasMoved: false,
+      terrainPoints: [],
+      worldOverlayKind: ovKind,
+      worldOverlayPaired: canPair,
+      worldOverlayPairStartX: pairStartX,
+      worldOverlayPairStartY: pairStartY,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    bumpRender();
+  };
+
   // Helper to check if a screen click landed on the Rotation Knob or 4 Corner Scale Handles of the selected Object
   const hitSelectedObjectHandle = (clientX: number, clientY: number) => {
     if (!selection || selection.kind !== "object") return null;
@@ -9290,6 +9817,31 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       if (Math.hypot(sx - hx, sy - hy) <= 14) {
         return { ...h, roof: selRoof };
       }
+    }
+    return null;
+  };
+
+  // Screen-space hit-test for the Selected Wall's Gold Rotate Anchor Lollipop
+  const hitSelectedWallRotateHandle = (clientX: number, clientY: number) => {
+    if (!selection || selection.kind !== "wall") return null;
+    const selLayer = doc.layers.find((l) => l.id === selection.layerId);
+    if (!selLayer || !selLayer.visible || selLayer.locked) return null;
+    const selWall = selLayer.walls?.find((w) => w.id === selection.id);
+    if (!selWall || selWall.points.length < 2) return null;
+    const bounds = getWallBoundsAndPivot(selWall);
+    if (!bounds) return null;
+
+    const rect = canvasRef.current!.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    const gz = computeWallRotateGizmo(bounds, camRef.current, 0);
+    if (Math.hypot(sx - gz.knobScr.x, sy - gz.knobScr.y) <= 13) {
+      return {
+        wall: selWall,
+        layerId: selLayer.id,
+        bounds,
+        gz,
+      };
     }
     return null;
   };
@@ -9907,6 +10459,39 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         return;
       }
 
+      // 0b-ov. Check interactive Bottom-Right Resize Handle on currently selected World Overlay (Scale Bar / Travel Legend / Compass Rose)
+      const ovScaleHandle = hitSelectedWorldOverlayScaleHandle(e.clientX, e.clientY);
+      if (ovScaleHandle) {
+        const rect = canvasRef.current!.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const cam = camRef.current;
+        const anchorScrX = cam.x + ovScaleHandle.anchorX * cam.cellPx;
+        const anchorScrY = cam.y + ovScaleHandle.anchorY * cam.cellPx;
+        const startDistPx = Math.max(12, Math.hypot(sx - anchorScrX, sy - anchorScrY));
+        dragRef.current = {
+          mode: "world_overlay_scale",
+          startScreenX: e.clientX,
+          startScreenY: e.clientY,
+          camStartX: 0,
+          camStartY: 0,
+          objStartX: ovScaleHandle.anchorX,
+          objStartY: ovScaleHandle.anchorY,
+          startDistPx,
+          vertexIndex: -1,
+          origPoints: [],
+          hasMoved: false,
+          terrainPoints: [],
+          worldOverlayKind: ovScaleHandle.kind,
+          worldOverlayOrigScale: ovScaleHandle.origScale,
+          worldOverlayAnchorX: ovScaleHandle.anchorX,
+          worldOverlayAnchorY: ovScaleHandle.anchorY,
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        bumpRender();
+        return;
+      }
+
       // 0b-group. Check interactive Rotation Knob & 4 Corner Scale Handles on Unified Group Selection Frame!
       const groupHandle = hitMultiSelectedGroupHandle(e.clientX, e.clientY);
       if (groupHandle && (groupHandle.kind === "rotate" || groupHandle.kind === "scale")) {
@@ -9952,6 +10537,39 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           roofSide: roofWidthHit.side,
           vertexIndex: -1,
           origPoints: [],
+          hasMoved: false,
+          terrainPoints: [],
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        bumpRender();
+        return;
+      }
+
+      // 0d. Check interactive Gold Rotate Anchor on currently selected Wall!
+      const wallRotateHit = hitSelectedWallRotateHandle(e.clientX, e.clientY);
+      if (wallRotateHit && selection?.kind === "wall") {
+        const rect = canvasRef.current!.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const startAngle = Math.atan2(
+          sy - wallRotateHit.gz.pivotScr.y,
+          sx - wallRotateHit.gz.pivotScr.x,
+        );
+        dragRef.current = {
+          mode: "wall_rotate",
+          startScreenX: e.clientX,
+          startScreenY: e.clientY,
+          camStartX: 0,
+          camStartY: 0,
+          objStartX: 0,
+          objStartY: 0,
+          vertexIndex: -1,
+          origPoints: wallRotateHit.wall.points.map((pt) => ({ ...pt })),
+          wallRotatePivot: { x: wallRotateHit.bounds.cx, y: wallRotateHit.bounds.cy },
+          wallRotateStartAngle: startAngle,
+          wallRotateDeltaRad: 0,
+          wallRotateOrigBounds: wallRotateHit.bounds,
+          wallRotateFlipBottom: wallRotateHit.gz.flipBottom,
           hasMoved: false,
           terrainPoints: [],
         };
@@ -10176,6 +10794,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
             terrainPoints: [],
           };
           e.currentTarget.setPointerCapture(e.pointerId);
+        } else if (hit.kind === "world_overlay") {
+          startWorldOverlayMoveDrag(hit.item, e);
         } else if (hit.kind === "cave_entrance") {
           dragRef.current = {
             mode: "cave_entrance_move",
@@ -10228,6 +10848,11 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           const lockedCheck = hitTestWorldLabelForTool(gridPt);
           if (lockedCheck?.status === "locked") {
             notifyLockedWorldLabelsLayer(lockedCheck.layerName);
+          } else {
+            const lockedOv = hitTestWorldOverlayForCanvas(gridPt);
+            if (lockedOv?.status === "locked") {
+              notifyLockedWorldLabelsLayer(lockedOv.layerName);
+            }
           }
         }
         const activeFilterNow = doc.mode === "world" ? st.worldSelectFilter : st.battlemapSelectFilter;
@@ -10250,6 +10875,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
               world_river: "Rivers",
               world_trail: "Trails",
               world_region: "Regions",
+              world_overlay: "Ornaments",
             };
             const hitNames: Record<string, string> = {
               object: doc.mode === "world" ? "Symbols" : "Props",
@@ -10267,6 +10893,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
               world_river: "Rivers",
               world_trail: "Trails",
               world_region: "Regions",
+              world_overlay: "Ornaments",
             };
             const fLabel = filterNames[activeFilterNow] ?? activeFilterNow;
             const hLabel = hitNames[blockedHit.kind] ?? "items";
@@ -10616,9 +11243,17 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         return;
       }
       if (st.worldBiomeEraseMode) {
-        st.checkpointHistory();
-        triggerPaintBurst();
-        st.eraseWorldBiomesInRadius(gridPt, st.worldBiomeRadiusCells, st.worldBiomeTarget, false);
+        const preEraseDoc = st.getActiveDoc();
+        const didHit = st.eraseWorldBiomesInRadius(
+          gridPt,
+          st.worldBiomeRadiusCells,
+          st.worldBiomeTarget,
+          false,
+        );
+        if (didHit) {
+          st.pushHistorySnapshot(preEraseDoc);
+          triggerPaintBurst();
+        }
         dragRef.current = {
           mode: "world_biome_erase",
           startScreenX: e.clientX,
@@ -10633,6 +11268,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           terrainPoints: [gridPt],
           lastBiomeEraseMs: performance.now(),
           lastBiomeEraseIdx: 1,
+          biomeErasePreDoc: didHit ? undefined : preEraseDoc,
+          biomeEraseCheckpointed: didHit,
         };
         e.currentTarget.setPointerCapture(e.pointerId);
         bumpRender();
@@ -10943,6 +11580,54 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         st.pushToast(`Stamped "${text}" → Next: "${nextName}"`, "success");
       } else {
         st.pushToast(`Stamped map label "${text}"`, "success");
+      }
+      return;
+    }
+
+    if (activeTool === "world_theme" && doc.world) {
+      const ovScaleHandle = hitSelectedWorldOverlayScaleHandle(e.clientX, e.clientY);
+      if (ovScaleHandle) {
+        const rect = canvasRef.current!.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const cam = camRef.current;
+        const anchorScrX = cam.x + ovScaleHandle.anchorX * cam.cellPx;
+        const anchorScrY = cam.y + ovScaleHandle.anchorY * cam.cellPx;
+        const startDistPx = Math.max(12, Math.hypot(sx - anchorScrX, sy - anchorScrY));
+        dragRef.current = {
+          mode: "world_overlay_scale",
+          startScreenX: e.clientX,
+          startScreenY: e.clientY,
+          camStartX: 0,
+          camStartY: 0,
+          objStartX: ovScaleHandle.anchorX,
+          objStartY: ovScaleHandle.anchorY,
+          startDistPx,
+          vertexIndex: -1,
+          origPoints: [],
+          hasMoved: false,
+          terrainPoints: [],
+          worldOverlayKind: ovScaleHandle.kind,
+          worldOverlayOrigScale: ovScaleHandle.origScale,
+          worldOverlayAnchorX: ovScaleHandle.anchorX,
+          worldOverlayAnchorY: ovScaleHandle.anchorY,
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        bumpRender();
+        return;
+      }
+      const ovRes = hitTestWorldOverlayForCanvas(gridPt);
+      if (ovRes?.status === "hit") {
+        st.setSelection({ kind: "world_overlay", layerId: ovRes.layerId, id: ovRes.id });
+        startWorldOverlayMoveDrag(ovRes.item, e);
+        return;
+      }
+      if (ovRes?.status === "locked") {
+        notifyLockedWorldLabelsLayer(ovRes.layerName);
+        return;
+      }
+      if (selection?.kind === "world_overlay") {
+        st.setSelection(null);
       }
       return;
     }
@@ -12677,6 +13362,48 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       return;
     }
 
+    if (
+      drag.mode === "wall_rotate" &&
+      selection?.kind === "wall" &&
+      drag.wallRotatePivot &&
+      drag.wallRotateStartAngle !== undefined &&
+      drag.origPoints.length >= 2
+    ) {
+      const rect = canvasRef.current!.getBoundingClientRect();
+      const cam = camRef.current;
+      const pivotScrX = cam.x + drag.wallRotatePivot.x * cam.cellPx;
+      const pivotScrY = cam.y + drag.wallRotatePivot.y * cam.cellPx;
+      const curAngle = Math.atan2(e.clientY - rect.top - pivotScrY, e.clientX - rect.left - pivotScrX);
+      let rawDelta = curAngle - drag.wallRotateStartAngle;
+      while (rawDelta > Math.PI) rawDelta -= Math.PI * 2;
+      while (rawDelta < -Math.PI) rawDelta += Math.PI * 2;
+      const deltaRad = e.shiftKey
+        ? Math.round(rawDelta / (Math.PI / 12)) * (Math.PI / 12)
+        : rawDelta;
+      if (
+        drag.livePreview?.kind === "wall" &&
+        Math.abs((drag.wallRotateDeltaRad ?? 0) - deltaRad) < 1e-4
+      ) {
+        return;
+      }
+      const nextPts = rotateWallPointsAroundPivot(
+        drag.origPoints,
+        drag.wallRotatePivot,
+        deltaRad,
+      );
+      drag.hasMoved = Math.abs(deltaRad) > 1e-4;
+      drag.wallRotateDeltaRad = deltaRad;
+      drag.livePreview = {
+        kind: "wall",
+        layerId: selection.layerId,
+        id: selection.id,
+        points: nextPts,
+        origPoints: drag.origPoints,
+      };
+      bumpRender();
+      return;
+    }
+
     if (drag.mode === "poly_move" && selection && drag.origPoints.length > 0) {
       const distPx = Math.hypot(e.clientX - drag.startScreenX, e.clientY - drag.startScreenY);
       if (!drag.hasMoved && distPx < 5) return;
@@ -13156,6 +13883,22 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         }
       }
 
+      let nextHoverWorldOv: WorldOverlayKind | null = null;
+      let nextHoverWorldOvScale = false;
+      if (
+        !nextCur &&
+        doc.mode === "world" &&
+        doc.world &&
+        (activeTool === "select" || activeTool === "world_theme")
+      ) {
+        const ovScaleH = hitSelectedWorldOverlayScaleHandle(e.clientX, e.clientY);
+        if (ovScaleH) {
+          nextHoverWorldOvScale = true;
+          nextHoverWorldOv = ovScaleH.kind;
+          nextCur = "nwse-resize";
+        }
+      }
+
       if (
         !nextCur &&
         doc.mode === "world" &&
@@ -13170,6 +13913,31 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           nextHoverWorldLbl = { layerId: hitLblRes.layerId, id: hitLblRes.id };
           nextCur = "move";
         }
+      }
+
+      if (
+        !nextCur &&
+        doc.mode === "world" &&
+        doc.world &&
+        (activeTool === "world_theme" ||
+          (activeTool === "select" &&
+            (useDocumentStore.getState().worldSelectFilter === "all" ||
+              useDocumentStore.getState().worldSelectFilter === "world_label")))
+      ) {
+        const ovRes = hitTestWorldOverlayForCanvas(gridPt);
+        if (ovRes?.status === "hit") {
+          nextHoverWorldOv = ovRes.item;
+          nextCur = "grab";
+        }
+      }
+
+      if (
+        hoveredWorldOverlayRef.current !== nextHoverWorldOv ||
+        hoveredWorldOverlayScaleRef.current !== nextHoverWorldOvScale
+      ) {
+        hoveredWorldOverlayRef.current = nextHoverWorldOv;
+        hoveredWorldOverlayScaleRef.current = nextHoverWorldOvScale;
+        bumpRender();
       }
 
       if (!nextCur && selection?.kind === "cave_entrance") {
@@ -13211,8 +13979,18 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
             if (rwh) {
               nextCur = "ew-resize";
             } else {
-              const ph = hitSelectedPolyHandle(e.clientX, e.clientY);
-              if (ph) nextCur = "pointer";
+              const wrh = hitSelectedWallRotateHandle(e.clientX, e.clientY);
+              const nextWallRotHover = Boolean(wrh);
+              if (hoveredWallRotateRef.current !== nextWallRotHover) {
+                hoveredWallRotateRef.current = nextWallRotHover;
+                bumpRender();
+              }
+              if (wrh) {
+                nextCur = "grab";
+              } else {
+                const ph = hitSelectedPolyHandle(e.clientX, e.clientY);
+                if (ph) nextCur = "pointer";
+              }
             }
           }
         }
@@ -13240,6 +14018,15 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       if (hoveredDmNote !== null) setHoveredDmNote(null);
       if (hoveredWorldLabel !== null) setHoveredWorldLabel(null);
       if (hoveredLabelHandle !== null) setHoveredLabelHandle(null);
+      if (hoveredWallRotateRef.current) {
+        hoveredWallRotateRef.current = false;
+        bumpRender();
+      }
+      if (hoveredWorldOverlayRef.current !== null || hoveredWorldOverlayScaleRef.current) {
+        hoveredWorldOverlayRef.current = null;
+        hoveredWorldOverlayScaleRef.current = false;
+        bumpRender();
+      }
     }
 
     if (drag.mode === "world_land") {
@@ -13270,17 +14057,29 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         if (now - (drag.lastBiomeEraseMs ?? 0) >= 36) {
           const fromIdx = drag.lastBiomeEraseIdx ?? 0;
           const stNow = useDocumentStore.getState();
+          let anyHit = false;
           for (let i = fromIdx; i < drag.terrainPoints.length; i++) {
-            stNow.eraseWorldBiomesInRadius(
-              drag.terrainPoints[i],
-              stNow.worldBiomeRadiusCells,
-              stNow.worldBiomeTarget,
-              false,
-            );
+            if (
+              stNow.eraseWorldBiomesInRadius(
+                drag.terrainPoints[i],
+                stNow.worldBiomeRadiusCells,
+                stNow.worldBiomeTarget,
+                false,
+              )
+            ) {
+              anyHit = true;
+            }
+          }
+          if (anyHit) {
+            if (!drag.biomeEraseCheckpointed && drag.biomeErasePreDoc) {
+              stNow.pushHistorySnapshot(drag.biomeErasePreDoc);
+              drag.biomeEraseCheckpointed = true;
+              drag.biomeErasePreDoc = undefined;
+            }
+            triggerPaintBurst();
           }
           drag.lastBiomeEraseIdx = drag.terrainPoints.length;
           drag.lastBiomeEraseMs = now;
-          triggerPaintBurst();
         }
         bumpRender();
       }
@@ -13448,6 +14247,99 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         rotateMode: "group",
         origBounds: b,
       };
+      bumpRender();
+      return;
+    }
+
+    if (drag.mode === "world_overlay_move" && drag.worldOverlayKind) {
+      const distPx = Math.hypot(e.clientX - drag.startScreenX, e.clientY - drag.startScreenY);
+      if (!drag.hasMoved && distPx < 3) return;
+      const dxCells = (e.clientX - drag.startScreenX) / camRef.current.cellPx;
+      const dyCells = (e.clientY - drag.startScreenY) / camRef.current.cellPx;
+      const clampX = (v: number) =>
+        Math.round(Math.max(0.5, Math.min(doc.canvas.widthCells - 0.5, v)) * 20) / 20;
+      const clampY = (v: number) =>
+        Math.round(Math.max(0.5, Math.min(doc.canvas.heightCells - 0.5, v)) * 20) / 20;
+      const nextX = clampX(drag.objStartX + dxCells);
+      const nextY = clampY(drag.objStartY + dyCells);
+      const kind = drag.worldOverlayKind;
+      const movePaired = Boolean(drag.worldOverlayPaired) && !e.altKey;
+      if (!drag.hasMoved) {
+        useDocumentStore.getState().checkpointHistory();
+        drag.hasMoved = true;
+      }
+      scheduleDragStoreUpdate(() => {
+        const stOv = useDocumentStore.getState();
+        if (kind === "compass") {
+          stOv.updateWorldOverlays({ compass: { x: nextX, y: nextY } }, false);
+        } else if (kind === "scaleBar") {
+          const patch: Parameters<typeof stOv.updateWorldOverlays>[0] = {
+            scaleBar: { x: nextX, y: nextY },
+          };
+          if (
+            drag.worldOverlayPaired &&
+            drag.worldOverlayPairStartX !== undefined &&
+            drag.worldOverlayPairStartY !== undefined
+          ) {
+            patch.legend = movePaired
+              ? {
+                  x: clampX(drag.worldOverlayPairStartX + dxCells),
+                  y: clampY(drag.worldOverlayPairStartY + dyCells),
+                }
+              : { x: drag.worldOverlayPairStartX, y: drag.worldOverlayPairStartY };
+          }
+          stOv.updateWorldOverlays(patch, false);
+        } else if (kind === "legend") {
+          const patch: Parameters<typeof stOv.updateWorldOverlays>[0] = {
+            legend: { x: nextX, y: nextY },
+          };
+          if (
+            drag.worldOverlayPaired &&
+            drag.worldOverlayPairStartX !== undefined &&
+            drag.worldOverlayPairStartY !== undefined
+          ) {
+            patch.scaleBar = movePaired
+              ? {
+                  x: clampX(drag.worldOverlayPairStartX + dxCells),
+                  y: clampY(drag.worldOverlayPairStartY + dyCells),
+                }
+              : { x: drag.worldOverlayPairStartX, y: drag.worldOverlayPairStartY };
+          }
+          stOv.updateWorldOverlays(patch, false);
+        }
+      });
+      bumpRender();
+      return;
+    }
+
+    if (drag.mode === "world_overlay_scale" && drag.worldOverlayKind) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const cam = camRef.current;
+      const anchorScrX = cam.x + (drag.worldOverlayAnchorX ?? drag.objStartX) * cam.cellPx;
+      const anchorScrY = cam.y + (drag.worldOverlayAnchorY ?? drag.objStartY) * cam.cellPx;
+      const curDistPx = Math.max(12, Math.hypot(sx - anchorScrX, sy - anchorScrY));
+      const ratio = curDistPx / Math.max(12, drag.startDistPx ?? 1);
+      const kind = drag.worldOverlayKind;
+      const origScale = drag.worldOverlayOrigScale ?? 1;
+      const minSc = kind === "compass" ? 0.4 : 0.5;
+      const maxSc = kind === "compass" ? 2.4 : 2.0;
+      const nextScale = Math.round(Math.max(minSc, Math.min(maxSc, origScale * ratio)) * 20) / 20;
+      if (!drag.hasMoved) {
+        useDocumentStore.getState().checkpointHistory();
+        drag.hasMoved = true;
+      }
+      scheduleDragStoreUpdate(() => {
+        const stOv = useDocumentStore.getState();
+        if (kind === "compass") {
+          stOv.updateWorldOverlays({ compass: { scale: nextScale } }, false);
+        } else if (kind === "scaleBar") {
+          stOv.updateWorldOverlays({ scaleBar: { scale: nextScale } }, false);
+        } else if (kind === "legend") {
+          stOv.updateWorldOverlays({ legend: { scale: nextScale } }, false);
+        }
+      });
       bumpRender();
       return;
     }
@@ -13938,19 +14830,76 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
       drag.worldBiomeLastPreviewIdx = 0;
     } else if (drag.mode === "world_biome_erase" && drag.terrainPoints.length > 0) {
       const fromIdx = drag.lastBiomeEraseIdx ?? 0;
+      const stNow = useDocumentStore.getState();
+      let anyHit = false;
       if (fromIdx < drag.terrainPoints.length) {
-        const stNow = useDocumentStore.getState();
         for (let i = fromIdx; i < drag.terrainPoints.length; i++) {
-          stNow.eraseWorldBiomesInRadius(
-            drag.terrainPoints[i],
-            stNow.worldBiomeRadiusCells,
-            stNow.worldBiomeTarget,
-            false,
-          );
+          if (
+            stNow.eraseWorldBiomesInRadius(
+              drag.terrainPoints[i],
+              stNow.worldBiomeRadiusCells,
+              stNow.worldBiomeTarget,
+              false,
+            )
+          ) {
+            anyHit = true;
+          }
+        }
+      }
+      if (anyHit && !drag.biomeEraseCheckpointed && drag.biomeErasePreDoc) {
+        stNow.pushHistorySnapshot(drag.biomeErasePreDoc);
+        drag.biomeEraseCheckpointed = true;
+        drag.biomeErasePreDoc = undefined;
+      }
+      if (drag.biomeEraseCheckpointed) {
+        triggerPaintBurst();
+      } else {
+        const now = performance.now();
+        if (now - lastEmptyBiomeEraseToastRef.current >= 8000) {
+          const wNow = stNow.getActiveDoc().world;
+          const target = stNow.worldBiomeTarget;
+          if (wNow && target !== "atmosphere") {
+            const otherTarget = target === "land" ? "ocean" : target === "ocean" ? "land" : null;
+            const effR = Math.max(0.25, stNow.worldBiomeRadiusCells);
+            let hitOtherTarget = false;
+            if (otherTarget) {
+              for (const s of wNow.biomeStrokes) {
+                const sT = s.target ?? "land";
+                if (sT !== otherTarget) continue;
+                const hitR2 = (effR + s.radiusCells * 0.35) ** 2;
+                for (const ep of drag.terrainPoints) {
+                  for (const sp of s.points) {
+                    const dx = sp.x - ep.x;
+                    const dy = sp.y - ep.y;
+                    if (dx * dx + dy * dy <= hitR2) {
+                      hitOtherTarget = true;
+                      break;
+                    }
+                  }
+                  if (hitOtherTarget) break;
+                }
+                if (hitOtherTarget) break;
+              }
+            }
+            if (hitOtherTarget && otherTarget) {
+              lastEmptyBiomeEraseToastRef.current = now;
+              stNow.pushToast(
+                `No ${target} strokes here — switch Target to Both or ${otherTarget === "ocean" ? "Ocean" : "Land"} to erase`,
+                "info",
+              );
+            } else if (wNow.biomeRasterB64 && wNow.biomeRasterVisible !== false) {
+              lastEmptyBiomeEraseToastRef.current = now;
+              stNow.pushToast(
+                "No painted biome strokes here — base color is Imported Ground Watercolor (hide or adjust Raster Opacity in Inspector)",
+                "info",
+              );
+            }
+          }
         }
       }
       drag.lastBiomeEraseIdx = 0;
-      triggerPaintBurst();
+      drag.biomeErasePreDoc = undefined;
+      drag.biomeEraseCheckpointed = false;
     } else if (drag.mode === "marquee_select" && drag.rectStart && drag.rectEnd) {
       const x0 = Math.min(drag.rectStart.x, drag.rectEnd.x);
       const x1 = Math.max(drag.rectStart.x, drag.rectEnd.x);
@@ -14425,6 +15374,15 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
     dragRef.current.refHandle = undefined;
     dragRef.current.refStartOverlay = undefined;
     dragRef.current.refStartAngleRad = undefined;
+    dragRef.current.worldOverlayKind = undefined;
+    dragRef.current.worldOverlayPaired = undefined;
+    dragRef.current.worldOverlayPairStartX = undefined;
+    dragRef.current.worldOverlayPairStartY = undefined;
+    dragRef.current.worldOverlayOrigScale = undefined;
+    dragRef.current.worldOverlayAnchorX = undefined;
+    dragRef.current.worldOverlayAnchorY = undefined;
+    dragRef.current.biomeErasePreDoc = undefined;
+    dragRef.current.biomeEraseCheckpointed = false;
     dragRef.current.livePreview = undefined;
     bumpRender();
   };
@@ -14512,6 +15470,12 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         setInlineLabelEdit({ id: targetLbl.id, text: targetLbl.text });
         return;
       }
+    }
+    if (hit?.kind === "world_overlay" && doc.world) {
+      const st = useDocumentStore.getState();
+      st.setSelection({ kind: "world_overlay", layerId: hit.layerId, id: hit.id });
+      window.dispatchEvent(new CustomEvent("dcc:focus-overlay-editor", { detail: hit.id }));
+      return;
     }
     if (hit?.kind === "world_pin") {
       const st = useDocumentStore.getState();
@@ -15326,22 +16290,30 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
               },
             ],
           },
-          ...(unlockedLabelLayers.length > 1
+          ...(unlockedLabelLayers.length > 0
             ? [
                 {
                   type: "submenu" as const,
                   id: "wlbl-move-layer-sub",
                   label: "Move to Layer",
-                  items: unlockedLabelLayers.map((lyr) => ({
-                    id: `wlbl-mv-${lyr.id}`,
-                    label: lyr.name,
-                    checked: currentOwnerLayerId === lyr.id,
-                    onSelect: () => {
-                      st.updateWorldLabel(lbl.id, { layerId: lyr.id }, true);
-                      st.setSelection({ kind: "world_label", layerId: lyr.id, id: lbl.id });
-                      st.pushToast(`Moved "${lbl.text}" to ${lyr.name}`, "success");
+                  items: [
+                    ...unlockedLabelLayers.map((lyr) => ({
+                      id: `wlbl-mv-${lyr.id}`,
+                      label: lyr.name,
+                      checked: currentOwnerLayerId === lyr.id,
+                      onSelect: () => {
+                        st.updateWorldLabel(lbl.id, { layerId: lyr.id }, true);
+                        st.setSelection({ kind: "world_label", layerId: lyr.id, id: lbl.id });
+                        st.pushToast(`Moved "${lbl.text}" to ${lyr.name}`, "success");
+                      },
+                    })),
+                    { type: "separator" as const },
+                    {
+                      id: "wlbl-mv-new",
+                      label: "+ Move to New Labels Layer",
+                      onSelect: () => st.moveWorldLabelToNewLayer(lbl.id),
                     },
-                  })),
+                  ],
                 },
               ]
             : []),
@@ -15366,6 +16338,360 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         return;
       }
 
+      if (hit.kind === "world_overlay" && doc.world) {
+        setHoverGrid(null);
+        const w = doc.world;
+        const ovKind = hit.item;
+        const ovLabel =
+          ovKind === "scaleBar"
+            ? "Scale Bar"
+            : ovKind === "legend"
+              ? "Travel Legend"
+              : "Compass Rose";
+        const curScale =
+          ovKind === "compass"
+            ? w.overlays.compass.scale
+            : ovKind === "scaleBar"
+              ? w.overlays.scaleBar.scale ?? 1
+              : w.overlays.legend?.scale ?? 1;
+        const scalePct = Math.round(curScale * 100);
+        const ovObj =
+          ovKind === "scaleBar"
+            ? w.overlays.scaleBar
+            : ovKind === "legend"
+              ? w.overlays.legend
+              : w.overlays.compass;
+        const currentOwnerLayerId =
+          resolveWorldOverlayLayerId(doc, ovObj, doc.activeLevelId) ?? hit.layerId;
+        const unlockedLabelLayers = doc.layers.filter(
+          (l) =>
+            l.levelId === doc.activeLevelId &&
+            l.kind === "world_labels" &&
+            !l.locked &&
+            (!l.dmOnly || dmViewMode),
+        );
+        const alignScaleAboveLegend = () => {
+          if (!w.overlays.legend?.visible) return;
+          const legRect = getWorldLegendBoundsCells(w, canvasRef.current?.getContext("2d") ?? null);
+          const sbRect = getWorldScaleBarBoundsCells(w);
+          const barHalf = sbRect ? sbRect.h * 0.3 : 0.28;
+          const nextY = legRect
+            ? Math.max(1.2, Math.round((legRect.y0 - barHalf - 0.14) * 1000) / 1000)
+            : Math.max(1.2, w.overlays.legend.y - 1.45);
+          st.updateWorldOverlays({ scaleBar: { x: w.overlays.legend.x, y: nextY } }, true);
+          st.pushToast("Aligned Scale Bar directly above Travel Legend", "info");
+        };
+        const alignLegendBelowScale = () => {
+          if (!w.overlays.scaleBar.visible) return;
+          const sbRect = getWorldScaleBarBoundsCells(w);
+          const legRect = getWorldLegendBoundsCells(w, canvasRef.current?.getContext("2d") ?? null);
+          const halfH = legRect ? legRect.h * 0.5 : 0.9;
+          const nextY = sbRect
+            ? Math.min(
+                doc.canvas.heightCells - 1.5,
+                Math.round((sbRect.y0 + sbRect.h + halfH + 0.14) * 1000) / 1000,
+              )
+            : Math.min(doc.canvas.heightCells - 1.5, w.overlays.scaleBar.y + 1.45);
+          st.updateWorldOverlays({ legend: { x: w.overlays.scaleBar.x, y: nextY } }, true);
+          st.pushToast("Aligned Travel Legend directly below Scale Bar", "info");
+        };
+
+        const entries: ContextMenuEntry[] = [];
+
+        if (ovKind === "scaleBar") {
+          const sb = w.overlays.scaleBar;
+          const legVis = Boolean(w.overlays.legend?.visible);
+          entries.push(
+            {
+              type: "item",
+              id: "wov-edit",
+              label: "Calibrate Max Distance…",
+              shortcut: "Dbl-Click",
+              onSelect: () => {
+                st.setSelection({ kind: "world_overlay", layerId: currentOwnerLayerId, id: "scaleBar" });
+                window.dispatchEvent(new CustomEvent("dcc:focus-overlay-editor", { detail: "scaleBar" }));
+              },
+            },
+            {
+              type: "submenu",
+              id: "wov-sb-style",
+              label: `Style (${sb.style === "double_bar" ? "Double Bar" : sb.style === "minimal" ? "Minimal" : "Classic"})`,
+              items: [
+                {
+                  id: "wov-sb-st-classic",
+                  label: "Classic Alternating Bar",
+                  checked: sb.style === "classic",
+                  onSelect: () => st.updateWorldOverlays({ scaleBar: { style: "classic" } }, true),
+                },
+                {
+                  id: "wov-sb-st-double",
+                  label: "Double Bar",
+                  checked: sb.style === "double_bar",
+                  onSelect: () => st.updateWorldOverlays({ scaleBar: { style: "double_bar" } }, true),
+                },
+                {
+                  id: "wov-sb-st-minimal",
+                  label: "Minimal Ticks",
+                  checked: sb.style === "minimal",
+                  onSelect: () => st.updateWorldOverlays({ scaleBar: { style: "minimal" } }, true),
+                },
+              ],
+            },
+            {
+              type: "submenu",
+              id: "wov-sb-unit",
+              label: `Distance Unit (${sb.unit})`,
+              items: [
+                {
+                  id: "wov-sb-u-mi",
+                  label: "Miles (mi)",
+                  checked: sb.unit === "miles",
+                  onSelect: () => st.updateWorldOverlays({ scaleBar: { unit: "miles" } }, true),
+                },
+                {
+                  id: "wov-sb-u-km",
+                  label: "Kilometers (km)",
+                  checked: sb.unit === "km",
+                  onSelect: () => st.updateWorldOverlays({ scaleBar: { unit: "km" } }, true),
+                },
+                {
+                  id: "wov-sb-u-lg",
+                  label: "Leagues",
+                  checked: sb.unit === "leagues",
+                  onSelect: () => st.updateWorldOverlays({ scaleBar: { unit: "leagues" } }, true),
+                },
+                { type: "separator" },
+                {
+                  id: "wov-sb-hide-unit",
+                  label: "Hide Unit Suffix (Numeric Only)",
+                  checked: Boolean(sb.hideUnit),
+                  onSelect: () =>
+                    st.updateWorldOverlays({ scaleBar: { hideUnit: !sb.hideUnit } }, true),
+                },
+              ],
+            },
+            {
+              type: "submenu",
+              id: "wov-sb-pair",
+              label: "Align & Pair",
+              items: [
+                {
+                  id: "wov-link-pair",
+                  label: "Link Scale Bar & Travel Legend",
+                  checked: st.worldOverlayLinkPair,
+                  onSelect: () => st.setWorldOverlayLinkPair(!st.worldOverlayLinkPair),
+                },
+                {
+                  id: "wov-align-above",
+                  label: "Align Directly Above Travel Legend",
+                  disabled: !legVis,
+                  onSelect: alignScaleAboveLegend,
+                },
+                { type: "separator" },
+                {
+                  id: "wov-jump-leg",
+                  label: "Edit Travel Legend",
+                  disabled: !legVis,
+                  onSelect: () =>
+                    st.setSelection({
+                      kind: "world_overlay",
+                      layerId:
+                        resolveWorldOverlayLayerId(doc, w.overlays.legend, doc.activeLevelId) ??
+                        currentOwnerLayerId,
+                      id: "legend",
+                    }),
+                },
+                {
+                  id: "wov-jump-ruler",
+                  label: "Open Travel Ruler",
+                  shortcut: "M",
+                  onSelect: () => st.setActiveTool("measure"),
+                },
+              ],
+            },
+          );
+        } else if (ovKind === "legend") {
+          const sbVis = Boolean(w.overlays.scaleBar.visible);
+          const curEntries = w.overlays.legend?.entries ?? [];
+          entries.push(
+            {
+              type: "item",
+              id: "wov-edit",
+              label: "Edit Travel Rows in Inspector",
+              shortcut: "Dbl-Click",
+              onSelect: () => {
+                st.setSelection({ kind: "world_overlay", layerId: currentOwnerLayerId, id: "legend" });
+                window.dispatchEvent(new CustomEvent("dcc:focus-overlay-editor", { detail: "legend" }));
+              },
+            },
+            {
+              type: "submenu",
+              id: "wov-leg-add",
+              label: "Quick Add Travel Row",
+              items: WORLD_TRAVEL_LEGEND_PRESETS.map((p) => ({
+                id: `wov-leg-add-${p.chip.toLowerCase()}`,
+                label: `+ ${p.entry.label}`,
+                onSelect: () => {
+                  st.updateWorldOverlays(
+                    { legend: { entries: [...curEntries, { ...p.entry }] } },
+                    true,
+                  );
+                  st.pushToast(`Added "${p.entry.label}" to Travel Legend`, "success");
+                },
+              })),
+            },
+            {
+              type: "submenu",
+              id: "wov-leg-pair",
+              label: "Align & Pair",
+              items: [
+                {
+                  id: "wov-link-pair",
+                  label: "Link Scale Bar & Travel Legend",
+                  checked: st.worldOverlayLinkPair,
+                  onSelect: () => st.setWorldOverlayLinkPair(!st.worldOverlayLinkPair),
+                },
+                {
+                  id: "wov-align-below",
+                  label: "Align Directly Below Scale Bar",
+                  disabled: !sbVis,
+                  onSelect: alignLegendBelowScale,
+                },
+                { type: "separator" },
+                {
+                  id: "wov-jump-sb",
+                  label: "Edit Scale Bar",
+                  disabled: !sbVis,
+                  onSelect: () =>
+                    st.setSelection({
+                      kind: "world_overlay",
+                      layerId:
+                        resolveWorldOverlayLayerId(doc, w.overlays.scaleBar, doc.activeLevelId) ??
+                        currentOwnerLayerId,
+                      id: "scaleBar",
+                    }),
+                },
+              ],
+            },
+          );
+        } else {
+          const cmp = w.overlays.compass;
+          entries.push(
+            {
+              type: "item",
+              id: "wov-edit",
+              label: "Edit Compass Rose in Inspector",
+              shortcut: "Dbl-Click",
+              onSelect: () => {
+                st.setSelection({ kind: "world_overlay", layerId: currentOwnerLayerId, id: "compass" });
+                window.dispatchEvent(new CustomEvent("dcc:focus-overlay-editor", { detail: "compass" }));
+              },
+            },
+            {
+              type: "submenu",
+              id: "wov-cmp-opts",
+              label: "Compass Options",
+              items: [
+                {
+                  id: "wov-cmp-cardinals",
+                  label: "Show Cardinals (N / E / S / W)",
+                  checked: Boolean(cmp.showCardinals),
+                  onSelect: () =>
+                    st.updateWorldOverlays(
+                      { compass: { showCardinals: !cmp.showCardinals } },
+                      true,
+                    ),
+                },
+                {
+                  id: "wov-cmp-rhumb",
+                  label: "Show Windrose Rhumb Lines",
+                  checked: Boolean(cmp.showRhumbLines),
+                  onSelect: () =>
+                    st.updateWorldOverlays(
+                      { compass: { showRhumbLines: !cmp.showRhumbLines } },
+                      true,
+                    ),
+                },
+                { type: "separator" },
+                {
+                  id: "wov-cmp-reset-rot",
+                  label: `Reset Rotation (${Math.round(cmp.rotationDeg)}° → 0° North)`,
+                  disabled: Math.abs(cmp.rotationDeg) < 0.1,
+                  onSelect: () =>
+                    st.updateWorldOverlays({ compass: { rotationDeg: 0 } }, true),
+                },
+              ],
+            },
+          );
+        }
+
+        entries.push(
+          {
+            type: "item",
+            id: "wov-reset-scale",
+            label: scalePct === 100 ? "Size is 100%" : `Reset Size (${scalePct}% → 100%)`,
+            disabled: scalePct === 100,
+            onSelect: () => {
+              if (ovKind === "compass") {
+                st.updateWorldOverlays({ compass: { scale: 1 } }, true);
+              } else if (ovKind === "scaleBar") {
+                st.updateWorldOverlays({ scaleBar: { scale: 1 } }, true);
+              } else {
+                st.updateWorldOverlays({ legend: { scale: 1 } }, true);
+              }
+            },
+          },
+          ...(unlockedLabelLayers.length > 0
+            ? [
+                {
+                  type: "submenu" as const,
+                  id: "wov-move-layer",
+                  label: "Move to Layer",
+                  items: [
+                    ...unlockedLabelLayers.map((lyr) => ({
+                      id: `wov-mv-${lyr.id}`,
+                      label: lyr.name,
+                      checked: currentOwnerLayerId === lyr.id,
+                      onSelect: () => st.moveWorldOverlayToLayer(ovKind, lyr.id),
+                    })),
+                    { type: "separator" as const },
+                    {
+                      id: "wov-mv-new",
+                      label: "+ Move to New Labels Layer",
+                      onSelect: () => st.moveWorldOverlayToLayer(ovKind, "__new__"),
+                    },
+                  ],
+                },
+              ]
+            : []),
+          {
+            type: "item",
+            id: "wov-open-h",
+            label: "Open Ornaments Studio",
+            shortcut: "H",
+            onSelect: () => {
+              st.setWorldThemeTab("ornaments");
+              st.setSelection(null);
+              st.setActiveTool("world_theme");
+            },
+          },
+          { type: "separator" },
+          {
+            type: "item",
+            id: "wov-hide",
+            label: `Hide ${ovLabel}`,
+            shortcut: "Del",
+            danger: true,
+            onSelect: () => {
+              st.setSelection({ kind: "world_overlay", layerId: currentOwnerLayerId, id: ovKind });
+              st.deleteSelection();
+            },
+          },
+        );
+        onOpenContextMenu(e.clientX, e.clientY, `${ovLabel} Actions`, entries);
+        return;
+      }
+
       if (hit.kind === "world_pin" && doc.world) {
         setHoverGrid(null);
         const pin = hit.item;
@@ -15384,6 +16710,24 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
                 st.pushToast(`Opened Battlemap for "${pin.label}"`, "info");
               }
             },
+          },
+          {
+            type: "item",
+            id: "wpin-rename",
+            label: "Rename Sub-Map Pin…",
+            onSelect: () => {
+              const next = window.prompt("Rename Sub-Map Pin:", pin.label);
+              if (!next?.trim()) return;
+              st.updateWorldSubMapPin(pin.id, { label: next.trim() }, true);
+              st.pushToast(`Renamed pin to "${next.trim()}"`, "success");
+            },
+          },
+          {
+            type: "item",
+            id: "wpin-dup",
+            label: "Duplicate Pin",
+            shortcut: "Ctrl+D",
+            onSelect: () => st.duplicateSelection(1.0, 1.0),
           },
           { type: "separator" },
           {
@@ -16556,6 +17900,46 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
                 }
               },
             }),
+            ...(hit.kind === "world_trail" && doc.world
+              ? [
+                  {
+                    type: "item" as const,
+                    id: "wtrail-add-legend",
+                    label: "Add Route Style to Travel Legend",
+                    onSelect: () => {
+                      const tr = hit.item;
+                      const legStyle =
+                        tr.style === "dotted" ||
+                        tr.style === "solid" ||
+                        tr.style === "sea_lane" ||
+                        tr.style === "border"
+                          ? tr.style
+                          : "dashed";
+                      const curEntries = doc.world?.overlays.legend?.entries ?? [];
+                      const entryLabel = tr.name?.trim() || "Overland Route";
+                      st.updateWorldOverlays(
+                        {
+                          legend: {
+                            visible: true,
+                            entries: [
+                              ...curEntries,
+                              {
+                                label: entryLabel,
+                                style: legStyle,
+                                colorHex: tr.colorHex || "#382B1E",
+                                dashScale: tr.dashScale ?? 1.0,
+                                barScale: 0.78,
+                              },
+                            ],
+                          },
+                        },
+                        true,
+                      );
+                      st.pushToast(`Added "${entryLabel}" to Travel Legend`, "success");
+                    },
+                  },
+                ]
+              : []),
             {
               type: "item",
               id: "dup-shape",
@@ -16630,11 +18014,44 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         : "Paste Prop Here";
     const worldGridOn = Boolean(doc.world && doc.world.overlays.grid.style !== "none");
     const worldPoliticalOn = doc.world?.politicalOverlayVisible !== false;
+    const worldLabelsOn = doc.world?.labelsVisible !== false;
+    const worldScaleBarOn = Boolean(doc.world?.overlays.scaleBar.visible);
+    const worldLegendOn = Boolean(doc.world?.overlays.legend?.visible);
+    const worldCompassOn = Boolean(doc.world?.overlays.compass.visible);
 
     const viewOverlayItems: Extract<ContextMenuEntry, { type: "submenu" }>["items"] = isWorld
       ? [
           ...(doc.world
             ? [
+                {
+                  id: "toggle-world-labels",
+                  label: "Show Map Labels",
+                  checked: worldLabelsOn,
+                  onSelect: () =>
+                    st.updateWorldMeta({ labelsVisible: !worldLabelsOn }, true),
+                },
+                {
+                  id: "toggle-world-scalebar",
+                  label: "Show Scale Bar",
+                  checked: worldScaleBarOn,
+                  onSelect: () =>
+                    st.updateWorldOverlays({ scaleBar: { visible: !worldScaleBarOn } }, true),
+                },
+                {
+                  id: "toggle-world-legend",
+                  label: "Show Travel Legend",
+                  checked: worldLegendOn,
+                  onSelect: () =>
+                    st.updateWorldOverlays({ legend: { visible: !worldLegendOn } }, true),
+                },
+                {
+                  id: "toggle-world-compass",
+                  label: "Show Compass Rose",
+                  checked: worldCompassOn,
+                  onSelect: () =>
+                    st.updateWorldOverlays({ compass: { visible: !worldCompassOn } }, true),
+                },
+                { type: "separator" as const },
                 {
                   id: "toggle-world-grid",
                   label: "Show Overland Grid",
@@ -16654,6 +18071,16 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
                   checked: worldPoliticalOn,
                   onSelect: () =>
                     st.updateWorldMeta({ politicalOverlayVisible: !worldPoliticalOn }, true),
+                },
+                { type: "separator" as const },
+                {
+                  id: "open-ornaments-studio",
+                  label: "Open Ornaments Studio (H)",
+                  onSelect: () => {
+                    st.setWorldThemeTab("ornaments");
+                    st.setSelection(null);
+                    st.setActiveTool("world_theme");
+                  },
                 },
                 { type: "separator" as const },
               ]
@@ -16702,6 +18129,121 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
         disabled: !hasPastePayload,
         onSelect: () => st.pasteAt(snapped.x, snapped.y),
       },
+      ...(isWorld && doc.world
+        ? [
+            {
+              type: "item" as const,
+              id: "quick-world-label",
+              label: "Add Map Label Here…",
+              onSelect: () => {
+                if (!doc.world) return;
+                const targetLblLayer = findPreferredLayerForKind(doc, "world_labels");
+                if (
+                  doc.layers.some(
+                    (l) => l.levelId === doc.activeLevelId && l.kind === "world_labels",
+                  ) &&
+                  !targetLblLayer
+                ) {
+                  st.pushToast(
+                    "Map Labels layer is hidden or locked — enable & unlock it in Layers first",
+                    "info",
+                  );
+                  return;
+                }
+                const newId = `wlbl-${Date.now()}`;
+                const initText = st.worldLabelText.trim() || "New Region";
+                st.addWorldLabel({
+                  id: newId,
+                  text: initText,
+                  x: gridPt.x,
+                  y: gridPt.y,
+                  category: st.worldLabelCategory,
+                  fontFamily:
+                    st.worldLabelFontFamily ||
+                    (st.worldLabelCategory === "continent" || st.worldLabelCategory === "banner"
+                      ? doc.world.theme.fontFamilyDisplay
+                      : doc.world.theme.fontFamilyBody),
+                  fontSizePx: st.worldLabelFontSize,
+                  colorHex:
+                    st.worldLabelColorHex ||
+                    (st.worldLabelCategory === "ocean"
+                      ? doc.world.theme.coastalEffectColorHex
+                      : doc.world.theme.labelColorHex),
+                  outlineColorHex: st.worldLabelOutlineColorHex || doc.world.theme.labelOutlineHex,
+                  outlineWidth: st.worldLabelBoxStyle === "none" ? st.worldLabelOutlineWidth : 0,
+                  haloBlur: st.worldLabelHaloBlur > 0 ? st.worldLabelHaloBlur : undefined,
+                  letterSpacing: st.worldLabelLetterSpacing,
+                  lineHeight: st.worldLabelLineHeight,
+                  italic: st.worldLabelItalic,
+                  bold: st.worldLabelBold,
+                  uppercase: st.worldLabelUppercase,
+                  rotationDeg: st.worldLabelRotationDeg,
+                  curveBend: st.worldLabelCurveBend,
+                  boxStyle: st.worldLabelBoxStyle,
+                  opacity: st.worldLabelOpacity,
+                  shadowColorHex: st.worldLabelShadowEnabled ? st.worldLabelShadowColorHex : undefined,
+                  dmOnly: st.worldLabelDmOnly || undefined,
+                  layerId: targetLblLayer?.id,
+                });
+                setInlineLabelEdit({ id: newId, text: initText });
+              },
+            },
+            {
+              type: "submenu" as const,
+              id: "world-place-here",
+              label: "Place / Move Ornaments Here",
+              items: [
+                {
+                  id: "place-scale-legend-here",
+                  label:
+                    worldScaleBarOn || worldLegendOn
+                      ? "Move Scale Bar & Legend Here"
+                      : "Place Scale Bar & Legend Here",
+                  onSelect: () => {
+                    const cx = Math.max(2, Math.min(doc.canvas.widthCells - 2, Math.round(gridPt.x * 20) / 20));
+                    const sbY = Math.max(1.5, Math.min(doc.canvas.heightCells - 3.5, Math.round((gridPt.y - 0.85) * 20) / 20));
+                    const legY = Math.min(doc.canvas.heightCells - 1.5, Math.round((sbY + 1.7) * 20) / 20);
+                    const targetLyr = findPreferredLayerForKind(doc, "world_labels");
+                    st.updateWorldOverlays(
+                      {
+                        scaleBar: { visible: true, x: cx, y: sbY, ...(targetLyr ? { layerId: targetLyr.id } : {}) },
+                        legend: { visible: true, x: cx, y: legY, ...(targetLyr ? { layerId: targetLyr.id } : {}) },
+                      },
+                      true,
+                    );
+                    st.setSelection({
+                      kind: "world_overlay",
+                      layerId: targetLyr?.id ?? "__world__",
+                      id: "scaleBar",
+                    });
+                    st.pushToast("Placed Scale Bar & Travel Legend", "success");
+                  },
+                },
+                {
+                  id: "place-compass-here",
+                  label: worldCompassOn ? "Move Compass Rose Here" : "Place Compass Rose Here",
+                  onSelect: () => {
+                    const cx = Math.max(1.5, Math.min(doc.canvas.widthCells - 1.5, Math.round(gridPt.x * 20) / 20));
+                    const cy = Math.max(1.5, Math.min(doc.canvas.heightCells - 1.5, Math.round(gridPt.y * 20) / 20));
+                    const targetLyr = findPreferredLayerForKind(doc, "world_labels");
+                    st.updateWorldOverlays(
+                      {
+                        compass: { visible: true, x: cx, y: cy, ...(targetLyr ? { layerId: targetLyr.id } : {}) },
+                      },
+                      true,
+                    );
+                    st.setSelection({
+                      kind: "world_overlay",
+                      layerId: targetLyr?.id ?? "__world__",
+                      id: "compass",
+                    });
+                    st.pushToast("Placed Compass Rose", "success");
+                  },
+                },
+              ],
+            },
+          ]
+        : []),
       ...(!isWorld
         ? [
             {
@@ -17342,6 +18884,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
               world_river: "Rivers",
               world_trail: "Trails",
               world_region: "Regions",
+              world_overlay: "Ornaments",
             };
             const label = labels[activeFlt] ?? activeFlt;
             return (
@@ -17756,6 +19299,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
                       dragRef.current.mode === "multi_move" ||
                       dragRef.current.mode === "multi_rotate" ||
                       dragRef.current.mode === "obj_rotate" ||
+                      dragRef.current.mode === "wall_rotate" ||
                       dragRef.current.mode === "light_aim" ||
                       dragRef.current.mode === "light_cone"
                     ? "grabbing"
@@ -17785,6 +19329,9 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({ onOpenContextMe
           if (hoveredDmNote) setHoveredDmNote(null);
           if (hoveredWorldLabel) setHoveredWorldLabel(null);
           if (hoveredLabelHandle) setHoveredLabelHandle(null);
+          hoveredWallRotateRef.current = false;
+          hoveredWorldOverlayRef.current = null;
+          hoveredWorldOverlayScaleRef.current = false;
           hoverGridRef.current = null;
           pendingHoverGridRef.current = undefined;
           if (hoverGrid) setHoverGrid(null);

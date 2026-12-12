@@ -1,5 +1,6 @@
 import React from "react";
 import { ExternalLink, Keyboard } from "lucide-react";
+import { APP_VERSION, formatReleaseTag } from "@/engine/appVersion";
 import { useDocumentStore } from "@/store/documentStore";
 import { ModalDialog } from "@/ui/common/ModalDialog";
 
@@ -180,7 +181,7 @@ export const ShortcutsModal: React.FC = () => {
             DICE CHAOS TABLETOP SUITE
           </span>
           <span style={{ fontSize: 10.5, fontFamily: "var(--font-mono)", color: "var(--text-muted)" }}>
-            Dice Chaos Compass v1.0.0-beta.2 (Public Beta) · GPL-3.0
+            Dice Chaos Compass {formatReleaseTag(APP_VERSION)} (Public Beta) · GPL-3.0
           </span>
         </div>
         <div

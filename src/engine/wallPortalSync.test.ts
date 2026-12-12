@@ -5,7 +5,10 @@ import {
   extractLightOccluders,
 } from "@/engine/geometry";
 import {
+  computeWallRotateGizmo,
   findAttachedWallPortals,
+  getWallBoundsAndPivot,
+  rotateWallPointsAroundPivot,
   syncPortalsForWallEdit,
 } from "@/engine/wallEngine";
 import { useDocumentStore } from "@/store/documentStore";
@@ -283,5 +286,125 @@ describe("Wall-to-Portal Sync Engine & Curved Wall Cutouts", () => {
       useDocumentStore.getState().getActiveDoc().layers.find((l) => l.id === wallLayerId)?.portals ??
       [];
     expect(portalsAfterUndoDel.find((p) => p.wallId === dupSel.id)).toBeDefined();
+  });
+
+  it("rotates walls via pure helpers & rotateWall while syncing attached doors, curved arches, linked room floor fills, and Undo", () => {
+    // 1. Sampled bounds include bowed upward arch so rotate gizmo never collides with arch apex
+    const bowedWall = makeWall({
+      id: "w-bowed",
+      segmentCurves: [-3.0, null, null, null], // top edge bows upward (negative left-normal -> -Y)
+    });
+    const bounds = getWallBoundsAndPivot(bowedWall)!;
+    expect(bounds).not.toBeNull();
+    expect(bounds.minY).toBeLessThan(-2.5);
+
+    // 2. Gizmo stays above wall normally, flips cleanly below when clipped near top edge (y < 20)
+    const normalGz = computeWallRotateGizmo(
+      { minX: 10, minY: 10, maxX: 20, maxY: 18, width: 10, height: 8, cx: 15, cy: 14 },
+      { x: 0, y: 0, cellPx: 32 },
+      0,
+    );
+    expect(normalGz.flipBottom).toBe(false);
+    expect(normalGz.knobScr.y).toBeLessThan(normalGz.stalkStartScr.y);
+
+    const topClipGz = computeWallRotateGizmo(
+      { minX: 10, minY: 0, maxX: 20, maxY: 8, width: 10, height: 8, cx: 15, cy: 4 },
+      { x: 0, y: 0, cellPx: 32 },
+      0,
+    );
+    expect(topClipGz.flipBottom).toBe(true);
+    expect(topClipGz.knobScr.y).toBeGreaterThan(topClipGz.stalkStartScr.y);
+
+    // 3. Rotating a closed room 90° CW & 180° keeps attached door flush on rotated wall edge with exact rotationRad
+    const room = makeWall({ id: "w-rot-sync" });
+    const roomBounds = getWallBoundsAndPivot(room)!;
+    const pivot = { x: roomBounds.cx, y: roomBounds.cy }; // (5, 4)
+    const doorTop = makePortal({ id: "p-rot-top", wallId: "w-rot-sync", x: 5, y: 0, rotationRad: 0 });
+    const rot90Wall: WallSegment = {
+      ...room,
+      points: rotateWallPointsAroundPivot(room.points, pivot, Math.PI / 2),
+    };
+    const synced90 = syncPortalsForWallEdit(room, rot90Wall, [doorTop]);
+    expect(synced90.changed).toBe(true);
+    const d90 = synced90.portals[0];
+    // Top midpoint (5, 0) rotated 90° CW around (5, 4) -> right midpoint (9, 4) with rotationRad = +PI/2!
+    expect(d90.x).toBeCloseTo(9, 3);
+    expect(d90.y).toBeCloseTo(4, 3);
+    expect(d90.rotationRad).toBeCloseTo(Math.PI / 2, 3);
+
+    const rot180Wall: WallSegment = {
+      ...room,
+      points: rotateWallPointsAroundPivot(room.points, pivot, Math.PI),
+    };
+    const synced180 = syncPortalsForWallEdit(room, rot180Wall, [doorTop]);
+    const d180 = synced180.portals[0];
+    // Top midpoint (5, 0) rotated 180° around (5, 4) -> bottom midpoint (5, 8)
+    expect(d180.x).toBeCloseTo(5, 3);
+    expect(d180.y).toBeCloseTo(8, 3);
+    expect(Math.abs(Math.abs(d180.rotationRad) - Math.PI)).toBeLessThan(0.01);
+
+    // 4. Full documentStore.rotateWall rotates wall + attached door + linked room floor fill, and Ctrl+Z restores all 3!
+    const st = useDocumentStore.getState();
+    const wId = `w-rot-room-${Date.now()}`;
+    const pId = `p-rot-door-${Date.now()}`;
+    st.addWall({
+      id: wId,
+      assetId: "walls/grunderzeit_brick_wall.png",
+      points: [
+        { x: 10, y: 10 },
+        { x: 18, y: 10 },
+        { x: 18, y: 14 },
+        { x: 10, y: 14 },
+      ],
+      closed: true,
+      curved: false,
+      thicknessCells: 0.24,
+      blocksLight: true,
+    });
+    const wallLayerId = useDocumentStore.getState().selection!.layerId;
+    useDocumentStore.getState().addPortal({
+      id: pId,
+      assetId: "portals/jugendstil_brass_door.png",
+      kind: "door",
+      wallId: wId,
+      x: 14,
+      y: 10,
+      rotationRad: 0,
+      widthCells: 1.5,
+      closed: true,
+      locked: false,
+      blocksLightWhenClosed: true,
+    });
+    useDocumentStore.getState().fillWallInterior(wallLayerId, wId);
+
+    const getDoor = () =>
+      useDocumentStore
+        .getState()
+        .getActiveDoc()
+        .layers.find((l) => l.id === wallLayerId)
+        ?.portals?.find((p) => p.id === pId)!;
+    const getLinkedFloor = () =>
+      useDocumentStore
+        .getState()
+        .getActiveDoc()
+        .layers.flatMap((l) => (l.kind === "terrain" ? (l.terrainStrokes ?? []) : []))
+        .find((s) => s.sourceWallId === wId && !s.erase);
+
+    expect(getLinkedFloor()).toBeDefined();
+
+    // Rotate 90° CW around room center (14, 12): (10,10)->(16,8), door (14,10)->(16,12)
+    useDocumentStore.getState().rotateWall(wallLayerId, wId, Math.PI / 2, true);
+    expect(getDoor().x).toBeCloseTo(16, 3);
+    expect(getDoor().y).toBeCloseTo(12, 3);
+    expect(getDoor().rotationRad).toBeCloseTo(Math.PI / 2, 3);
+    const floorAfterRot = getLinkedFloor()!;
+    const minFloorY = Math.min(...floorAfterRot.points.map((p) => p.y));
+    expect(minFloorY).toBeCloseTo(8, 2);
+
+    // Undo restores wall, door, AND room floor fill in one atomic step!
+    useDocumentStore.getState().undo();
+    expect(getDoor().x).toBeCloseTo(14, 3);
+    expect(getDoor().y).toBeCloseTo(10, 3);
+    expect(Math.min(...getLinkedFloor()!.points.map((p) => p.y))).toBeCloseTo(10, 2);
   });
 });

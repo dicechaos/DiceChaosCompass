@@ -18,21 +18,32 @@ import {
 import { computeTvCalibration } from "@/engine/geometry";
 import { resolveEffectiveTargetProfile } from "@/engine/mapPresets";
 import {
+  computeDcvttSummaryStats,
+  DEFAULT_DCVTT_OPTIONS,
+  type DcvttExportOptions,
+} from "@/engine/dcvttExport";
+import {
+  applyExportGridOverridesToDoc,
   buildExportFolderTreePreview,
   computeExportDimensions,
   createLevelSnapshotDoc,
   isTransparentFloorLevel,
   resolveBatchJobs,
   resolveGhostLevelForExportJob,
+  resolveInitialExportBattlemapGrid,
+  resolveInitialExportGridEnabled,
+  resolveInitialExportWorldGrid,
   runBatchExport,
   sanitizePathSegment,
   sortLevelsBottomUp,
+  type ExportBattlemapGridOptions,
   type ExportFloorScope,
   type ExportFolderStructure,
   type ExportJobConfig,
   type ExportOutputMode,
   type ExportPresetId,
   type ExportProgress,
+  type ExportWorldGridOptions,
 } from "@/engine/exportEngine";
 import {
   DEFAULT_GHOST_OPTIONS,
@@ -57,6 +68,34 @@ const TV_PRESETS = [
   { label: '55" 4K UHD (3840×2160)', diag: 55, w: 3840, h: 2160 },
   { label: '65" 4K UHD (3840×2160)', diag: 65, w: 3840, h: 2160 },
   { label: '55" 8K UHD (7680×4320)', diag: 55, w: 7680, h: 4320 },
+];
+
+const BATTLEMAP_GRID_STYLE_OPTIONS: Array<{
+  id: ExportBattlemapGridOptions["type"];
+  label: string;
+  shortLabel: string;
+}> = [
+  { id: "square", label: 'Square (1")', shortLabel: "Square" },
+  { id: "hex_flat", label: "Hex Flat", shortLabel: "Hex Flat" },
+  { id: "hex_pointy", label: "Hex Pointy", shortLabel: "Hex Pointy" },
+];
+
+const BATTLEMAP_GRID_SWATCHES: Array<{ hex: string; name: string }> = [
+  { hex: "#FFFFFF", name: "Crisp White" },
+  { hex: "#F4E8CE", name: "Warm Vellum" },
+  { hex: "#1E293B", name: "Slate Ink" },
+  { hex: "#000000", name: "Print Black" },
+];
+
+const WORLD_GRID_STYLE_OPTIONS: Array<{
+  id: ExportWorldGridOptions["style"];
+  label: string;
+  shortLabel: string;
+}> = [
+  { id: "hex_flat", label: "Hex Flat", shortLabel: "Hex Flat" },
+  { id: "hex_pointy", label: "Hex Pointy", shortLabel: "Hex Pointy" },
+  { id: "square", label: "Square", shortLabel: "Square" },
+  { id: "lat_lon", label: "Lat / Lon", shortLabel: "Lat/Lon" },
 ];
 
 const EXPORT_ORG_STORAGE_KEY = "dice-chaos-compass-export-org-v1";
@@ -126,11 +165,15 @@ export const ExportStudioModal: React.FC = () => {
       sharpenUpscale: true,
       imageFormat: "png",
       pdfPaper: "letter",
-      includeGrid: true,
+      includeGrid: resolveInitialExportGridEnabled(doc, "tv"),
+      battlemapGrid: resolveInitialExportBattlemapGrid(doc),
+      worldGrid: resolveInitialExportWorldGrid(doc),
       variantPlayer: true,
       variantDm: true,
       variantDayNight: true,
       variantUvtt: true,
+      variantDcvtt: false,
+      dcvttOptions: { ...DEFAULT_DCVTT_OPTIONS },
       variantRoofs: false,
       variantGhost: false,
       ghostOptions: { ...DEFAULT_GHOST_OPTIONS, showBadge: false },
@@ -176,6 +219,8 @@ export const ExportStudioModal: React.FC = () => {
     if (!open) return;
     setPreviewLevelId(doc.activeLevelId);
     const liveState = useDocumentStore.getState();
+    const latestDoc =
+      liveState.documents.find((d) => d.id === liveState.activeDocId) ?? doc;
     const canGhost = doc.levels.length > 1;
     const inheritedGhostOn = canGhost && liveState.showOnionSkin;
     const validIds = new Set(doc.levels.map((l) => l.id));
@@ -206,6 +251,9 @@ export const ExportStudioModal: React.FC = () => {
         : target.paperSize === "tabloid"
           ? "tabloid"
           : "letter";
+    const seededGridOn = resolveInitialExportGridEnabled(latestDoc, matchedPreset);
+    const seededBattlemapGrid = resolveInitialExportBattlemapGrid(latestDoc);
+    const seededWorldGrid = resolveInitialExportWorldGrid(latestDoc);
     setConfig((prev) => {
       const kept = (prev.selectedLevelIds ?? []).filter((id) => validIds.has(id));
       return {
@@ -216,6 +264,9 @@ export const ExportStudioModal: React.FC = () => {
         tvResWidth: target.tvResWidth ?? preferences.defaultTvWidth,
         tvResHeight: target.tvResHeight ?? preferences.defaultTvHeight,
         pdfPaper: matchedPaper,
+        includeGrid: seededGridOn,
+        battlemapGrid: seededBattlemapGrid,
+        worldGrid: seededWorldGrid,
         variantGhost: inheritedGhostOn,
         ghostOptions: seededGhostOpts,
         selectedLevelIds: kept.length > 0 ? kept : doc.levels.map((l) => l.id),
@@ -266,6 +317,148 @@ export const ExportStudioModal: React.FC = () => {
     }));
   };
 
+  const mapSeededBattlemapGrid = useMemo(
+    () => resolveInitialExportBattlemapGrid(doc),
+    [doc.canvas.grid],
+  );
+  const mapSeededWorldGrid = useMemo(
+    () => resolveInitialExportWorldGrid(doc),
+    [doc.world?.overlays.grid, doc.world?.theme.coastlineInkHex],
+  );
+  const exportBattlemapGrid: ExportBattlemapGridOptions =
+    config.battlemapGrid ?? mapSeededBattlemapGrid;
+  const exportWorldGrid: ExportWorldGridOptions =
+    config.worldGrid ?? mapSeededWorldGrid;
+
+  const updateExportBattlemapGrid = (patch: Partial<ExportBattlemapGridOptions>) => {
+    setConfig((c) => ({
+      ...c,
+      battlemapGrid: {
+        ...(c.battlemapGrid ?? mapSeededBattlemapGrid),
+        ...patch,
+      },
+    }));
+  };
+
+  const updateExportWorldGrid = (patch: Partial<ExportWorldGridOptions>) => {
+    setConfig((c) => ({
+      ...c,
+      worldGrid: {
+        ...(c.worldGrid ?? mapSeededWorldGrid),
+        ...patch,
+      },
+    }));
+  };
+
+  const hasGridParamEdits = isWorld
+    ? exportWorldGrid.style !== mapSeededWorldGrid.style ||
+      Math.abs(exportWorldGrid.cellSizeCells - mapSeededWorldGrid.cellSizeCells) > 0.01 ||
+      Math.abs(exportWorldGrid.opacity - mapSeededWorldGrid.opacity) > 0.005 ||
+      exportWorldGrid.colorHex.toUpperCase() !== mapSeededWorldGrid.colorHex.toUpperCase() ||
+      exportWorldGrid.showCoords !== mapSeededWorldGrid.showCoords
+    : exportBattlemapGrid.type !== mapSeededBattlemapGrid.type ||
+      Math.abs(exportBattlemapGrid.opacity - mapSeededBattlemapGrid.opacity) > 0.005 ||
+      exportBattlemapGrid.colorHex.toUpperCase() !== mapSeededBattlemapGrid.colorHex.toUpperCase();
+
+  const mapCurrentlyHasGridOff = isWorld
+    ? !doc.world || doc.world.overlays.grid.style === "none"
+    : !doc.canvas.grid.visible || doc.canvas.grid.type === "none";
+
+  const canSaveGridToMap = hasGridParamEdits || mapCurrentlyHasGridOff;
+
+  const handleResetExportGrid = () => {
+    if (isWorld) {
+      setConfig((c) => ({ ...c, worldGrid: resolveInitialExportWorldGrid(doc) }));
+    } else {
+      setConfig((c) => ({ ...c, battlemapGrid: resolveInitialExportBattlemapGrid(doc) }));
+    }
+  };
+
+  const handleSaveExportGridToMap = () => {
+    if (isWorld) {
+      useDocumentStore.getState().updateWorldOverlays(
+        {
+          grid: {
+            style: exportWorldGrid.style,
+            cellSizeCells: exportWorldGrid.cellSizeCells,
+            opacity: exportWorldGrid.opacity,
+            colorHex: exportWorldGrid.colorHex,
+            showCoords: exportWorldGrid.showCoords,
+          },
+        },
+        true,
+      );
+      useDocumentStore
+        .getState()
+        .pushToast("Saved overland grid settings to map", "success");
+    } else {
+      useDocumentStore.getState().setGridSettings({
+        type: exportBattlemapGrid.type,
+        colorHex: exportBattlemapGrid.colorHex,
+        opacity: exportBattlemapGrid.opacity,
+        visible: true,
+      });
+      useDocumentStore
+        .getState()
+        .pushToast("Saved tactical grid settings to map", "success");
+    }
+  };
+
+  const activeGridSummaryBadge = useMemo(() => {
+    if (isWorld) {
+      const styleMeta =
+        WORLD_GRID_STYLE_OPTIONS.find((opt) => opt.id === exportWorldGrid.style) ??
+        WORLD_GRID_STYLE_OPTIONS[0];
+      const pct = Math.round(exportWorldGrid.opacity * 100);
+      if (exportWorldGrid.style === "lat_lon") {
+        return `${styleMeta.shortLabel} · ${pct}%`;
+      }
+      return `${styleMeta.shortLabel} · ${exportWorldGrid.cellSizeCells}c · ${pct}%`;
+    }
+    const styleMeta =
+      BATTLEMAP_GRID_STYLE_OPTIONS.find((opt) => opt.id === exportBattlemapGrid.type) ??
+      BATTLEMAP_GRID_STYLE_OPTIONS[0];
+    return `${styleMeta.shortLabel} · ${Math.round(exportBattlemapGrid.opacity * 100)}%`;
+  }, [isWorld, exportBattlemapGrid, exportWorldGrid]);
+
+  const worldGridSwatches = useMemo(() => {
+    const themeInk = (doc.world?.theme.coastlineInkHex || "#3B2818").toUpperCase();
+    const candidates = [
+      { hex: themeInk, name: "Theme Ink" },
+      { hex: "#FFFFFF", name: "Crisp White" },
+      { hex: "#432A0A", name: "Sepia Ink" },
+      { hex: "#1C1917", name: "Charcoal Black" },
+    ];
+    const seen = new Set<string>();
+    return candidates.filter((sw) => {
+      const k = sw.hex.toUpperCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }, [doc.world?.theme.coastlineInkHex]);
+
+  const dcvttOpts: DcvttExportOptions = config.dcvttOptions ?? DEFAULT_DCVTT_OPTIONS;
+  const updateDcvttOptions = (patch: Partial<DcvttExportOptions>) => {
+    setConfig((c) => ({
+      ...c,
+      dcvttOptions: {
+        ...DEFAULT_DCVTT_OPTIONS,
+        ...(c.dcvttOptions ?? {}),
+        ...patch,
+      },
+    }));
+  };
+  const dcvttSummary = useMemo(
+    () =>
+      computeDcvttSummaryStats(doc, {
+        dcvttOptions: dcvttOpts,
+        floorScope: config.floorScope,
+        selectedLevelIds: config.selectedLevelIds,
+      }),
+    [doc, dcvttOpts, config.floorScope, config.selectedLevelIds],
+  );
+
   const playerPreviewRef = useRef<HTMLCanvasElement>(null);
   const dmPreviewRef = useRef<HTMLCanvasElement>(null);
 
@@ -292,7 +485,9 @@ export const ExportStudioModal: React.FC = () => {
   const outH = dims.height;
   const tileCols = Math.max(1, Math.ceil(outW / config.tileSizePx));
   const tileRows = Math.max(1, Math.ceil(outH / config.tileSizePx));
-  const variantCount = resolveBatchJobs(doc, config).length;
+  const resolvedJobs = useMemo(() => resolveBatchJobs(doc, config), [doc, config]);
+  const variantCount = resolvedJobs.length;
+  const isSingleDcvtt = variantCount === 1 && Boolean(resolvedJobs[0]?.asDcvtt);
   const selectedFloorCount =
     floorScope === "active"
       ? 1
@@ -306,15 +501,22 @@ export const ExportStudioModal: React.FC = () => {
     [doc, config],
   );
 
-  // Render live Player vs DM/VTT split comparison previews whenever modal, floor mode, ghost settings, or preview floor changes
+  // Render live Player vs DM/VTT split comparison previews whenever modal, floor mode, grid overrides, ghost settings, or preview floor changes
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    const renderDoc =
+    const baseRenderDoc =
       (floorScope === "all_stacked" || (isWorld && floorScope === "all_separate")) &&
       activePreviewLevel
         ? createLevelSnapshotDoc(doc, activePreviewLevel.id)
         : doc;
+    const previewGridOn = previewIsTransparent ? false : config.includeGrid;
+    const renderDoc = applyExportGridOverridesToDoc(
+      baseRenderDoc,
+      previewGridOn,
+      config.battlemapGrid,
+      config.worldGrid,
+    );
     const isolatedId =
       !isWorld && floorScope === "all_separate" && activePreviewLevel
         ? activePreviewLevel.id
@@ -346,7 +548,7 @@ export const ExportStudioModal: React.FC = () => {
           dmPinDisplayStyle,
           showVttOverlay: vtt,
           showScatterOutlines: false,
-          showGrid: previewIsTransparent ? false : config.includeGrid,
+          showGrid: previewGridOn,
           showOnionSkin: effectivePreviewGhost,
           ghostOptions: previewGhostOptionsForRender,
           isolatedLevelId: isolatedId,
@@ -362,6 +564,8 @@ export const ExportStudioModal: React.FC = () => {
     isWorld,
     assetLookup,
     config.includeGrid,
+    config.battlemapGrid,
+    config.worldGrid,
     dmPinDisplayStyle,
     floorScope,
     activePreviewLevel,
@@ -414,7 +618,9 @@ export const ExportStudioModal: React.FC = () => {
       const finalMode = effectiveConfig.outputMode ?? "flat";
       const summaryMsg =
         finalMode === "zip"
-          ? `Packed ${files.length} organized file(s) into ${safeMapRootName}.zip`
+          ? files.length === 1 && files[0].toLowerCase().endsWith(".dcvtt")
+            ? `Packed compact multi-floor bundle → ${files[0]}`
+            : `Packed ${files.length} organized file(s) into ${safeMapRootName}.zip`
           : finalMode === "folder" && targetDirectory
             ? `Saved ${files.length} organized file(s) inside "${targetDirectory.name}"`
             : `Exported ${files.length} file(s): ${files[0]}`;
@@ -506,11 +712,13 @@ export const ExportStudioModal: React.FC = () => {
                   ? "Exporting…"
                   : outputMode === "folder"
                     ? `Save ${variantCount} File${variantCount === 1 ? "" : "s"} to Folder…`
-                    : outputMode === "zip"
-                      ? `Export .ZIP (${variantCount} File${variantCount === 1 ? "" : "s"})`
-                      : floorScope === "active"
-                        ? `Export ${variantCount} Variant${variantCount === 1 ? "" : "s"}`
-                        : `Export ${variantCount} File${variantCount === 1 ? "" : "s"} (${selectedFloorCount} ${isWorld ? "Realm" : "Floor"}${selectedFloorCount === 1 ? "" : "s"})`}
+                    : isSingleDcvtt
+                      ? `Export .DCVTT (${dcvttSummary.levelCount} ${isWorld ? "Realm" : "Floor"}${dcvttSummary.levelCount === 1 ? "" : "s"})`
+                      : outputMode === "zip"
+                        ? `Export .ZIP (${variantCount} File${variantCount === 1 ? "" : "s"})`
+                        : floorScope === "active"
+                          ? `Export ${variantCount} Variant${variantCount === 1 ? "" : "s"}`
+                          : `Export ${variantCount} File${variantCount === 1 ? "" : "s"} (${selectedFloorCount} ${isWorld ? "Realm" : "Floor"}${selectedFloorCount === 1 ? "" : "s"})`}
               </span>
             </button>
           </div>
@@ -975,31 +1183,252 @@ export const ExportStudioModal: React.FC = () => {
               ] as const
             ).map(([key, label, violet]) => {
               const disabledRoofs = key === "variantRoofs" && floorScope !== "active";
+              const showMultiFloorUvttTip =
+                key === "variantUvtt" &&
+                (config.variantUvtt || config.preset === "uvtt") &&
+                floorScope !== "active" &&
+                doc.levels.length > 1 &&
+                !config.variantDcvtt;
               return (
-                <div
-                  key={key}
-                  className="dc-field-row"
-                  style={{ opacity: disabledRoofs ? 0.45 : 1 }}
-                  title={
-                    disabledRoofs
-                      ? "Roofs are already included as their own floor when exporting All Floors."
-                      : undefined
-                  }
-                >
-                  <span className="dc-field-label" style={{ color: "var(--text-primary)" }}>
-                    {label}
-                  </span>
-                  <button
-                    type="button"
-                    role="switch"
-                    disabled={disabledRoofs}
-                    aria-checked={disabledRoofs ? false : config[key]}
-                    className={`dc-switch ${violet ? "violet" : ""}`}
-                    onClick={() => setConfig((c) => ({ ...c, [key]: !c[key] }))}
-                  />
-                </div>
+                <React.Fragment key={key}>
+                  <div
+                    className="dc-field-row"
+                    style={{ opacity: disabledRoofs ? 0.45 : 1 }}
+                    title={
+                      disabledRoofs
+                        ? "Roofs are already included as their own floor when exporting All Floors."
+                        : undefined
+                    }
+                  >
+                    <span className="dc-field-label" style={{ color: "var(--text-primary)" }}>
+                      {label}
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      disabled={disabledRoofs}
+                      aria-checked={disabledRoofs ? false : config[key]}
+                      className={`dc-switch ${violet ? "violet" : ""}`}
+                      onClick={() => setConfig((c) => ({ ...c, [key]: !c[key] }))}
+                    />
+                  </div>
+                  {showMultiFloorUvttTip && (
+                    <div
+                      style={{
+                        fontSize: 9.5,
+                        color: "var(--text-muted)",
+                        lineHeight: 1.35,
+                        marginTop: -4,
+                        marginBottom: 6,
+                      }}
+                    >
+                      Tip: For multi-floor DiceChaosDisplay or compact 1-file VTT packs, use{" "}
+                      <strong style={{ color: "#34d399" }}>.dcvtt</strong> below.
+                    </div>
+                  )}
+                </React.Fragment>
               );
             })}
+
+            {/* DiceChaos Multi-Floor Bundle (.dcvtt) */}
+            {(() => {
+              const dcvttOn = Boolean(config.variantDcvtt);
+              const dcvttPanelId = `${idPrefix}-dcvtt-options-panel`;
+              const unitNoun = isWorld
+                ? dcvttSummary.levelCount === 1
+                  ? "realm"
+                  : "realms"
+                : dcvttSummary.levelCount === 1
+                  ? "floor"
+                  : "floors";
+              const badgeText = `1 file · ${dcvttSummary.levelCount} ${unitNoun} · ${dcvttOpts.imageFormat.toUpperCase()}`;
+
+              return (
+                <>
+                  <div className="dc-field-row">
+                    <span
+                      className="dc-field-label"
+                      style={{
+                        color: "var(--text-primary)",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span>DiceChaos Multi-Floor (.dcvtt)</span>
+                      {dcvttOn && (
+                        <span
+                          style={{
+                            fontFamily: "var(--font-mono)",
+                            fontSize: 9.5,
+                            fontWeight: 700,
+                            padding: "1px 6px",
+                            borderRadius: 99,
+                            background: "rgba(16, 185, 129, 0.14)",
+                            border: "1px solid rgba(16, 185, 129, 0.44)",
+                            color: "#34d399",
+                            lineHeight: 1.4,
+                          }}
+                        >
+                          {badgeText}
+                        </span>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={dcvttOn}
+                      aria-expanded={dcvttOn}
+                      aria-controls={dcvttPanelId}
+                      className="dc-switch"
+                      onClick={() =>
+                        setConfig((c) => ({
+                          ...c,
+                          variantDcvtt: !c.variantDcvtt,
+                        }))
+                      }
+                    />
+                  </div>
+
+                  {dcvttOn && (
+                    <fieldset
+                      id={dcvttPanelId}
+                      className="dc-export-fieldset dc-export-dcvtt-panel"
+                    >
+                      <legend className="dc-visually-hidden">
+                        DiceChaos Multi-Floor Bundle (.dcvtt) Settings
+                      </legend>
+
+                      <div className="dc-export-ghost-row">
+                        <span className="dc-export-ghost-row-label">Plate Encoding</span>
+                        <div className="dc-export-ghost-chips">
+                          {(
+                            [
+                              ["webp", "WebP (Compact)"],
+                              ["png", "Lossless PNG"],
+                            ] as const
+                          ).map(([fmt, lbl]) => (
+                            <button
+                              key={fmt}
+                              type="button"
+                              aria-pressed={dcvttOpts.imageFormat === fmt}
+                              className="dc-export-dcvtt-chip"
+                              onClick={() => updateDcvttOptions({ imageFormat: fmt })}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {!isWorld && doc.levels.length > 1 && (
+                        <div className="dc-export-ghost-row">
+                          <span className="dc-export-ghost-row-label">Floor Composition</span>
+                          <div className="dc-export-ghost-chips">
+                            {(
+                              [
+                                ["separate", "Transparent Upper"],
+                                ["stacked", "Pre-Stacked"],
+                              ] as const
+                            ).map(([mode, lbl]) => (
+                              <button
+                                key={mode}
+                                type="button"
+                                aria-pressed={dcvttOpts.plateMode === mode}
+                                className="dc-export-dcvtt-chip"
+                                onClick={() => updateDcvttOptions({ plateMode: mode })}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="dc-export-ghost-row">
+                        <span className="dc-export-ghost-row-label">Bundle Contents</span>
+                        <div className="dc-export-ghost-chips">
+                          {!isWorld && (
+                            <button
+                              type="button"
+                              aria-pressed={dcvttOpts.includeVtt}
+                              className="dc-export-dcvtt-chip"
+                              onClick={() =>
+                                updateDcvttOptions({ includeVtt: !dcvttOpts.includeVtt })
+                              }
+                            >
+                              VTT Walls &amp; Lights
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            aria-pressed={dcvttOpts.includeDmNotes}
+                            className="dc-export-dcvtt-chip"
+                            onClick={() =>
+                              updateDcvttOptions({ includeDmNotes: !dcvttOpts.includeDmNotes })
+                            }
+                          >
+                            DM Notes
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={dcvttOpts.includeDaylight}
+                            className="dc-export-dcvtt-chip"
+                            onClick={() =>
+                              updateDcvttOptions({ includeDaylight: !dcvttOpts.includeDaylight })
+                            }
+                          >
+                            Daylight Plates
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={dcvttOpts.includeDmReferencePlates}
+                            className="dc-export-dcvtt-chip"
+                            onClick={() =>
+                              updateDcvttOptions({
+                                includeDmReferencePlates: !dcvttOpts.includeDmReferencePlates,
+                              })
+                            }
+                          >
+                            DM Ref Plates
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={dcvttOpts.includeSourceDcmap}
+                            className="dc-export-dcvtt-chip"
+                            onClick={() =>
+                              updateDcvttOptions({
+                                includeSourceDcmap: !dcvttOpts.includeSourceDcmap,
+                              })
+                            }
+                          >
+                            Embed .dcmap
+                          </button>
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          fontFamily: "var(--font-mono)",
+                          fontSize: 9.5,
+                          color: "var(--text-muted)",
+                          lineHeight: 1.4,
+                        }}
+                      >
+                        {`${dcvttSummary.levelCount} ${unitNoun} · ${dcvttSummary.plateCount} plate${dcvttSummary.plateCount === 1 ? "" : "s"}`}
+                        {!isWorld && dcvttOpts.includeVtt
+                          ? ` · ${dcvttSummary.wallCount} walls · ${dcvttSummary.portalCount} doors · ${dcvttSummary.lightCount} lights`
+                          : ""}
+                        {dcvttOpts.includeDmNotes
+                          ? ` · ${dcvttSummary.dmNoteCount} DM note${dcvttSummary.dmNoteCount === 1 ? "" : "s"}`
+                          : ""}
+                      </div>
+                    </fieldset>
+                  )}
+                </>
+              );
+            })()}
 
             {/* With Ghost Layer Overlay — Extra Batch Variant */}
             {(() => {
@@ -1275,18 +1704,309 @@ export const ExportStudioModal: React.FC = () => {
               );
             })()}
 
-            <div className="dc-field-row">
-              <span className="dc-field-label" style={{ color: "var(--text-primary)" }}>
-                Bake 1-Inch Tactical Grid
-              </span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={config.includeGrid}
-                className="dc-switch"
-                onClick={() => setConfig((c) => ({ ...c, includeGrid: !c.includeGrid }))}
-              />
-            </div>
+            {(() => {
+              const gridPanelId = `${idPrefix}-grid-panel`;
+              const gridOpacityId = `${idPrefix}-grid-opacity`;
+              const gridSizeId = `${idPrefix}-grid-size`;
+              const gridColorId = `${idPrefix}-grid-color`;
+              const showVttGridTip =
+                !isWorld && (config.preset === "uvtt" || config.variantUvtt);
+
+              return (
+                <>
+                  <div className="dc-field-row">
+                    <span
+                      className="dc-field-label"
+                      style={{
+                        color: "var(--text-primary)",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span>{isWorld ? "Bake Overland Grid" : "Bake 1-Inch Tactical Grid"}</span>
+                      {config.includeGrid && (
+                        <span
+                          style={{
+                            fontFamily: "var(--font-mono)",
+                            fontSize: 9.5,
+                            fontWeight: 700,
+                            padding: "1px 6px",
+                            borderRadius: 99,
+                            background: "rgba(245, 197, 81, 0.14)",
+                            border: "1px solid rgba(245, 197, 81, 0.42)",
+                            color: "var(--accent-gold)",
+                            lineHeight: 1.4,
+                          }}
+                        >
+                          {activeGridSummaryBadge}
+                        </span>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={config.includeGrid}
+                      aria-expanded={config.includeGrid}
+                      aria-controls={gridPanelId}
+                      className="dc-switch"
+                      onClick={() =>
+                        setConfig((c) => ({
+                          ...c,
+                          includeGrid: !c.includeGrid,
+                        }))
+                      }
+                    />
+                  </div>
+
+                  {config.includeGrid && (
+                    <fieldset
+                      id={gridPanelId}
+                      className="dc-export-fieldset dc-export-grid-panel"
+                    >
+                      <legend className="dc-visually-hidden">
+                        {isWorld
+                          ? "Overland Grid Export Settings"
+                          : "Tactical Grid Export Settings"}
+                      </legend>
+
+                      {/* Grid Style Chips */}
+                      <div className="dc-export-ghost-row">
+                        <span className="dc-export-ghost-row-label">Grid Style</span>
+                        <div className="dc-export-ghost-chips">
+                          {isWorld
+                            ? WORLD_GRID_STYLE_OPTIONS.map((opt) => (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  aria-pressed={exportWorldGrid.style === opt.id}
+                                  className="dc-export-grid-chip"
+                                  onClick={() => updateExportWorldGrid({ style: opt.id })}
+                                >
+                                  {opt.label}
+                                </button>
+                              ))
+                            : BATTLEMAP_GRID_STYLE_OPTIONS.map((opt) => (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  aria-pressed={exportBattlemapGrid.type === opt.id}
+                                  className="dc-export-grid-chip"
+                                  onClick={() => updateExportBattlemapGrid({ type: opt.id })}
+                                >
+                                  {opt.label}
+                                </button>
+                              ))}
+                        </div>
+                      </div>
+
+                      {/* World Overland Cell Size Slider */}
+                      {isWorld && exportWorldGrid.style !== "lat_lon" && (
+                        <div className="dc-export-ghost-row">
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                            }}
+                          >
+                            <label htmlFor={gridSizeId} className="dc-export-ghost-row-label">
+                              Grid Size
+                            </label>
+                            <span
+                              style={{
+                                fontFamily: "var(--font-mono)",
+                                fontSize: 10,
+                                color: "var(--accent-gold)",
+                              }}
+                            >
+                              {exportWorldGrid.cellSizeCells.toFixed(2).replace(/\.00$/, "")} cells
+                            </span>
+                          </div>
+                          <input
+                            id={gridSizeId}
+                            type="range"
+                            min={1}
+                            max={6}
+                            step={0.25}
+                            value={exportWorldGrid.cellSizeCells}
+                            onChange={(e) =>
+                              updateExportWorldGrid({
+                                cellSizeCells: Number(e.target.value),
+                              })
+                            }
+                            style={{ width: "100%" }}
+                          />
+                        </div>
+                      )}
+
+                      {/* Opacity Slider */}
+                      <div className="dc-export-ghost-row">
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                          }}
+                        >
+                          <label htmlFor={gridOpacityId} className="dc-export-ghost-row-label">
+                            Opacity
+                          </label>
+                          <span
+                            style={{
+                              fontFamily: "var(--font-mono)",
+                              fontSize: 10,
+                              color: "var(--accent-gold)",
+                            }}
+                          >
+                            {Math.round(
+                              (isWorld
+                                ? exportWorldGrid.opacity
+                                : exportBattlemapGrid.opacity) * 100,
+                            )}
+                            %
+                          </span>
+                        </div>
+                        <input
+                          id={gridOpacityId}
+                          type="range"
+                          min={0.05}
+                          max={isWorld ? 0.8 : 0.85}
+                          step={0.05}
+                          value={
+                            isWorld ? exportWorldGrid.opacity : exportBattlemapGrid.opacity
+                          }
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            if (isWorld) {
+                              updateExportWorldGrid({ opacity: val });
+                            } else {
+                              updateExportBattlemapGrid({ opacity: val });
+                            }
+                          }}
+                          style={{ width: "100%" }}
+                        />
+                      </div>
+
+                      {/* Color Picker + Quick Swatches + Optional World Coords */}
+                      <div className="dc-export-ghost-row">
+                        <label htmlFor={gridColorId} className="dc-export-ghost-row-label">
+                          Line Color
+                        </label>
+                        <div className="dc-export-grid-color-row">
+                          <input
+                            id={gridColorId}
+                            type="color"
+                            className="dc-export-grid-color-input"
+                            value={
+                              isWorld
+                                ? exportWorldGrid.colorHex
+                                : exportBattlemapGrid.colorHex
+                            }
+                            onChange={(e) => {
+                              if (isWorld) {
+                                updateExportWorldGrid({ colorHex: e.target.value });
+                              } else {
+                                updateExportBattlemapGrid({ colorHex: e.target.value });
+                              }
+                            }}
+                          />
+                          <div className="dc-export-grid-swatches">
+                            {(isWorld ? worldGridSwatches : BATTLEMAP_GRID_SWATCHES).map(
+                              (sw) => {
+                                const currentHex = isWorld
+                                  ? exportWorldGrid.colorHex
+                                  : exportBattlemapGrid.colorHex;
+                                const active =
+                                  currentHex.toUpperCase() === sw.hex.toUpperCase();
+                                return (
+                                  <button
+                                    key={sw.hex}
+                                    type="button"
+                                    aria-label={`Grid color ${sw.name}`}
+                                    aria-pressed={active}
+                                    title={`${sw.name} (${sw.hex})`}
+                                    className="dc-export-grid-swatch-btn"
+                                    style={{ background: sw.hex }}
+                                    onClick={() => {
+                                      if (isWorld) {
+                                        updateExportWorldGrid({ colorHex: sw.hex });
+                                      } else {
+                                        updateExportBattlemapGrid({ colorHex: sw.hex });
+                                      }
+                                    }}
+                                  />
+                                );
+                              },
+                            )}
+                          </div>
+                          {isWorld && exportWorldGrid.style !== "lat_lon" && (
+                            <button
+                              type="button"
+                              aria-pressed={exportWorldGrid.showCoords}
+                              className="dc-export-grid-chip"
+                              style={{ marginLeft: "auto" }}
+                              onClick={() =>
+                                updateExportWorldGrid({
+                                  showCoords: !exportWorldGrid.showCoords,
+                                })
+                              }
+                            >
+                              Coords (0101)
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {showVttGridTip && (
+                        <div
+                          style={{
+                            fontSize: 9.5,
+                            color: "var(--text-muted)",
+                            lineHeight: 1.35,
+                          }}
+                        >
+                          VTT tip: Foundry &amp; Roll20 draw their own grid — keep opacity low or
+                          toggle OFF for gridless VTT imports.
+                        </div>
+                      )}
+
+                      {canSaveGridToMap && (
+                        <div className="dc-export-grid-actions">
+                          <span
+                            style={{
+                              fontSize: 9.5,
+                              color: "var(--text-muted)",
+                            }}
+                          >
+                            {hasGridParamEdits ? "Export-only edits" : "Grid hidden on map"}
+                          </span>
+                          <div style={{ display: "inline-flex", gap: 5 }}>
+                            {hasGridParamEdits && (
+                              <button
+                                type="button"
+                                className="dc-export-grid-chip"
+                                onClick={handleResetExportGrid}
+                              >
+                                Reset
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="dc-export-grid-chip dc-export-grid-save-btn"
+                              onClick={handleSaveExportGridToMap}
+                            >
+                              Save to Map
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </fieldset>
+                  )}
+                </>
+              );
+            })()}
           </div>
         </div>
 
@@ -1784,7 +2504,9 @@ export const ExportStudioModal: React.FC = () => {
                 >
                   {outputMode === "flat"
                     ? `${treePreview.totalFiles} flat file${treePreview.totalFiles === 1 ? "" : "s"}`
-                    : `${treePreview.groups.length} folder${treePreview.groups.length === 1 ? "" : "s"} · ${treePreview.totalFiles} file${treePreview.totalFiles === 1 ? "" : "s"}`}
+                    : isSingleDcvtt
+                      ? "1 compact .dcvtt archive"
+                      : `${treePreview.groups.length} folder${treePreview.groups.length === 1 ? "" : "s"} · ${treePreview.totalFiles} file${treePreview.totalFiles === 1 ? "" : "s"}`}
                 </span>
               </summary>
               <div
@@ -1802,6 +2524,27 @@ export const ExportStudioModal: React.FC = () => {
                   gap: 6,
                 }}
               >
+                {config.variantDcvtt && (
+                  <div
+                    style={{
+                      padding: "4px 6px",
+                      borderRadius: 5,
+                      background: "rgba(16, 185, 129, 0.08)",
+                      border: "1px solid rgba(16, 185, 129, 0.25)",
+                      color: "#a7f3d0",
+                      fontSize: 9.5,
+                    }}
+                  >
+                    {`${dcvttSummary.fileName} -> manifest.json, thumb.${dcvttOpts.imageFormat}, ${dcvttSummary.plateCount} plate${dcvttSummary.plateCount === 1 ? "" : "s"}`}
+                    {!isWorld && dcvttOpts.includeVtt
+                      ? `, ${dcvttSummary.wallCount} walls, ${dcvttSummary.portalCount} portals, ${dcvttSummary.lightCount} lights`
+                      : ""}
+                    {dcvttOpts.includeDmNotes
+                      ? `, ${dcvttSummary.dmNoteCount} DM notes`
+                      : ""}
+                    {dcvttOpts.includeSourceDcmap ? ", source .dcmap" : ""}
+                  </div>
+                )}
                 {treePreview.groups.length === 0 ? (
                   <span style={{ color: "var(--text-muted)" }}>
                     Enable at least one variant or floor to preview exported files.

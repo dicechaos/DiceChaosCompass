@@ -1,5 +1,6 @@
 pub mod export;
 pub mod project;
+pub mod updater;
 pub mod vault;
 
 use crate::export::pdf_tiler::{write_tiled_print_pdf, PaperSize};
@@ -18,6 +19,7 @@ pub struct AppState {
     pub db: Mutex<VaultDb>,
     pub export_sessions: Mutex<ExportSessionStore>,
     pub thumb_cache_dir: PathBuf,
+    pub pending_update: Mutex<updater::PendingUpdateState>,
 }
 
 fn now_unix() -> i64 {
@@ -352,6 +354,9 @@ fn serve_dcasset_request<R: tauri::Runtime>(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_opener::init())
         .register_uri_scheme_protocol("dcasset", |ctx, request| {
             serve_dcasset_request(ctx.app_handle(), request)
         })
@@ -371,6 +376,7 @@ pub fn run() {
                 db: Mutex::new(db),
                 export_sessions: Mutex::new(ExportSessionStore::default()),
                 thumb_cache_dir,
+                pending_update: Mutex::new(updater::PendingUpdateState::default()),
             });
             Ok(())
         })
@@ -387,6 +393,10 @@ pub fn run() {
             project_save_file,
             project_load_file,
             open_asset_vault_window,
+            updater::updater_get_env,
+            updater::updater_check,
+            updater::updater_download,
+            updater::updater_install_and_restart,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Dice Chaos Compass");
