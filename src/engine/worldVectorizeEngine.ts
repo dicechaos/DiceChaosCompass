@@ -19,6 +19,7 @@ import type {
   ReferenceImageOverlay,
   WorldMapData,
   WorldRiver,
+  WorldThemeConfig,
 } from "@/types/map";
 
 // ---------------------------------------------------------------------------
@@ -1974,7 +1975,7 @@ export function extractAtlasMasksFromRaster(
     heightmapB64: encodeMaskB64(heightmap),
     freshwater: hydro.lakeFreshwater,
     freshwaterB64: hydro.freshwaterB64,
-    rivers: options.previewOnly ? hydro.rivers : hydro.rivers,
+    rivers: hydro.rivers,
     islandCount,
     lakeCount: hydro.lakeCount,
     landBinaryWork: landBinary,
@@ -3437,11 +3438,11 @@ export interface BuildImageAtlasDocOptions {
 
 export function buildWorldAtlasDocumentFromImage(opts: BuildImageAtlasDocOptions): DcMapDocument {
   const { extracted, fileName } = opts;
-  const baseTheme = getWorldThemeById(opts.themeId ?? "parchment_atlas");
-  const theme = {
+  const baseTheme = getWorldThemeById(opts.themeId ?? "parchment");
+  const theme: WorldThemeConfig = {
     ...baseTheme,
-    oceanShallowHex: extracted.palette.oceanHex,
-    oceanDeepHex: extracted.palette.oceanDeepHex,
+    oceanColorHex: extracted.palette.oceanHex,
+    oceanDeepColorHex: extracted.palette.oceanDeepHex,
     freshwaterColorHex: extracted.palette.freshwaterHex,
     coastlineInkHex: extracted.palette.bankInkHex,
   };

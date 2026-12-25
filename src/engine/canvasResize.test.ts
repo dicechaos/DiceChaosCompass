@@ -313,6 +313,94 @@ describe("canvasResize & mapPresets", () => {
     expect(paddedOceanH).toBeLessThan(newWorld.seaLevel);
   });
 
+  it("resizes, analyzes crop impact, and computes Fit-to-Content across ALL World Realms (not just active doc.world)", () => {
+    const worldDoc = createBlankWorldMap({
+      title: "MultiRealmResize",
+      widthCells: 40,
+      heightCells: 30,
+      preset: "pangaea",
+      seed: 777,
+    });
+    const activeRealmId = worldDoc.activeLevelId;
+    const realm2 = structuredClone(worldDoc.world!);
+    realm2.labels = [
+      {
+        id: "lbl-realm2-east",
+        text: "Astral Outpost",
+        x: 38,
+        y: 15,
+        category: "city",
+        fontFamily: "'Cinzel', Georgia, serif",
+        fontSizePx: 14,
+        colorHex: "#20160E",
+        outlineColorHex: "#EFE2C4",
+        outlineWidth: 1.5,
+        letterSpacing: 1,
+        italic: false,
+        bold: true,
+        uppercase: false,
+        rotationDeg: 0,
+        curveBend: 0,
+        boxStyle: "none",
+        opacity: 1,
+      },
+    ];
+    worldDoc.world!.labels = [
+      {
+        ...realm2.labels[0],
+        id: "lbl-realm1-center",
+        text: "Surface Keep",
+        x: 20,
+        y: 15,
+      },
+    ];
+    worldDoc.levels.push({
+      id: "lvl-realm-2",
+      shortCode: "R2",
+      name: "Underdark Realm",
+      kind: "ground",
+      elevationFt: 0,
+      visible: false,
+    });
+    worldDoc.worldRealms = {
+      [activeRealmId]: worldDoc.world!,
+      "lvl-realm-2": realm2,
+    };
+
+    // 1. Crop impact must detect the inactive realm's label at x=38 when cropping right by -5
+    const impact = analyzeResizeCropImpact(worldDoc, { top: 0, right: -5, bottom: 0, left: 0 });
+    expect(impact.willCrop).toBe(true);
+    expect(impact.breakdown.labels).toBe(1);
+
+    // 2. Fit-to-Content must include the inactive realm's label near x=38
+    const fit = computeContentBounds(worldDoc, 1);
+    expect(fit.maxX).toBeGreaterThanOrEqual(38);
+
+    // 3. Pad-crop resize shifts BOTH active doc.world and inactive worldRealms while preserving active identity
+    const padded = resizeDocumentCanvas(worldDoc, {
+      deltas: { top: 4, left: 6, right: 0, bottom: 0 },
+      worldStrategy: "pad_crop",
+    });
+    expect(padded.newWidth).toBe(46);
+    expect(padded.newHeight).toBe(34);
+    expect(padded.doc.worldRealms?.[activeRealmId]).toBe(padded.doc.world);
+    expect(padded.doc.world!.labels[0].x).toBe(26);
+    expect(padded.doc.world!.labels[0].y).toBe(19);
+    const resizedRealm2 = padded.doc.worldRealms?.["lvl-realm-2"];
+    expect(resizedRealm2).toBeDefined();
+    expect(resizedRealm2!.labels[0].x).toBe(44);
+    expect(resizedRealm2!.labels[0].y).toBe(19);
+
+    // 4. Stretch resize scales inactive worldRealms too
+    const stretched = resizeDocumentCanvas(worldDoc, {
+      deltas: { top: 0, left: 0, right: 40, bottom: 30 },
+      worldStrategy: "stretch",
+    });
+    expect(stretched.doc.worldRealms?.[activeRealmId]).toBe(stretched.doc.world);
+    expect(stretched.doc.worldRealms?.["lvl-realm-2"]?.labels[0].x).toBeCloseTo(76, 3);
+    expect(stretched.doc.worldRealms?.["lvl-realm-2"]?.labels[0].y).toBeCloseTo(30, 3);
+  });
+
   it("formats target-aware HUD badges and ruler labels for VTT, TV, Print, and Metric scales", () => {
     const vttDoc = createBlankMap("Dungeon.dcmap", 30, 20, 140);
     vttDoc.canvas.targetProfile = { kind: "vtt", cellScaleValue: 1.5, cellScaleUnit: "m" };

@@ -151,6 +151,62 @@ describe("fontLibraryEngine", () => {
     expect(getCustomFonts()).toHaveLength(0);
   });
 
+  it("embeds custom fonts referenced via theme fontFamilyRegion, fontFamilyOcean, or inactive World Realms", async () => {
+    const makeFakeWoff2File = (name: string, salt: number) => {
+      const bytes = new Uint8Array(32);
+      bytes.set([0x77, 0x4f, 0x46, 0x32, 0, 1, 0, 0, salt, salt + 1, salt + 2, salt + 3]);
+      return {
+        name,
+        arrayBuffer: async () => bytes.buffer,
+      } as unknown as File;
+    };
+    const res = await importCustomFontFiles([
+      makeFakeWoff2File("RegionRunes.woff2", 31),
+      makeFakeWoff2File("OceanCursive.woff2", 32),
+      makeFakeWoff2File("UnderRealmGlyph.woff2", 33),
+      makeFakeWoff2File("UnusedExtra.woff2", 34),
+    ]);
+    expect(res.imported).toHaveLength(4);
+    const [regionFont, oceanFont, realm2Font, unusedFont] = res.imported;
+
+    const doc = createBlankWorldMap({ title: "Multi-Realm Fonts" });
+    doc.world!.theme.fontFamilyRegion = regionFont.stack;
+    doc.world!.theme.fontFamilyOcean = oceanFont.stack;
+
+    const realm2 = structuredClone(doc.world!);
+    realm2.theme.fontFamilyRegion = undefined;
+    realm2.theme.fontFamilyOcean = undefined;
+    realm2.labels.push({
+      id: "lbl-r2-font",
+      text: "Deep Spire",
+      x: 12,
+      y: 8,
+      category: "city",
+      fontFamily: realm2Font.stack,
+      fontSizePx: 14,
+      colorHex: "#1E160E",
+      outlineColorHex: "#EFE2C4",
+      outlineWidth: 1.5,
+      letterSpacing: 1,
+      italic: false,
+      bold: false,
+      uppercase: false,
+      rotationDeg: 0,
+      curveBend: 0,
+      boxStyle: "none",
+      opacity: 1,
+    });
+    doc.worldRealms = {
+      [doc.activeLevelId]: doc.world!,
+      "lvl-realm-2": realm2,
+    };
+
+    const embedded = await collectEmbeddedFontsForDocument(doc);
+    const embeddedFamilies = embedded.map((f) => f.family).sort();
+    expect(embeddedFamilies).toEqual([oceanFont.family, realm2Font.family, regionFont.family].sort());
+    expect(embeddedFamilies).not.toContain(unusedFont.family);
+  });
+
   it("persists favorite fonts and custom label style presets cleanly", () => {
     const initialFavs = loadFavoriteFontIds();
     const afterAdd = toggleFavoriteFontId("pirata_one");

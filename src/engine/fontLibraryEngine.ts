@@ -880,23 +880,41 @@ function base64ToUint8(b64: string): Uint8Array {
   return out;
 }
 
+function collectDocumentFontStacks(doc: DcMapDocument): string[] {
+  const stacks: string[] = [];
+  const seenRealms = new Set<NonNullable<DcMapDocument["world"]>>();
+  const visitWorld = (world: DcMapDocument["world"]) => {
+    if (!world || seenRealms.has(world)) return;
+    seenRealms.add(world);
+    if (world.theme.fontFamilyDisplay) stacks.push(world.theme.fontFamilyDisplay);
+    if (world.theme.fontFamilyBody) stacks.push(world.theme.fontFamilyBody);
+    if (world.theme.fontFamilyRegion) stacks.push(world.theme.fontFamilyRegion);
+    if (world.theme.fontFamilyOcean) stacks.push(world.theme.fontFamilyOcean);
+    for (const lbl of world.labels) {
+      if (lbl.fontFamily) stacks.push(lbl.fontFamily);
+    }
+  };
+  visitWorld(doc.world);
+  if (doc.worldRealms) {
+    for (const realmWorld of Object.values(doc.worldRealms)) {
+      visitWorld(realmWorld);
+    }
+  }
+  return stacks;
+}
+
 /**
  * Collects base64 payloads ONLY for user-imported custom fonts actually referenced
- * by the map's world labels or world theme defaults so .dcmap files stay compact yet 100% portable.
+ * by the map's world labels or world theme defaults (across all Realms) so .dcmap files stay compact yet 100% portable.
  */
 export async function collectEmbeddedFontsForDocument(
   doc: DcMapDocument,
 ): Promise<EmbeddedCustomFont[]> {
-  if (importedFontsMap.size === 0 || !doc.world) return [];
+  if (importedFontsMap.size === 0 || (!doc.world && !doc.worldRealms)) return [];
   const referencedFamilies = new Set<string>();
-  const addStack = (stack: string | undefined) => {
+  for (const stack of collectDocumentFontStacks(doc)) {
     const fam = extractPrimaryFontFamily(stack);
     if (fam) referencedFamilies.add(fam.toLowerCase());
-  };
-  addStack(doc.world.theme.fontFamilyDisplay);
-  addStack(doc.world.theme.fontFamilyBody);
-  for (const lbl of doc.world.labels) {
-    addStack(lbl.fontFamily);
   }
 
   const embedded: EmbeddedCustomFont[] = [];
@@ -971,16 +989,9 @@ export async function ensureDocumentFontsReady(doc: DcMapDocument): Promise<void
   }
   if (typeof document === "undefined" || !document.fonts) return;
   const families = new Set<string>();
-  const collect = (stack: string | undefined) => {
+  for (const stack of collectDocumentFontStacks(doc)) {
     const fam = extractPrimaryFontFamily(stack);
     if (fam) families.add(fam);
-  };
-  if (doc.world) {
-    collect(doc.world.theme.fontFamilyDisplay);
-    collect(doc.world.theme.fontFamilyBody);
-    for (const lbl of doc.world.labels) {
-      collect(lbl.fontFamily);
-    }
   }
   const loads: Promise<unknown>[] = [];
   for (const fam of families) {

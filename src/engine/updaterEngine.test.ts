@@ -1,6 +1,13 @@
+/// <reference types="vite/client" />
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import pkg from "../../package.json";
 import tauriConf from "../../src-tauri/tauri.conf.json";
+
+const cargoTomlGlobs = import.meta.glob("../../src-tauri/Cargo.toml", {
+  query: "?raw",
+  eager: true,
+  import: "default",
+}) as Record<string, string>;
 import {
   APP_VERSION,
   compareSemver,
@@ -49,7 +56,10 @@ describe("GitHub Auto-Updater — SemVer, Manifest Resolution, Release Notes & U
     });
   });
 
-  it("keeps package.json, tauri.conf.json, and APP_VERSION synchronized and embeds a valid Ed25519 pubkey", () => {
+  it("keeps package.json, tauri.conf.json, Cargo.toml, and APP_VERSION synchronized and embeds a valid Ed25519 pubkey", () => {
+    const cargoToml = Object.values(cargoTomlGlobs)[0] ?? "";
+    const cargoVersionMatch = cargoToml.match(/^version\s*=\s*"([^"]+)"/m);
+    expect(cargoVersionMatch?.[1]).toBe(pkg.version);
     expect(APP_VERSION).toBe(pkg.version);
     expect(tauriConf.version).toBe(pkg.version);
     expect(tauriConf.bundle.createUpdaterArtifacts).toBe(true);

@@ -65,7 +65,7 @@ import type {
   WorldTrail,
 } from "@/types/map";
 
-function resolveWorldLayerCompositeOp(blendMode?: string): GlobalCompositeOperation {
+export function resolveWorldLayerCompositeOp(blendMode?: string): GlobalCompositeOperation {
   switch (blendMode) {
     case "multiply":
       return "multiply";
@@ -3028,11 +3028,11 @@ function buildWorldPlateRegion(
         lctx.globalCompositeOperation = "destination-out";
         lctx.drawImage(landMaskCanvas, sx0, sy0, sw, sh, sx0, sy0, sw, sh);
       }
-      pctx.save();
-      pctx.globalCompositeOperation = "source-over";
-      pctx.globalAlpha = 0.85;
-      pctx.drawImage(paintOverlay, sx0, sy0, sw, sh, sx0, sy0, sw, sh);
-      pctx.restore();
+      preCtx.save();
+      preCtx.globalCompositeOperation = "source-over";
+      preCtx.globalAlpha = 0.85;
+      preCtx.drawImage(paintOverlay, sx0, sy0, sw, sh, sx0, sy0, sw, sh);
+      preCtx.restore();
 
       // Pass 2: Crisp dark Voronoi mud fissures & hairline fracture spurs!
       lctx.globalCompositeOperation = "source-over";
@@ -6012,7 +6012,7 @@ export function drawWorldSymbol(
   }
 
   if (activeBlend && activeBlend !== "normal") {
-    ctx.globalCompositeOperation = activeBlend as GlobalCompositeOperation;
+    ctx.globalCompositeOperation = resolveWorldLayerCompositeOp(activeBlend);
   }
   ctx.globalAlpha = baseAlpha;
 
@@ -8526,7 +8526,7 @@ export function renderWorldMapScene(
           targetCtx.save();
           targetCtx.globalAlpha = Math.max(0, Math.min(1, layer.opacity));
           if (layer.blendMode && layer.blendMode !== "normal") {
-            targetCtx.globalCompositeOperation = layer.blendMode as GlobalCompositeOperation;
+            targetCtx.globalCompositeOperation = resolveWorldLayerCompositeOp(layer.blendMode);
           }
           if (ownsCompass) {
             drawCompassRoseOverlay(targetCtx, world, ppc, assetLookup, vp, interactive);
@@ -8587,6 +8587,7 @@ export function renderWorldMapScene(
     interactive &&
       vp &&
       typeof document !== "undefined" &&
+      (print.printOverOverlays || print.master <= 0.005) &&
       fgW <= 2048 &&
       fgH <= 2048 &&
       fgWw > 1 &&
@@ -8687,7 +8688,9 @@ export function renderWorldMapScene(
     ctx.globalCompositeOperation = "source-over";
     ctx.drawImage(fgCanvas, fgWx0, fgWy0, fgWw, fgWh);
     ctx.restore();
-    drawMasterPaperIntegrationPass(ctx);
+    if (print.printOverOverlays) {
+      drawMasterPaperIntegrationPass(ctx);
+    }
   } else {
     drawForegroundSteps(ctx, true);
     // 11b. Full-Sheet Master Physical Print Pass (unifies Labels, Compass, Scale Bar, Legend & Frame into the same vellum sheet!)

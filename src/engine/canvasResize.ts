@@ -183,6 +183,23 @@ function anyPointOutside(pts: Point2D[], dx: number, dy: number, w: number, h: n
   return pts.some((p) => pointOutside({ x: p.x + dx, y: p.y + dy }, w, h, 0));
 }
 
+function collectUniqueWorldRealms(doc: DcMapDocument): WorldMapData[] {
+  const realms: WorldMapData[] = [];
+  const seen = new Set<WorldMapData>();
+  if (doc.world) {
+    realms.push(doc.world);
+    seen.add(doc.world);
+  }
+  if (doc.worldRealms) {
+    for (const [realmId, realmWorld] of Object.entries(doc.worldRealms)) {
+      if (!realmWorld || realmId === doc.activeLevelId || seen.has(realmWorld)) continue;
+      realms.push(realmWorld);
+      seen.add(realmWorld);
+    }
+  }
+  return realms;
+}
+
 /**
  * Computes how many entities extend beyond the new canvas rectangle when cropping.
  */
@@ -240,11 +257,11 @@ export function analyzeResizeCropImpact(
     }
   }
 
-  if (doc.world) {
-    for (const lb of doc.world.labels) {
+  for (const realmWorld of collectUniqueWorldRealms(doc)) {
+    for (const lb of realmWorld.labels) {
       if (pointOutside({ x: lb.x + dx, y: lb.y + dy }, nw, nh, 0)) breakdown.labels++;
     }
-    for (const rg of doc.world.regions) {
+    for (const rg of realmWorld.regions) {
       if (anyPointOutside(rg.polygon, dx, dy, nw, nh)) breakdown.regions++;
     }
   }
@@ -315,18 +332,18 @@ export function computeContentBounds(
     }
   }
 
-  if (doc.world) {
-    for (const r of doc.world.rivers) for (const pt of r.points) includePt(pt.x, pt.y, 0.5);
-    for (const t of doc.world.trails) for (const pt of t.points) includePt(pt.x, pt.y, 0.5);
-    for (const rg of doc.world.regions) for (const pt of rg.polygon) includePt(pt.x, pt.y, 0.5);
-    for (const lb of doc.world.labels) includePt(lb.x, lb.y, 1.5);
-    // Also scan dry land pixels on world heightfield so continents are never clipped!
-    const hm = decodeMaskB64Cached(doc.world.heightmapB64, doc.world.gridW * doc.world.gridH);
-    const sx = doc.canvas.widthCells / Math.max(1, doc.world.gridW - 1);
-    const sy = doc.canvas.heightCells / Math.max(1, doc.world.gridH - 1);
-    for (let gy = 0; gy < doc.world.gridH; gy += 2) {
-      for (let gx = 0; gx < doc.world.gridW; gx += 2) {
-        if (hm[gy * doc.world.gridW + gx] >= doc.world.seaLevel) {
+  for (const realmWorld of collectUniqueWorldRealms(doc)) {
+    for (const r of realmWorld.rivers) for (const pt of r.points) includePt(pt.x, pt.y, 0.5);
+    for (const t of realmWorld.trails) for (const pt of t.points) includePt(pt.x, pt.y, 0.5);
+    for (const rg of realmWorld.regions) for (const pt of rg.polygon) includePt(pt.x, pt.y, 0.5);
+    for (const lb of realmWorld.labels) includePt(lb.x, lb.y, 1.5);
+    // Also scan dry land pixels on world heightfield so continents across all realms are never clipped!
+    const hm = decodeMaskB64Cached(realmWorld.heightmapB64, realmWorld.gridW * realmWorld.gridH);
+    const sx = doc.canvas.widthCells / Math.max(1, realmWorld.gridW - 1);
+    const sy = doc.canvas.heightCells / Math.max(1, realmWorld.gridH - 1);
+    for (let gy = 0; gy < realmWorld.gridH; gy += 2) {
+      for (let gx = 0; gx < realmWorld.gridW; gx += 2) {
+        if (hm[gy * realmWorld.gridW + gx] >= realmWorld.seaLevel) {
           includePt(gx * sx, gy * sy, 0.5);
         }
       }
@@ -860,6 +877,7 @@ export function resizeDocumentCanvas(
   });
 
   let nextWorld = doc.world;
+  let nextWorldRealms = doc.worldRealms;
   if (doc.mode === "world" && doc.world) {
     const worldRes = resizeWorldData(
       doc.world,
@@ -874,6 +892,30 @@ export function resizeDocumentCanvas(
     );
     nextWorld = worldRes.world;
     prunedCount += worldRes.pruned;
+
+    if (doc.worldRealms) {
+      const updatedRealms: Record<string, WorldMapData> = {};
+      for (const [realmId, realmWorld] of Object.entries(doc.worldRealms)) {
+        if (realmId === doc.activeLevelId || realmWorld === doc.world) {
+          updatedRealms[realmId] = nextWorld;
+        } else {
+          const realmRes = resizeWorldData(
+            realmWorld,
+            oldW,
+            oldH,
+            newW,
+            newH,
+            dx,
+            dy,
+            worldStrategy,
+            pruneOutside,
+          );
+          updatedRealms[realmId] = realmRes.world;
+          prunedCount += realmRes.pruned;
+        }
+      }
+      nextWorldRealms = updatedRealms;
+    }
   }
 
   let nextReferenceOverlay = doc.referenceOverlay;
@@ -918,6 +960,7 @@ export function resizeDocumentCanvas(
     },
     layers: nextLayers,
     world: nextWorld,
+    ...(nextWorldRealms ? { worldRealms: nextWorldRealms } : {}),
     referenceOverlay: nextReferenceOverlay,
   };
 

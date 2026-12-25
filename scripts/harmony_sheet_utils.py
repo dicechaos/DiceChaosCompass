@@ -225,6 +225,8 @@ def process_prop_batches(
     batches: list[tuple[str, list[dict], pathlib.Path]],
     manifest_assets: list[dict],
     by_path: dict[str, int],
+    *,
+    search_dir: pathlib.Path = ARTIFACTS_DIR,
 ) -> int:
     """Extract 2x2 prop sheets into transparent RGBA PNGs, emit QA contact sheets, and upsert manifest entries."""
     sheet_cache: dict[str, Image.Image] = {}
@@ -242,7 +244,7 @@ def process_prop_batches(
         for idx, spec in enumerate(specs):
             prefix = spec["sheet_prefix"]
             if prefix not in sheet_cache:
-                src = find_latest_artifact(prefix)
+                src = find_latest_artifact(prefix, search_dir=search_dir)
                 sheet_cache[prefix] = Image.open(src).convert("RGB")
             full = sheet_cache[prefix]
             fw, fh = full.size
@@ -309,6 +311,8 @@ def process_terrain_batch(
     qa_path: pathlib.Path,
     manifest_assets: list[dict],
     by_path: dict[str, int],
+    *,
+    search_dir: pathlib.Path = ARTIFACTS_DIR,
 ) -> int:
     """Convert raw terrain artworks into seamless 512x512 RGBA PNGs + 2x2 repeat QA sheet."""
     ter_dir = MODULAR_DIR / "terrain"
@@ -321,7 +325,7 @@ def process_terrain_batch(
     draw = ImageDraw.Draw(qa)
 
     for idx, spec in enumerate(terrain_specs):
-        src = find_latest_artifact(spec["prefix"])
+        src = find_latest_artifact(spec["prefix"], search_dir=search_dir)
         tile = make_seamless_tile(src, 512)
         out_path = ter_dir / spec["filename"]
         tile.save(out_path, optimize=True)

@@ -5,6 +5,7 @@ import {
   type ToastItem,
 } from "@/ui/common/toastUtils";
 import { createBramblebrookFarmMap } from "@/data/bramblebrookFarmMap";
+import { createCoralbreakAtollMap } from "@/data/coralbreakAtollMap";
 import { createDryadForestMap } from "@/data/dryadForestMap";
 import { createBlankMap, createFunicularShowcaseMap } from "@/data/funicularShowcaseMap";
 import { createHarvestHollowMap } from "@/data/harvestHollowMap";
@@ -414,7 +415,9 @@ function isSupportedMapSchemaVersion(v: unknown): boolean {
 function normalizeLoadedDoc(raw: DcMapDocument): DcMapDocument {
   const levels: MapLevel[] =
     Array.isArray(raw.levels) && raw.levels.length > 0
-      ? raw.levels
+      ? raw.levels.map((l) =>
+          (l.kind as string) === "basement" ? { ...l, kind: "underground" as const } : l,
+        )
       : [
           { id: "lvl-ground", shortCode: "1F", name: "Street & Ground Level", kind: "ground", elevationFt: 0, visible: true },
           { id: "lvl-roofs", shortCode: "ROOF", name: "Roofs", kind: "roof", elevationFt: 16, visible: false },
@@ -984,6 +987,7 @@ interface DocumentStoreState {
     newHeight: number;
     prunedCount: number;
   } | null;
+  openShowcaseCoralbreakAtoll: () => void;
   openShowcaseBramblebrookFarm: () => void;
   openShowcaseDryadForest: () => void;
   openShowcaseSunspireOasis: () => void;
@@ -2581,6 +2585,30 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => ({
       "success",
     );
     return res;
+  },
+
+  openShowcaseCoralbreakAtoll: () => {
+    const existing = get().documents.find((d) => d.id === "map-coralbreak-atoll-4f");
+    if (existing) {
+      get().switchDocument(existing.id);
+      return;
+    }
+    const islandDoc = createCoralbreakAtollMap();
+    set((s) => ({
+      documents: [...s.documents, islandDoc],
+      activeDocId: islandDoc.id,
+      historyByDocId: { ...s.historyByDocId, [islandDoc.id]: { undo: [], redo: [] } },
+      undoStack: [],
+      redoStack: [],
+      dirty: false,
+      selection: null,
+      activeTool: "select",
+      canvasEdgeResizeMode: false,
+    }));
+    get().pushToast(
+      "Loaded Coralbreak Atoll — Smuggler's Cove & Sunlit Beach (48×32 · 4F · Island, Shipwreck, Pier & Sea-Cave)",
+      "success",
+    );
   },
 
   openShowcaseBramblebrookFarm: () => {

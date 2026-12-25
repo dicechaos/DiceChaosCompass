@@ -164,7 +164,7 @@ describe("worldVectorizeEngine — Core CV, Coastline, Lake & River Solvers", ()
     expect(res.freshwaterB64).toBeTruthy();
     expect(res.rivers.length).toBeGreaterThanOrEqual(2);
 
-    // Ensure building a full editable DcMapDocument succeeds cleanly
+    // Ensure building a full editable DcMapDocument succeeds cleanly with canonical theme & ocean colors
     const doc = buildWorldAtlasDocumentFromImage({
       fileName: "Synthetic_Realm.jpg",
       originalWidthPx: w,
@@ -174,6 +174,11 @@ describe("worldVectorizeEngine — Core CV, Coastline, Lake & River Solvers", ()
     expect(doc.mode).toBe("world");
     expect(doc.world?.rivers.length).toBe(res.rivers.length);
     expect(doc.world?.heightmapB64).toBe(res.heightmapB64);
+    expect(doc.world?.themeId).toBe("parchment");
+    expect(doc.world?.theme.oceanColorHex).toBe(res.palette.oceanHex);
+    expect(doc.world?.theme.oceanDeepColorHex).toBe(res.palette.oceanDeepHex);
+    expect("oceanShallowHex" in (doc.world?.theme ?? {})).toBe(false);
+    expect("oceanDeepHex" in (doc.world?.theme ?? {})).toBe(false);
   });
 
   it("separates lakes, mountain tarns, and Y-junction river tributaries cleanly in vectorizeFreshwaterMask", () => {

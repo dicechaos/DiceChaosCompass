@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import starterManifest from "../../public/assets/starter-cc0/manifest.json";
 import coreManifest from "../../public/assets/core-fantasy-cc0/manifest.json";
 import modularManifest from "../../public/assets/modular-suite-cc0/manifest.json";
+import { createLevelSnapshotDoc, isTransparentFloorLevel } from "@/engine/exportEngine";
 import { analyzeRoomTopology, obbIntersectsObb, type OrientedBox } from "@/engine/smartScatterEngine";
 import { getAssetBattlemapThemes } from "@/engine/vaultTaxonomy";
 import { sortLevelsTopDown, useDocumentStore } from "@/store/documentStore";
@@ -33,9 +34,16 @@ describe("Sovereign's Ley College — City Quarter (48×54 · 4F) & 200 Bespoke 
     expect(doc.canvas.targetProfile?.tvDiagonalInches).toBe(55);
 
     expect(doc.levels.map((l) => l.shortCode)).toEqual(["B1", "1F", "2F", "ROOF"]);
-    expect(doc.levels.map((l) => l.kind)).toEqual(["basement", "ground", "upper", "roof"]);
+    expect(doc.levels.map((l) => l.kind)).toEqual(["underground", "ground", "upper", "roof"]);
     expect(doc.levels.map((l) => l.visible)).toEqual([false, true, false, false]);
     expect(sortLevelsTopDown(doc.levels).map((l) => l.shortCode)).toEqual(["ROOF", "2F", "1F", "B1"]);
+
+    // Verify B1 underground level exports as opaque & solo-isolates cleanly (schema-valid kind)
+    const b1Level = doc.levels.find((l) => l.id === "lv-b1")!;
+    expect(isTransparentFloorLevel(b1Level, "battlemap")).toBe(false);
+    const b1Snap = createLevelSnapshotDoc(doc, "lv-b1");
+    expect(b1Snap.levels.find((l) => l.id === "lv-b1")?.visible).toBe(true);
+    expect(b1Snap.levels.find((l) => l.id === "lv-1f")?.visible).toBe(false);
 
     // Verify 1F layers start visible while B1, 2F & ROOF layers start hidden
     for (const l of doc.layers) {

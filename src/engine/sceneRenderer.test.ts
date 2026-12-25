@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { computeAmbientLightmapRgb } from "@/engine/sceneRenderer";
+import { createBlankMap } from "@/data/funicularShowcaseMap";
+import { computeAmbientLightmapRgb, computeLightmapSignature } from "@/engine/sceneRenderer";
 
 describe("computeAmbientLightmapRgb", () => {
   it("darkens monotonically with ambientIntensity even for bright warm presets like Golden Hour", () => {
@@ -26,5 +27,49 @@ describe("computeAmbientLightmapRgb", () => {
   it("returns pure neutral dark at zero intensity and handles black tint safely", () => {
     expect(computeAmbientLightmapRgb("#FFE6BF", 0)).toEqual([0, 0, 0]);
     expect(computeAmbientLightmapRgb("#000000", 0.5)).toEqual([128, 128, 128]);
+  });
+});
+
+describe("computeLightmapSignature", () => {
+  it("distinguishes interactive (unblurred/28-ray) from settled (blurred/44-ray) lightmaps even on small maps with identical lmW x lmH", () => {
+    const smallDoc = createBlankMap("SmallRoom.dcmap", 12, 10, 140);
+    const lights = [
+      {
+        id: "l1",
+        name: "Torch",
+        x: 6,
+        y: 5,
+        radiusCells: 6,
+        intensity: 1,
+        colorHex: "#FFD080",
+        castShadows: true,
+        coneAngleDeg: 360,
+        directionRad: 0,
+        flicker: false,
+      },
+    ];
+    const sigInteractive = computeLightmapSignature(
+      smallDoc,
+      "#1E2942",
+      0.5,
+      256,
+      213,
+      lights,
+      [],
+      [],
+      true,
+    );
+    const sigSettled = computeLightmapSignature(
+      smallDoc,
+      "#1E2942",
+      0.5,
+      256,
+      213,
+      lights,
+      [],
+      [],
+      false,
+    );
+    expect(sigInteractive).not.toBe(sigSettled);
   });
 });

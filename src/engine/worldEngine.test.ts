@@ -26,7 +26,12 @@ import {
   WORLD_LABEL_STYLE_PRESETS,
   WORLD_SURFACE_FINISH_PRESETS,
 } from "@/engine/worldThemes";
-import { getMaskContentSig } from "@/engine/worldRenderer";
+import {
+  getMaskContentSig,
+  invalidateWorldRenderCache,
+  renderWorldMapScene,
+  resolveWorldLayerCompositeOp,
+} from "@/engine/worldRenderer";
 import { useDocumentStore } from "@/store/documentStore";
 import type { VaultAsset, WorldLandmassPreset } from "@/types/map";
 
@@ -734,5 +739,147 @@ describe("worldEngine", () => {
     expect(useDocumentStore.getState().getActiveDoc().world!.theme.printOverOverlays).not.toBe(false);
 
     st.switchToBattlemapMode();
+  });
+
+  it("maps 'add' blend mode to Canvas2D 'lighter' and composites cracked_earth Pass 1 bevel onto preOverlayPaintCanvas", () => {
+    expect(resolveWorldLayerCompositeOp("add")).toBe("lighter");
+    expect(resolveWorldLayerCompositeOp("multiply")).toBe("multiply");
+    expect(resolveWorldLayerCompositeOp("screen")).toBe("screen");
+    expect(resolveWorldLayerCompositeOp("overlay")).toBe("overlay");
+    expect(resolveWorldLayerCompositeOp("darken")).toBe("darken");
+    expect(resolveWorldLayerCompositeOp("normal")).toBe("source-over");
+    expect(resolveWorldLayerCompositeOp(undefined)).toBe("source-over");
+
+    // Track every drawImage call by target canvas identity to verify Pass 1 (alpha 0.85) & Pass 2 (multiply 0.94)
+    // share preOverlayPaintCanvas instead of Pass 1 writing to plateCanvas (which Step 5e clears!).
+    const prevDoc = (globalThis as { document?: unknown }).document;
+    const drawEvents: Array<{ target: unknown; src: unknown; alpha: number; op: string }> = [];
+    const makeCanvas = () => {
+      const canvas: Record<string, unknown> = { width: 0, height: 0 };
+      const ctx: Record<string, unknown> = {
+        canvas,
+        save: () => {},
+        restore: () => {},
+        beginPath: () => {},
+        closePath: () => {},
+        moveTo: () => {},
+        lineTo: () => {},
+        quadraticCurveTo: () => {},
+        arc: () => {},
+        ellipse: () => {},
+        rect: () => {},
+        roundRect: () => {},
+        clearRect: () => {},
+        fillRect: () => {},
+        strokeRect: () => {},
+        translate: () => {},
+        rotate: () => {},
+        scale: () => {},
+        setTransform: () => {},
+        fill: () => {},
+        stroke: () => {},
+        clip: () => {},
+        drawImage: (src: unknown) => {
+          drawEvents.push({
+            target: canvas,
+            src,
+            alpha: Number(ctx.globalAlpha),
+            op: String(ctx.globalCompositeOperation),
+          });
+        },
+        setLineDash: () => {},
+        createPattern: () => null,
+        createLinearGradient: () => ({ addColorStop: () => {} }),
+        createRadialGradient: () => ({ addColorStop: () => {} }),
+        createImageData: (w: number, h: number) => ({
+          width: w,
+          height: h,
+          data: new Uint8ClampedArray(w * h * 4),
+        }),
+        putImageData: () => {},
+        measureText: (t: string) => ({ width: t.length * 8 }),
+        fillText: () => {},
+        strokeText: () => {},
+        fillStyle: "#000",
+        strokeStyle: "#000",
+        lineWidth: 1,
+        lineCap: "butt",
+        lineJoin: "miter",
+        miterLimit: 10,
+        globalAlpha: 1,
+        globalCompositeOperation: "source-over",
+        font: "12px sans-serif",
+        textAlign: "left",
+        textBaseline: "alphabetic",
+        shadowColor: "transparent",
+        shadowBlur: 0,
+        shadowOffsetX: 0,
+        shadowOffsetY: 0,
+        filter: "none",
+        imageSmoothingEnabled: true,
+        imageSmoothingQuality: "high",
+      };
+      canvas.getContext = () => ctx;
+      return canvas;
+    };
+
+    try {
+      (globalThis as { document?: unknown }).document = {
+        createElement: (tag: string) => (tag === "canvas" ? makeCanvas() : {}),
+      };
+      invalidateWorldRenderCache();
+
+      const doc = createWorldShowcaseMap();
+      const hm = new Uint8Array(doc.world!.gridW * doc.world!.gridH);
+      hm.fill(200); // solid dry land so Voronoi cracked-earth fissures always emit edges
+      doc.world!.heightmapB64 = encodeMaskB64(hm);
+      doc.world!.biomeStrokes = [
+        {
+          id: "bs-cracked-bevel-test",
+          colorHex: "#5C4328",
+          opacity: 0.72,
+          radiusCells: 4.5,
+          softness: 0.2,
+          target: "land",
+          pattern: "cracked_earth",
+          blendMode: "multiply",
+          roughness: 0.4,
+          seed: 42,
+          points: [
+            { x: 14, y: 12 },
+            { x: 22, y: 14 },
+          ],
+        },
+      ];
+
+      const outCanvas = makeCanvas();
+      const outCtx = (outCanvas.getContext as () => CanvasRenderingContext2D)();
+      renderWorldMapScene(outCtx, doc, new Map(), {
+        pixelsPerCell: 28,
+        dmView: false,
+        showGrid: false,
+        showVttOverlay: false,
+        showScatterOutlines: false,
+      });
+
+      const pass1Bevel = drawEvents.find(
+        (e) => e.op === "source-over" && Math.abs(e.alpha - 0.85) < 0.001,
+      );
+      const pass2Fissure = drawEvents.find(
+        (e) => e.op === "multiply" && Math.abs(e.alpha - 0.94) < 0.001,
+      );
+      expect(pass1Bevel).toBeDefined();
+      expect(pass2Fissure).toBeDefined();
+      // Both passes MUST composite from paintOverlay onto the exact same preOverlayPaintCanvas!
+      expect(pass1Bevel!.src).toBe(pass2Fissure!.src);
+      expect(pass1Bevel!.target).toBe(pass2Fissure!.target);
+    } finally {
+      invalidateWorldRenderCache();
+      if (prevDoc === undefined) {
+        delete (globalThis as { document?: unknown }).document;
+      } else {
+        (globalThis as { document?: unknown }).document = prevDoc;
+      }
+    }
   });
 });

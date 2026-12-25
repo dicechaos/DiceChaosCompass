@@ -2949,7 +2949,7 @@ function buildSovereignCityCollegeDocument(): DcMapDocument {
       id: "lv-b1",
       name: "B1 · Ley Undercroft, Sewers & Cellars",
       shortCode: "B1",
-      kind: "basement",
+      kind: "underground",
       elevationFt: -12,
       visible: false,
     },

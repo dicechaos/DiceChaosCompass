@@ -152,6 +152,10 @@ class ImageTexturePool {
     this.loading.delete(url);
     this.devVersionByUrl.set(url, Date.now());
     clearRecolorCache();
+    softPathStripCache.clear();
+    baseTerrainTileCache.clear();
+    terrainTileCanvasCache.clear();
+    waterPatternCache.clear();
     this.scheduleNotify();
   }
 
@@ -2376,7 +2380,7 @@ interface CachedLightmapEntry {
 
 const lightmapCache = new Map<string, CachedLightmapEntry>();
 
-function computeLightmapSignature(
+export function computeLightmapSignature(
   doc: DcMapDocument,
   ambientHex: string,
   ambientIntensity: number,
@@ -2385,6 +2389,7 @@ function computeLightmapSignature(
   lights: LightNode[],
   walls: WallSegment[],
   portals: PortalNode[],
+  interactive = false,
 ): string {
   const parts: string[] = [
     `${doc.canvas.widthCells}x${doc.canvas.heightCells}`,
@@ -2392,6 +2397,7 @@ function computeLightmapSignature(
     ambientHex,
     ambientIntensity.toFixed(3),
     (doc.lighting.shadowSoftness ?? 0.5).toFixed(2),
+    interactive ? "i1" : "i0",
   ];
   for (let i = 0; i < lights.length; i++) {
     const l = lights[i];
@@ -2468,6 +2474,7 @@ function drawLightingPass(
     lights,
     walls,
     portals,
+    interactive,
   );
   let entry = lightmapCache.get(sig);
   if (entry) {

@@ -436,6 +436,7 @@ export const PROP_FOLDER_TO_THEMES: Record<string, BattlemapThemeId[]> = {
   "props/water_boats_craft": ["water_docks"],
   "props/water_yacht_luxury": ["water_docks"],
   "props/water_bridges_structures": ["water_docks"],
+  "props/coralbreak_island": ["water_docks", "wilderness_farm"],
 
   "props/ship_helm_nav": ["ships_airships"],
   "props/skyship_engines": ["ships_airships", "magipunk_workshop"],
@@ -1249,6 +1250,7 @@ const PROP_FOLDER_LABELS: Record<string, string> = {
   "props/harmony_lighting": "Studio Lighting",
   "props/stairs_architectural": "Architectural Stairs",
   "props/city_ley_college": "City Ley College Quarter",
+  "props/coralbreak_island": "Coralbreak Island & Beach",
 };
 
 function prettifyFolderSegment(seg: string): string {

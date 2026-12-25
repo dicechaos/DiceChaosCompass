@@ -286,6 +286,18 @@ export const NewMapModal: React.FC = () => {
     onOpen: () => void;
   }> = [
     {
+      id: "sc-coralbreak",
+      title: "Coralbreak Atoll — Smuggler's Cove & Sunlit Beach",
+      sizeBadge: "48×32",
+      floorsBadge: "B1 · 1F · 2F · ROOF",
+      biome:
+        "3-depth turquoise reef island, sunlit coral beach, beached galleon wreck, waterfall lagoon, pier cantina, lighthouse & bioluminescent sea-cave",
+      isNew: true,
+      kind: "battlemap",
+      accentHex: "#14B8A6",
+      onOpen: () => st.openShowcaseCoralbreakAtoll(),
+    },
+    {
       id: "sc-farm",
       title: "Bramblebrook Mill & Homestead",
       sizeBadge: "48×27",

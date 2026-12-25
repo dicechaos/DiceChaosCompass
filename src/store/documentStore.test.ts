@@ -1301,4 +1301,29 @@ describe("documentStore — Per-Tab Undo/Redo, Selection Delete, Checkpoint & Lo
     expect(useDocumentStore.getState().dirtyDocIds[docId]).toBe(true);
     expect(useDocumentStore.getState().dirty).toBe(true);
   });
+
+  it("coerces legacy level kind 'basement' to schema-valid 'underground' on document load", () => {
+    const st = useDocumentStore.getState();
+    st.newDocument("LegacyBasement.dcmap", 20, 16);
+    const base = structuredClone(useDocumentStore.getState().getActiveDoc());
+    const legacyRaw = {
+      ...base,
+      id: "doc-legacy-basement-test",
+      levels: [
+        {
+          id: "lv-b1",
+          shortCode: "B1",
+          name: "Old Cellar",
+          kind: "basement",
+          elevationFt: -12,
+          visible: false,
+        },
+        ...base.levels,
+      ],
+    };
+    const ok = useDocumentStore.getState().loadDocumentJson(JSON.stringify(legacyRaw));
+    expect(ok).toBe(true);
+    const loaded = useDocumentStore.getState().getActiveDoc();
+    expect(loaded.levels.find((l) => l.id === "lv-b1")?.kind).toBe("underground");
+  });
 });
